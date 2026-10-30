@@ -13,6 +13,7 @@ Plugins/**/Intermediate/
 .vscode/
 .idea/
 *.sln
+*.slnx
 *.suo
 *.opensdf
 *.sdf
@@ -20,14 +21,17 @@ Plugins/**/Intermediate/
 *.VC.opendb
 *.code-workspace
 
+# 프로젝트 파일 생성 시 자동으로 만들어지는 검색 제외 파일
+.ignore
+
 .DS_Store
 Thumbs.db
 desktop.ini
 
-Config/User*.ini
+**/Config/User*.ini
 *.local.json
 
 .mcp.json
 .claude/settings.local.json
 
-Content/Developers/
+**/Content/Developers/
