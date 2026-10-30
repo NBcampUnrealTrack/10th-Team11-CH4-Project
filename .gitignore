@@ -1,28 +1,33 @@
+# ===== Unreal Engine 5 =====
 Binaries/
-Build/
-DerivedDataCache/
 Intermediate/
 Saved/
+DerivedDataCache/
+Build/*
+!Build/**/*.ico
 
-*.sln
-*.suo
-*.xcodeproj
-*.xcworkspace
-*.VC.db
-*.VC.VC.opendb
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
 
-*.log
-*.tmp
-
-.DS_Store
-
+.vs/
 .vscode/
 .idea/
-
-# Visual Studio cache
-.vs/
-*.ipch
-
-UpgradeLog*.htm
-Platforms/
+*.sln
+*.suo
 *.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.code-workspace
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+Config/User*.ini
+*.local.json
+
+.mcp.json
+.claude/settings.local.json
+
+Content/Developers/
