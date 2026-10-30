@@ -5,6 +5,10 @@ Saved/
 DerivedDataCache/
 Build/*
 !Build/**/*.ico
+**/Build/*
+!**/Build/*/
+**/Build/*/**
+!**/Build/**/*.ico
 
 Plugins/**/Binaries/
 Plugins/**/Intermediate/
