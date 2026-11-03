@@ -37,6 +37,10 @@ protected:
 	// 패링 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> ParryAction;
+
+	// 카메라 시점 회전 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> LookAction;
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
@@ -46,6 +50,9 @@ public:
 
 	// 플레이어 이동 처리
 	void Move(const struct FInputActionValue& Value);
+
+	// 카메라 시점 회전 처리
+	void Look(const FInputActionValue& Value);
 
 	// 회피 이동 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")

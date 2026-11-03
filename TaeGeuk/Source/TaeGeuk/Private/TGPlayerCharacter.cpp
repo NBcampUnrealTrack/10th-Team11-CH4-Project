@@ -11,6 +11,8 @@ ATGPlayerCharacter::ATGPlayerCharacter()
  	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
+
+
 }
 
 // Called when the game starts or when spawned
@@ -96,6 +98,13 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			&ATGPlayerCharacter::Move
 		);
 
+		// 카메라 시점 회전 입력 연결
+		EnhancedInputComponent->BindAction(
+			LookAction,
+			ETriggerEvent::Triggered,
+			this,
+			&ATGPlayerCharacter::Look
+		);
 		// 회피 입력 연결
 		EnhancedInputComponent->BindAction(
 			DodgeAction,
@@ -135,8 +144,8 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 
 		// 실제 이동 입력 전달
-		AddMovementInput(ForwardDirection, -MovementVector.Y);
-		AddMovementInput(RightDirection, MovementVector.X);
+		AddMovementInput(ForwardDirection, MovementVector.X);
+		AddMovementInput(RightDirection, MovementVector.Y);
 	}
 }
 
@@ -200,4 +209,32 @@ bool ATGPlayerCharacter::IsParrying() const
 bool ATGPlayerCharacter::IsInvincible() const
 {
 	return DodgeInvincibleRemainingTime > 0.f;
+}
+
+// 카메라 시점 회전 처리
+void ATGPlayerCharacter::Look(const FInputActionValue& Value)
+{
+	const FVector2D LookVector = Value.Get<FVector2D>();
+
+	if (!Controller)
+	{
+		return;
+	}
+
+	FRotator ControlRotation = Controller->GetControlRotation();
+
+	// 좌우 회전
+	ControlRotation.Yaw += LookVector.X;
+
+	// 상하 회전 (Pitch 제한)
+	ControlRotation.Pitch = FMath::Clamp(
+		ControlRotation.Pitch - LookVector.Y,
+		-60.0f,
+		60.0f
+	);
+
+	// Roll 고정
+	ControlRotation.Roll = 0.0f;
+
+	Controller->SetControlRotation(ControlRotation);
 }
