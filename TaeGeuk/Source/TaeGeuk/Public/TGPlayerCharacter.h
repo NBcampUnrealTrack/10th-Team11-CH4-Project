@@ -36,6 +36,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> ParryAction;
 
+	// 패링 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float ParryStaminaCost = 30.f;
+
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> LookAction;
@@ -60,6 +64,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float DodgeDuration = 0.25f;
 
+	// 일반 회피 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float DodgeStaminaCost = 20.f;
+
+	// 2초 이내 재회피 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RepeatedDodgeStaminaCost = 40.f;
+
+	// 재회피 판정 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float DodgeRepeatInterval = 2.f;
+
+	// 마지막 회피 시각
+	float LastDodgeTime = -1000.f;
+
 	// 패링 판정 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float ParryDuration = 0.2f;
@@ -80,6 +99,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float BasicAttackDamage = 20.f;
 
+	// 현재 스테미나
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float CurrentStamina = 100.f;
+
+	// 기본 최대 스테미나
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BaseMaxStamina = 100.f;
+
+	// 레벨당 최대 스테미나 증가량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float StaminaPerLevel = 5.f;
+
+	// 반지로 증가하는 최대 스테미나
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RingStaminaBonus = 0.f;
+
+	// 현재 최대 스테미나
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float MaxStamina = 100.f;
+
+	// 초당 스테미나 자연 회복량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float StaminaRecoveryRate = 2.f;
+
 	// 기본 공격 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> BasicAttackAction;
@@ -97,6 +140,9 @@ public:
 	// 패링 남은 시간
 	float ParryRemainingTime = 0.f;
 
+	// 현재 패링의 성공 환급 처리 여부
+	bool bParrySuccessHandled = false;
+
 	// 회피 진행 방향
 	FVector DodgeDirection;
 
@@ -109,6 +155,9 @@ public:
 
 	// 현재 패링 중인지 확인
 	bool IsParrying() const;
+
+	// 패링 성공 처리
+	void OnParrySuccess();
 
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;

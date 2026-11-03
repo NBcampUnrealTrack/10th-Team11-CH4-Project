@@ -23,6 +23,12 @@ void ATGPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 최대 스테미나 계산 (기본 최대치 + 반지 보너스)
+	MaxStamina = BaseMaxStamina + RingStaminaBonus;
+
+	// 시작 스테미나를 최대치로 설정
+	CurrentStamina = MaxStamina;
+
 	// 플레이어 컨트롤러 가져오기
 	APlayerController* PlayerController = Cast<APlayerController>(Controller);
 
@@ -89,6 +95,15 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		{
 			BasicAttackCooldownRemainingTime = 0.f;
 		}
+	}
+
+	// 스테미나 자연 회복
+	if (CurrentStamina < MaxStamina)
+	{
+		CurrentStamina += StaminaRecoveryRate * DeltaTime;
+
+		// 최대 스테미나를 초과하지 않도록 제한
+		CurrentStamina = FMath::Min(CurrentStamina, MaxStamina);
 	}
 }
 
@@ -173,11 +188,34 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
-	// 회피 중이거나 회피 시간이 잘못 설정된 경우 무시
+	// 회피 중이거나 패링 중이거나 회피 시간이 잘못 설정된 경우 무시
 	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f || DodgeDuration <= 0.f)
 	{
 		return;
 	}
+
+	// 현재 시각과 마지막 회피 시각 비교
+	const float CurrentTime = GetWorld()->GetTimeSeconds();
+
+	// 직전 회피로부터 2초 이내라면 재회피 비용 적용
+	const bool bIsRepeatedDodge =
+		(CurrentTime - LastDodgeTime) <= DodgeRepeatInterval;
+
+	const float RequiredStamina = bIsRepeatedDodge
+		? RepeatedDodgeStaminaCost
+		: DodgeStaminaCost;
+
+	// 스테미나가 부족하면 회피 불가
+	if (CurrentStamina < RequiredStamina)
+	{
+		return;
+	}
+
+	// 회피 스테미나 소모
+	CurrentStamina -= RequiredStamina;
+
+	// 마지막 회피 시각 갱신
+	LastDodgeTime = CurrentTime;
 
 	// 현재 이동 입력 방향 가져오기
 	DodgeDirection = GetLastMovementInputVector();
@@ -194,7 +232,8 @@ void ATGPlayerCharacter::Dodge()
 
 	// 회피 시간 설정
 	DodgeRemainingTime = DodgeDuration;
-	//패링 중에는 회피가 시작되지 않고, 회피가 시작되면 0.2초 무적 타이머
+
+	// 회피 시작 시 무적 시간 설정
 	DodgeInvincibleRemainingTime = DodgeInvincibleDuration;
 
 	// 회피 시작 속도 적용
@@ -208,11 +247,23 @@ void ATGPlayerCharacter::Dodge()
 // 패링 처리
 void ATGPlayerCharacter::Parry()
 {
-    // 이미 패링 중이거나 회피 중이면 패링 불가
+	// 이미 패링 중이거나 회피 중이면 패링 불가
 	if (ParryRemainingTime > 0.f || DodgeRemainingTime > 0.f)
 	{
 		return;
 	}
+
+	// 스테미나가 부족하면 패링 불가
+	if (CurrentStamina < ParryStaminaCost)
+	{
+		return;
+	}
+
+	// 패링 스테미나 소모
+	CurrentStamina -= ParryStaminaCost;
+
+	// 새로운 패링 시도이므로 성공 처리 상태 초기화
+	bParrySuccessHandled = false;
 
 	// 패링 판정 시간 시작
 	ParryRemainingTime = ParryDuration;
@@ -225,6 +276,25 @@ bool ATGPlayerCharacter::IsParrying() const
 {
 	return ParryRemainingTime > 0.f;
 }
+
+// 패링 성공 처리
+void ATGPlayerCharacter::OnParrySuccess()
+{
+	// 패링 중이 아니거나 이미 환급했다면 무시
+	if (!IsParrying() || bParrySuccessHandled)
+	{
+		return;
+	}
+
+	// 성공 환급은 한 번만 처리
+	bParrySuccessHandled = true;
+
+	CurrentStamina = FMath::Min(
+		CurrentStamina + ParryStaminaCost,
+		MaxStamina
+	);
+}
+
 
 // 현재 회피 무적 상태인지 확인
 bool ATGPlayerCharacter::IsInvincible() const
