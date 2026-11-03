@@ -1,6 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -70,6 +68,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float DodgeInvincibleDuration = 0.2f;
 
+	// 기본 공격 진행 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	bool bIsAttacking = false;
+
+	// 기본 공격 판정 거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BasicAttackRange = 200.f;
+
+	// 기본 공격 데미지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BasicAttackDamage = 20.f;
+
+	// 기본 공격 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> BasicAttackAction;
+
+	// 기본 공격 쿨타임
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BasicAttackCooldown = 0.5f;
+
+	// 기본 공격 쿨타임 남은 시간
+	float BasicAttackCooldownRemainingTime = 0.f;
+
 	// 회피 무적 남은 시간
 	float DodgeInvincibleRemainingTime = 0.f;
 
@@ -91,4 +112,7 @@ public:
 
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;
+
+	// 기본 공격 처리
+	void BasicAttack();
 };

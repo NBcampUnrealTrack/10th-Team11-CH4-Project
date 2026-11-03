@@ -4,6 +4,9 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
@@ -77,6 +80,16 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			UE_LOG(LogTemp, Warning, TEXT("패링 종료!"));
 		}
 	}
+	// 기본 공격 쿨타임 관리
+	if (BasicAttackCooldownRemainingTime > 0.f)
+	{
+		BasicAttackCooldownRemainingTime -= DeltaTime;
+
+		if (BasicAttackCooldownRemainingTime <= 0.f)
+		{
+			BasicAttackCooldownRemainingTime = 0.f;
+		}
+	}
 }
 
 // Called to bind functionality to input
@@ -119,6 +132,14 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::Parry
+		);
+
+		// 기본 공격 연결
+		EnhancedInputComponent->BindAction(
+			BasicAttackAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::BasicAttack
 		);
 	}
 
@@ -237,4 +258,69 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 	ControlRotation.Roll = 0.0f;
 
 	Controller->SetControlRotation(ControlRotation);
+}
+// 기본 공격 처리
+void ATGPlayerCharacter::BasicAttack()
+{
+	// 공격 중이거나 쿨타임이 남아 있으면 공격 불가
+	if (bIsAttacking || BasicAttackCooldownRemainingTime > 0.f)
+	{
+		return;
+	}
+
+	// 공격 시작 및 쿨타임 설정
+	bIsAttacking = true;
+	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+
+	// 캐릭터 전방의 공격 판정 위치 계산
+	const FVector AttackLocation =
+		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
+
+	// 공격 범위 설정
+	const float AttackRadius = BasicAttackRange * 0.5f;
+
+	// 공격 범위에 들어온 액터 검색
+	TArray<FOverlapResult> OverlapResults;
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	GetWorld()->OverlapMultiByChannel(
+		OverlapResults,
+		AttackLocation,
+		FQuat::Identity,
+		ECC_Pawn,
+		FCollisionShape::MakeSphere(AttackRadius),
+		QueryParams
+	);
+
+	// 이미 데미지를 적용한 대상 목록
+	TSet<AActor*> DamagedActors;
+
+	// 검색된 대상에게 데미지 적용
+	for (const FOverlapResult& OverlapResult : OverlapResults)
+	{
+		AActor* HitActor = OverlapResult.GetActor();
+
+		// 대상이 없거나 이미 공격한 대상이면 건너뛰기
+		if (!HitActor || DamagedActors.Contains(HitActor))
+		{
+			continue;
+		}
+
+		// 데미지 적용 대상 등록
+		DamagedActors.Add(HitActor);
+
+		// 대상에게 데미지 전달
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			BasicAttackDamage,
+			GetController(),
+			this,
+			nullptr
+		);
+	}
+
+	// 공격 판정 종료
+	bIsAttacking = false;
 }
