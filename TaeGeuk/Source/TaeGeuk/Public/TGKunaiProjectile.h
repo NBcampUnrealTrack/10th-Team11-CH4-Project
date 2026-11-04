@@ -1,0 +1,50 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "TGKunaiProjectile.generated.h"
+
+class USphereComponent;
+class UStaticMeshComponent;
+class UProjectileMovementComponent;
+
+UCLASS()
+class TAEGEUK_API ATGKunaiProjectile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATGKunaiProjectile();
+
+protected:
+	virtual void BeginPlay() override;
+
+	// 쿠나이 충돌 범위
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	TObjectPtr<USphereComponent> CollisionComponent;
+
+	// 쿠나이 외형
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	TObjectPtr<UStaticMeshComponent> MeshComponent;
+
+	// 쿠나이 이동 처리
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
+
+	// 쿠나이 충돌 처리
+	UFUNCTION()
+	void OnKunaiHit(
+		UPrimitiveComponent* HitComponent,
+		AActor* OtherActor,
+		UPrimitiveComponent* OtherComp,
+		FVector NormalImpulse,
+		const FHitResult& Hit
+	);
+
+public:
+	virtual void Tick(float DeltaTime) override;
+
+	// 쿠나이 공격력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kunai")
+	float Damage = 10.f;
+};
