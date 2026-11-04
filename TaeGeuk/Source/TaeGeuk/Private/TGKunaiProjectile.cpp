@@ -1,0 +1,83 @@
+﻿#include "TGKunaiProjectile.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/ProjectileMovementComponent.h"
+
+// 기본값 설정
+ATGKunaiProjectile::ATGKunaiProjectile()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	// 충돌 컴포넌트 생성 및 루트 설정
+	CollisionComponent = CreateDefaultSubobject<USphereComponent>(TEXT("CollisionComponent"));
+	SetRootComponent(CollisionComponent);
+
+	// 충돌 범위 설정
+	CollisionComponent->SetSphereRadius(30.f);
+
+	// 메시 컴포넌트 생성
+	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComponent"));
+	MeshComponent->SetupAttachment(CollisionComponent);
+
+	// 메시 자체의 충돌은 비활성화
+	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// 투사체 이동 컴포넌트 생성
+	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
+
+	// 초기 이동 속도
+	ProjectileMovement->InitialSpeed = 2000.f;
+	ProjectileMovement->MaxSpeed = 2000.f;
+
+	// 중력 영향 제거
+	ProjectileMovement->ProjectileGravityScale = 0.f;
+
+	// 이동 방향을 일정하게 유지
+	ProjectileMovement->bRotationFollowsVelocity = true;
+
+	// 쿠나이 충돌 이벤트 연결
+	CollisionComponent->OnComponentHit.AddDynamic(
+		this,
+		&ATGKunaiProjectile::OnKunaiHit
+	);
+}
+
+void ATGKunaiProjectile::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+void ATGKunaiProjectile::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+}
+
+// 쿠나이 충돌 처리
+void ATGKunaiProjectile::OnKunaiHit(
+	UPrimitiveComponent* HitComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	FVector NormalImpulse,
+	const FHitResult& Hit
+)
+{
+	// 자신이나 유효하지 않은 대상과 충돌한 경우 무시
+	if (!OtherActor || OtherActor == this)
+	{
+		return;
+	}
+
+
+	// 대상에게 피해 적용
+	UGameplayStatics::ApplyDamage(
+		OtherActor,
+		Damage,
+		GetInstigatorController(),
+		this,
+		nullptr
+	);
+
+	// 충돌 후 쿠나이 제거
+	Destroy();
+}

@@ -8,6 +8,7 @@
 
 class UAnimMontage;
 class USoundBase;
+class ATGKunaiProjectile;
 
 UCLASS()
 class TAEGEUK_API ATGPlayerCharacter : public ACharacter
@@ -48,6 +49,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> DrawSwordAction;
 
+	// 쿠나이 입력
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> KunaiAction;
+
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
 	float DrawSwordDistance = 800.f;
@@ -64,8 +69,62 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
 	float DrawSwordCooldown = 6.f;
 
+	// 발도 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Animation")
+	TObjectPtr<UAnimMontage> DrawSwordMontage;
+
+	// 발도 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Sound")
+	TObjectPtr<USoundBase> DrawSwordSound;
+
+	// 쿠나이 투사체 클래스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill")
+	TSubclassOf<ATGKunaiProjectile> KunaiProjectileClass;
+
+	// 쿠나이 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float KunaiCooldown = 5.f;
+
+	// 발도 실행 함수
+	void DrawSword();
+
 	// 발도 쿨타임 남은 시간
 	float DrawSwordCooldownRemainingTime = 0.f;
+
+	// 발도 돌진 무적 시간
+	float DrawSwordInvincibleRemainingTime = 0.f;
+
+	// 발도 돌진 방향
+	FVector DrawSwordDirection = FVector::ZeroVector;
+
+	// 발도 돌진 시작 위치
+	FVector DrawSwordStartLocation = FVector::ZeroVector;
+
+	// 발도 돌진 경과 시간
+	float DrawSwordElapsedTime = 0.f;
+
+	// 발도 돌진 중 여부
+	bool bIsDrawingSword = false;
+
+	// 발도 공격 대기 시간
+	float DrawSwordAttackDelayRemainingTime = 0.f;
+
+	// 발도 공격 대기 중 여부
+	bool bDrawSwordAttackPending = false;
+
+	// 발도 공격 판정 함수
+	void ApplyDrawSwordDamage();
+
+	// 쿠나이 쿨타임 남은 시간
+	float KunaiCooldownRemainingTime = 0.f;
+
+	// 연속 발사 관리
+	int32 KunaiShotsRemaining = 0;
+	FTimerHandle KunaiThrowTimerHandle;
+
+	// 쿠나이 발사 함수
+	void ThrowKunai();
+	void SpawnKunai();
 
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
@@ -76,6 +135,14 @@ public:
 
 	// Called to bind functionality to input
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	// 피해 처리
+	virtual float TakeDamage(
+		float DamageAmount,
+		FDamageEvent const& DamageEvent,
+		AController* EventInstigator,
+		AActor* DamageCauser
+	) override;
 
 	// 플레이어 이동 처리
 	void Move(const struct FInputActionValue& Value);
