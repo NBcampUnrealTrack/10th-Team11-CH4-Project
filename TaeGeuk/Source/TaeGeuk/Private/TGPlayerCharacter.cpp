@@ -7,7 +7,11 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
-
+#include "Animation/AnimMontage.h"
+#include "Sound/SoundBase.h"
+#include "Animation/AnimInstance.h" 
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Components/SkeletalMeshComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -44,7 +48,11 @@ void ATGPlayerCharacter::BeginPlay()
 			Subsystem->AddMappingContext(DefaultMappingContext, 0);
 		}
 	}
-	
+	//몽타주 노티파이 신호 받을 수 있게 등록
+	if (UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &ATGPlayerCharacter::OnMontageNotifyBegin);
+	}
 }
 
 // Called every frame
@@ -154,7 +162,7 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			BasicAttackAction,
 			ETriggerEvent::Started,
 			this,
-			&ATGPlayerCharacter::BasicAttack
+			&ATGPlayerCharacter::TryBasicAttack
 		);
 	}
 
@@ -242,6 +250,10 @@ void ATGPlayerCharacter::Dodge()
 		true,
 		false
 	);
+	bJustDodgeHandled = false;
+	//회피 이펙트 재생
+
+	PlayEffects(DodgeMontage, DodgeSound);
 }
 
 // 패링 처리
@@ -267,6 +279,8 @@ void ATGPlayerCharacter::Parry()
 
 	// 패링 판정 시간 시작
 	ParryRemainingTime = ParryDuration;
+	// 패링 이펙트 재생
+	PlayEffects(ParryMontage, ParrySound);
 
 	UE_LOG(LogTemp, Warning, TEXT("패링 시작!"));
 }
@@ -293,6 +307,8 @@ void ATGPlayerCharacter::OnParrySuccess()
 		CurrentStamina + ParryStaminaCost,
 		MaxStamina
 	);
+	//패링 성공 재생
+	PlayEffects(SuccessParryMontage, SuccessParrySound);
 }
 
 
@@ -330,18 +346,62 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 	Controller->SetControlRotation(ControlRotation);
 }
 // 기본 공격 처리
-void ATGPlayerCharacter::BasicAttack()
+void ATGPlayerCharacter::TryBasicAttack()
 {
-	// 공격 중이거나 쿨타임이 남아 있으면 공격 불가
-	if (bIsAttacking || BasicAttackCooldownRemainingTime > 0.f)
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
+
+	// 회피/패링 중에는 공격 불가
+	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f)
 	{
 		return;
 	}
 
-	// 공격 시작 및 쿨타임 설정
-	bIsAttacking = true;
-	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+	// 공격 중 입력들어오면 다음 몽타주 색션 예약
+	if (bIsAttacking)
+	{
+		const int32 CurrentIndex = GetBasicAttackIndex();
+		const bool bHasNextSection =
+			CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
 
+		// 같은 섹션에서 중복 예약 방지
+		if (bHasNextSection && QueuedComboIndex != CurrentIndex)
+		{
+			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
+			QueuedComboIndex = CurrentIndex;
+		}
+		return;
+	}
+
+	// 공격 쿨타임 있으면 반려
+	if (BasicAttackCooldownRemainingTime > 0.f) return;
+
+	// 1타부터 콤보 시작
+	bIsAttacking = true;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
+	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
+
+	if (MontageLength <= 0.f)
+	{
+		bIsAttacking = false;
+		return;
+	}
+
+	// 몽타주가 끝나거나 끊기면 콤보 초기화
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
+
+	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
+	//bIsAttacking = false;
+}
+int32 ATGPlayerCharacter::ApplyBasicAttack()
+{
 	// 캐릭터 전방의 공격 판정 위치 계산
 	const FVector AttackLocation =
 		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
@@ -390,7 +450,58 @@ void ATGPlayerCharacter::BasicAttack()
 			nullptr
 		);
 	}
-
-	// 공격 판정 종료
-	bIsAttacking = false;
+	return DamagedActors.Num();
 }
+#pragma region MontageAndSFX
+void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
+{
+	if (Montage)
+	{
+		PlayAnimMontage(Montage, PlayRate);
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
+	}
+}
+int32 ATGPlayerCharacter::GetBasicAttackIndex() const
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
+	if (!AnimInstance || !BasicAttackMontage) return INDEX_NONE;
+
+	const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(BasicAttackMontage);
+	return BasicAttackMontages.IndexOfByKey(CurrentSection);
+}
+
+// 기본 공격 몽타주 종료 처리
+void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 회피/패링 시 콤보 초기화
+	bIsAttacking = false;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+
+	// 콤보가 끝난 뒤부터 쿨타임 시작
+	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+}
+
+// 몽타주 노티파이 수신
+void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
+	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
+
+	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+
+	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
+	const int32 bHitCount = ApplyBasicAttack();
+	if (bHitCount > 0 && BasicAttackHitSound)
+	{
+		for (int i = 0; i < bHitCount; i++) {
+			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
+		}
+	}
+	ApplyBasicAttack();
+}
+#pragma endregion

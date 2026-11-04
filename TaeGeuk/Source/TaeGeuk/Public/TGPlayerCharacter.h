@@ -3,7 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
+#include "Animation/AnimInstance.h" 
 #include "TGPlayerCharacter.generated.h"
+
+class UAnimMontage;
+class USoundBase;
 
 UCLASS()
 class TAEGEUK_API ATGPlayerCharacter : public ACharacter
@@ -165,7 +169,7 @@ public:
 
 	// 현재 패링의 성공 환급 처리 여부
 	bool bParrySuccessHandled = false;
-
+	bool bJustDodgeHandled = false;
 	// 회피 진행 방향
 	FVector DodgeDirection;
 
@@ -181,10 +185,54 @@ public:
 
 	// 패링 성공 처리
 	void OnParrySuccess();
-
+	//void OnJustDodgeSuccess();
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;
 
-	// 기본 공격 처리
-	void BasicAttack();
+	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
+	void TryBasicAttack();
+	int32 ApplyBasicAttack();
+
+#pragma region AnimAndSFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TArray<FName> BasicAttackMontages = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3") };// 기본공격 몽타주 콤보용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> BasicAttackMontage; // 현재 콤보 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	FName BasicAttackNotify = TEXT("Hit"); // 몽타주 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> BasicAttackSound; // 기본공격 실행 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> BasicAttackHitSound; // 기본공격 타격시 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> DodgeMontage; // 회피 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> DodgeSound; // 회피 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> JustDodgeMontage; // 저스트 회피 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> JustDodgeSound; // 저스트 회피 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> ParryMontage; // 패링 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> ParrySound; // 패링 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> SuccessParryMontage; // 패링 성공 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> SuccessParrySound; // 패링 성공 사운드
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	int32 BasicAttackComboIndex = 0; // 현재 몇타째인지 체크
+	
+	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
+	int32 GetBasicAttackIndex() const; // 위 변수 Getter
+
+	// 기본 공격 3타 끝나면 콤보 초기화
+	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
+	//몽타주랑 사운드 재생
+	void PlayEffects(class UAnimMontage* Montage, class USoundBase* Sound, float PlayRate = 1.f);
+	//몽타주 노티파이 신호 수신
+	UFUNCTION()
+	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+#pragma endregion
 };
