@@ -319,7 +319,7 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 
 	// 상하 회전 (Pitch 제한)
 	ControlRotation.Pitch = FMath::Clamp(
-		ControlRotation.Pitch - LookVector.Y,
+		ControlRotation.Pitch + LookVector.Y,
 		-60.0f,
 		60.0f
 	);

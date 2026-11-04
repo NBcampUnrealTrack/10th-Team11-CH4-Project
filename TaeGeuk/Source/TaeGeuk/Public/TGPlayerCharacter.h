@@ -40,6 +40,29 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float ParryStaminaCost = 30.f;
 
+	// Q 발도 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> DrawSwordAction;
+
+	// 발도 돌진 거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDistance = 800.f;
+
+	// 발도 돌진 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDuration = 0.15f;
+
+	// 발도 공격 배율
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDamageMultiplier = 2.5f;
+
+	// 발도 쿨타임
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordCooldown = 6.f;
+
+	// 발도 쿨타임 남은 시간
+	float DrawSwordCooldownRemainingTime = 0.f;
+
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> LookAction;
