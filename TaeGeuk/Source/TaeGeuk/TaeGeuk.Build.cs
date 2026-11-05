@@ -17,6 +17,7 @@ public class TaeGeuk : ModuleRules
             "Engine",
             "InputCore",
             "EnhancedInput",
+            "AIModule",
 
 			"GameplayAbilities",
             "GameplayTags",
