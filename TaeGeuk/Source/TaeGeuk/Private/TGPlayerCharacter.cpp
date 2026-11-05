@@ -11,15 +11,21 @@
 #include "Sound/SoundBase.h"
 #include "Animation/AnimInstance.h" 
 #include "Animation/AnimNotifies/AnimNotify.h"
+#include "TGKunaiProjectile.h"
 #include "Components/SkeletalMeshComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
- 	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
+	// 컨트롤러 회전에 캐릭터 방향을 종속시키지 않음
+	bUseControllerRotationYaw = false;
 
+	// 이동 방향을 바라보도록 설정
+	GetCharacterMovement()->bOrientRotationToMovement = true;
 
+	// 회전 속도 설정
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
 }
 
 // Called when the game starts or when spawned
@@ -60,6 +66,24 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 회전 상태 관리
+	const bool bIsDodging = DodgeRemainingTime > 0.f;
+	const bool bShouldFaceCamera = bIsAttacking || IsParrying();
+
+	const bool bShouldLockRotation =
+		bShouldFaceCamera || bIsDodging || bIsDrawingSword;
+
+	GetCharacterMovement()->bOrientRotationToMovement =
+		!bShouldLockRotation;
+
+	if (bShouldFaceCamera)
+	{
+		FRotator CameraRotation = GetControlRotation();
+		CameraRotation.Pitch = 0.f;
+		CameraRotation.Roll = 0.f;
+
+		SetActorRotation(CameraRotation);
+	}
 	// 회피 시간 관리
 	if (DodgeRemainingTime > 0.f)
 	{
@@ -82,6 +106,18 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			DodgeInvincibleRemainingTime = 0.f;
 		}
 	}
+
+	// 발도 무적 시간 관리
+	if (DrawSwordInvincibleRemainingTime > 0.f)
+	{
+		DrawSwordInvincibleRemainingTime -= DeltaTime;
+
+		if (DrawSwordInvincibleRemainingTime <= 0.f)
+		{
+			DrawSwordInvincibleRemainingTime = 0.f;
+		}
+	}
+
 	// 패링 시간 관리
 	if (ParryRemainingTime > 0.f)
 	{
@@ -103,6 +139,69 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		{
 			BasicAttackCooldownRemainingTime = 0.f;
 		}
+	}
+
+	// 발도 쿨타임 관리
+	if (DrawSwordCooldownRemainingTime > 0.f)
+	{
+		DrawSwordCooldownRemainingTime -= DeltaTime;
+
+		if (DrawSwordCooldownRemainingTime <= 0.f)
+		{
+			DrawSwordCooldownRemainingTime = 0.f;
+		}
+	}
+
+	// 발도 돌진 처리
+	if (bIsDrawingSword)
+	{
+		DrawSwordElapsedTime += DeltaTime;
+
+		// 돌진 진행 비율 계산 (0.0 ~ 1.0)
+		float Progress = FMath::Clamp(
+			DrawSwordElapsedTime / DrawSwordDuration,
+			0.f,
+			1.f
+		);
+
+		// 시작 위치에서 목표 위치까지 이동
+		FVector TargetLocation =
+			DrawSwordStartLocation + DrawSwordDirection * DrawSwordDistance * Progress;
+
+		SetActorLocation(TargetLocation, true);
+
+		// 돌진 종료
+		if (DrawSwordElapsedTime >= DrawSwordDuration)
+		{
+			bIsDrawingSword = false;
+			DrawSwordElapsedTime = 0.f;
+
+			// 돌진 종료 후 공격 대기 시작
+			DrawSwordAttackDelayRemainingTime = 0.2f;
+			bDrawSwordAttackPending = true;
+		}
+	}
+
+	// 발도 공격 대기 시간 관리
+	if (bDrawSwordAttackPending)
+	{
+		DrawSwordAttackDelayRemainingTime -= DeltaTime;
+
+		if (DrawSwordAttackDelayRemainingTime <= 0.f)
+		{
+			DrawSwordAttackDelayRemainingTime = 0.f;
+			bDrawSwordAttackPending = false;
+
+			// 발도 공격 판정 실행
+			ApplyDrawSwordDamage();
+		}
+	}
+
+	// 쿠나이 쿨타임 감소
+	if (KunaiCooldownRemainingTime > 0.f)
+	{
+		KunaiCooldownRemainingTime =
+			FMath::Max(0.f, KunaiCooldownRemainingTime - DeltaTime);
 	}
 
 	// 스테미나 자연 회복
@@ -163,6 +262,21 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::TryBasicAttack
+		);
+
+		// Q 발도 입력
+		EnhancedInputComponent->BindAction(
+			DrawSwordAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::DrawSword
+		);
+		// E 쿠나이 입력
+		EnhancedInputComponent->BindAction(
+			KunaiAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::ThrowKunai
 		);
 	}
 
@@ -237,6 +351,9 @@ void ATGPlayerCharacter::Dodge()
 	// 수평 방향으로 정규화
 	DodgeDirection.Z = 0.f;
 	DodgeDirection.Normalize();
+
+	// 회피 방향을 바라보도록 회전
+	SetActorRotation(DodgeDirection.Rotation());
 
 	// 회피 시간 설정
 	DodgeRemainingTime = DodgeDuration;
@@ -315,7 +432,8 @@ void ATGPlayerCharacter::OnParrySuccess()
 // 현재 회피 무적 상태인지 확인
 bool ATGPlayerCharacter::IsInvincible() const
 {
-	return DodgeInvincibleRemainingTime > 0.f;
+	return DodgeInvincibleRemainingTime > 0.f
+		|| DrawSwordInvincibleRemainingTime > 0.f;
 }
 
 // 카메라 시점 회전 처리
@@ -335,7 +453,7 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 
 	// 상하 회전 (Pitch 제한)
 	ControlRotation.Pitch = FMath::Clamp(
-		ControlRotation.Pitch - LookVector.Y,
+		ControlRotation.Pitch + LookVector.Y,
 		-60.0f,
 		60.0f
 	);
@@ -502,6 +620,208 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
 		}
 	}
-	ApplyBasicAttack();
+	
+}
+
+// Q 발도
+void ATGPlayerCharacter::DrawSword()
+{
+	// 쿨타임 중이면 실행하지 않음
+	if (DrawSwordCooldownRemainingTime > 0.f)
+	{
+		return;
+	}
+
+	// 실행 불가능한 상태라면 발도 실행하지 않음
+	if (DodgeRemainingTime > 0.f
+		|| IsParrying()
+		|| bIsDrawingSword
+		|| DrawSwordDuration <= 0.f
+		|| DrawSwordDistance <= 0.f)
+	{
+		return;
+	}
+
+	// 카메라가 바라보는 방향 가져오기
+	DrawSwordDirection = GetControlRotation().Vector();
+
+	// 지면 방향으로만 돌진하도록 높이 방향 제거
+	DrawSwordDirection.Z = 0.f;
+	DrawSwordDirection.Normalize();
+
+	// 발도 시작 시 카메라 정면을 바라보도록 회전
+	SetActorRotation(DrawSwordDirection.Rotation());
+
+	// 돌진 시작 위치 저장
+	DrawSwordStartLocation = GetActorLocation();
+
+	// 돌진 시간 초기화 및 시작
+	DrawSwordElapsedTime = 0.f;
+	bIsDrawingSword = true;
+
+	// 발도 돌진 무적 시간 설정
+	DrawSwordInvincibleRemainingTime = DrawSwordDuration;
+
+	// 쿨타임 시작
+	DrawSwordCooldownRemainingTime = DrawSwordCooldown;
+
+	// 발도 몽타주 및 사운드 재생
+	PlayEffects(DrawSwordMontage, DrawSwordSound);
+}
+
+// 발도 공격 판정
+void ATGPlayerCharacter::ApplyDrawSwordDamage()
+{
+	// 돌진 경로의 시작과 끝
+	FVector Start = DrawSwordStartLocation;
+	FVector End = DrawSwordStartLocation
+		+ DrawSwordDirection * DrawSwordDistance;
+
+	// 경로를 따라 구형 충돌 판정
+	TArray<FHitResult> HitResults;
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+
+	FCollisionShape CollisionShape =
+		FCollisionShape::MakeSphere(100.f);
+
+	GetWorld()->SweepMultiByObjectType(
+		HitResults,
+		Start,
+		End,
+		FQuat::Identity,
+		ObjectParams,
+		CollisionShape,
+		QueryParams
+	);
+
+	// 같은 적에게 중복 피해가 들어가지 않도록 처리
+	TSet<AActor*> HitActors;
+
+	for (const FHitResult& Hit : HitResults)
+	{
+		AActor* HitActor = Hit.GetActor();
+
+		if (!HitActor || HitActors.Contains(HitActor))
+		{
+			continue;
+		}
+
+		HitActors.Add(HitActor);
+
+		// 기본 공격 피해량 × 발도 배율
+		float Damage = BasicAttackDamage * DrawSwordDamageMultiplier;
+
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			Damage,
+			GetController(),
+			this,
+			nullptr
+		);
+	}
+}
+
+// 쿠나이 발사 시작
+void ATGPlayerCharacter::ThrowKunai()
+{
+	// 쿨타임 중이거나 투사체 클래스가 없으면 발사하지 않음
+	if (KunaiCooldownRemainingTime > 0.f || !KunaiProjectileClass)
+	{
+		return;
+	}
+
+	// 쿠나이 쿨타임 시작
+	KunaiCooldownRemainingTime = KunaiCooldown;
+
+	// 총 3회 발사하도록 설정
+	KunaiShotsRemaining = 3;
+
+	// 첫 번째 쿠나이 즉시 발사
+	SpawnKunai();
+
+	// 남은 쿠나이를 0.2초 간격으로 발사
+	GetWorldTimerManager().SetTimer(
+		KunaiThrowTimerHandle,
+		this,
+		&ATGPlayerCharacter::SpawnKunai,
+		0.2f,
+		true
+	);
+}
+
+// 쿠나이 투사체 생성
+void ATGPlayerCharacter::SpawnKunai()
+{
+	// 남은 발사 횟수가 없으면 타이머 종료
+	if (KunaiShotsRemaining <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
+		return;
+	}
+
+	// 카메라가 바라보는 방향 가져오기
+	FRotator CameraRotation = GetControlRotation();
+	FVector KunaiDirection = CameraRotation.Vector();
+
+	// 쿠나이 생성 위치 설정
+	FVector SpawnLocation =
+		GetActorLocation() +
+		FVector(0.f, 0.f, 60.f) +
+		KunaiDirection * 100.f;
+
+	// 쿠나이 생성 설정
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = this;
+	SpawnParams.Instigator = this;
+
+	// 쿠나이 생성
+	ATGKunaiProjectile* Kunai = GetWorld()->SpawnActor<ATGKunaiProjectile>(
+		KunaiProjectileClass,
+		SpawnLocation,
+		CameraRotation,
+		SpawnParams
+	);
+
+	// 기본 공격력의 50% 적용
+	if (Kunai)
+	{
+		Kunai->Damage = BasicAttackDamage * 0.5f;
+	}
+
+	// 발사 횟수 감소
+	KunaiShotsRemaining--;
+
+	// 3회 발사가 끝나면 타이머 종료
+	if (KunaiShotsRemaining <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
+	}
+}
+
+// 플레이어 피해 처리
+float ATGPlayerCharacter::TakeDamage(
+	float DamageAmount,
+	FDamageEvent const& DamageEvent,
+	AController* EventInstigator,
+	AActor* DamageCauser)
+{
+	// 무적 상태라면 피해 차단
+	if (IsInvincible())
+	{
+		return 0.f;
+	}
+
+	// 부모 클래스의 기본 피해 처리
+	return Super::TakeDamage(
+		DamageAmount,
+		DamageEvent,
+		EventInstigator,
+		DamageCauser
+	);
 }
 #pragma endregion
