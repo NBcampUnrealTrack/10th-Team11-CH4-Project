@@ -12,6 +12,7 @@
 #include "Animation/AnimInstance.h" 
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "TGKunaiProjectile.h"
+#include "TGGameInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
@@ -277,6 +278,14 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::ThrowKunai
+		);
+
+		// R 각성 입력
+		EnhancedInputComponent->BindAction(
+			AwakeningAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::ActivateAwakening
 		);
 	}
 
@@ -559,14 +568,24 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 		// 데미지 적용 대상 등록
 		DamagedActors.Add(HitActor);
 
+		// 대상에게 적용할 기본 피해량
+		float Damage = BasicAttackDamage;
+
+		// 각성 중에는 기본 공격 피해량 1.3배
+		if (bIsAwakened)
+		{
+			Damage *= 1.3f;
+		}
+
 		// 대상에게 데미지 전달
 		UGameplayStatics::ApplyDamage(
 			HitActor,
-			BasicAttackDamage,
+			Damage,
 			GetController(),
 			this,
 			nullptr
 		);
+
 	}
 	return DamagedActors.Num();
 }
@@ -721,6 +740,12 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 		// 기본 공격 피해량 × 발도 배율
 		float Damage = BasicAttackDamage * DrawSwordDamageMultiplier;
 
+		// 각성 중에는 발도 피해량 추가 강화
+		if (bIsAwakened)
+		{
+			Damage *= 1.5f;
+		}
+
 		UGameplayStatics::ApplyDamage(
 			HitActor,
 			Damage,
@@ -734,6 +759,13 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 // 쿠나이 발사 시작
 void ATGPlayerCharacter::ThrowKunai()
 {
+	// E 스킬 해금 여부 확인
+	UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
+	if (!GameInstance || !GameInstance->IsSkillUnlocked(ETGSkillSlot::E))
+	{
+		return;
+	}
+
 	// 쿨타임 중이거나 투사체 클래스가 없으면 발사하지 않음
 	if (KunaiCooldownRemainingTime > 0.f || !KunaiProjectileClass)
 	{
@@ -792,10 +824,14 @@ void ATGPlayerCharacter::SpawnKunai()
 		SpawnParams
 	);
 
-	// 기본 공격력의 50% 적용
+	// 쿠나이 공격력 및 각성 관통 설정
 	if (Kunai)
 	{
+		// 기본 공격력의 50% 적용
 		Kunai->Damage = BasicAttackDamage * 0.5f;
+
+		// 발사 시 각성 상태라면 관통 활성화
+		Kunai->bCanPierce = bIsAwakened;
 	}
 
 	// 발사 횟수 감소
@@ -845,5 +881,46 @@ void ATGPlayerCharacter::AddSwordEnergy()
 		0.f,
 		MaxSwordEnergy
 	);
+}
+
+// 각성 상태 시작 처리, 윤민님 UI 각성 연출이 끝난 뒤 이 함수를 호출하도록 연결
+void ATGPlayerCharacter::ActivateAwakening()
+{
+	UE_LOG(LogTemp, Warning, TEXT("Awakening Input Called!"));
+
+	// GameInstance 가져오기
+	UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
+
+	if (!GameInstance)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GameInstance is NULL!"));
+		return;
+	}
+
+	if (!GameInstance->IsSkillUnlocked(ETGSkillSlot::R))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("R Skill is NOT Unlocked!"));
+		return;
+	}
+
+	// 각성 발동 전 기 게이지 확인
+	UE_LOG(LogTemp, Warning, TEXT("Qi: %f / MaxQi: %f"), CurrentQi, MaxQi);
+
+	// 이미 각성 중이거나 기가 부족하면 시작하지 않음
+	if (bIsAwakened || CurrentQi < MaxQi)
+	{
+		return;
+	}
+
+	// 각성 상태 활성화
+	bIsAwakened = true;
+
+	// 각성 발동에 사용한 기 소모
+	CurrentQi = 0.f;
+
+	// 각성 시작 시 검기 초기화
+	CurrentSwordEnergy = 0.f;
+
+	UE_LOG(LogTemp, Warning, TEXT("Awakening Activated!"));
 }
 #pragma endregion
