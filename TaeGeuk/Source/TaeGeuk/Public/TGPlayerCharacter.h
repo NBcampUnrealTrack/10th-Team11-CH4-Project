@@ -53,6 +53,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> KunaiAction;
 
+	// R 각성 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> AwakeningAction;
+
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
 	float DrawSwordDistance = 800.f;
@@ -283,6 +287,9 @@ public:
 
 	// 검기 충전
 	void AddSwordEnergy();
+
+	// 각성 상태 시작
+	void ActivateAwakening();
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
