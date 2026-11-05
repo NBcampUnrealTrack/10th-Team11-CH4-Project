@@ -4,19 +4,40 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Animation/AnimMontage.h"
+#include "Sound/SoundBase.h"
+#include "Animation/AnimInstance.h" 
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "TGKunaiProjectile.h"
+#include "Components/SkeletalMeshComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
- 	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
+	// 컨트롤러 회전에 캐릭터 방향을 종속시키지 않음
+	bUseControllerRotationYaw = false;
+
+	// 이동 방향을 바라보도록 설정
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+
+	// 회전 속도 설정
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
 }
 
 // Called when the game starts or when spawned
 void ATGPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 최대 스테미나 계산 (기본 최대치 + 반지 보너스)
+	MaxStamina = BaseMaxStamina + RingStaminaBonus;
+
+	// 시작 스테미나를 최대치로 설정
+	CurrentStamina = MaxStamina;
 
 	// 플레이어 컨트롤러 가져오기
 	APlayerController* PlayerController = Cast<APlayerController>(Controller);
@@ -33,7 +54,11 @@ void ATGPlayerCharacter::BeginPlay()
 			Subsystem->AddMappingContext(DefaultMappingContext, 0);
 		}
 	}
-	
+	//몽타주 노티파이 신호 받을 수 있게 등록
+	if (UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &ATGPlayerCharacter::OnMontageNotifyBegin);
+	}
 }
 
 // Called every frame
@@ -41,6 +66,24 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 회전 상태 관리
+	const bool bIsDodging = DodgeRemainingTime > 0.f;
+	const bool bShouldFaceCamera = bIsAttacking || IsParrying();
+
+	const bool bShouldLockRotation =
+		bShouldFaceCamera || bIsDodging || bIsDrawingSword;
+
+	GetCharacterMovement()->bOrientRotationToMovement =
+		!bShouldLockRotation;
+
+	if (bShouldFaceCamera)
+	{
+		FRotator CameraRotation = GetControlRotation();
+		CameraRotation.Pitch = 0.f;
+		CameraRotation.Roll = 0.f;
+
+		SetActorRotation(CameraRotation);
+	}
 	// 회피 시간 관리
 	if (DodgeRemainingTime > 0.f)
 	{
@@ -63,6 +106,18 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			DodgeInvincibleRemainingTime = 0.f;
 		}
 	}
+
+	// 발도 무적 시간 관리
+	if (DrawSwordInvincibleRemainingTime > 0.f)
+	{
+		DrawSwordInvincibleRemainingTime -= DeltaTime;
+
+		if (DrawSwordInvincibleRemainingTime <= 0.f)
+		{
+			DrawSwordInvincibleRemainingTime = 0.f;
+		}
+	}
+
 	// 패링 시간 관리
 	if (ParryRemainingTime > 0.f)
 	{
@@ -74,6 +129,88 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			ParryRemainingTime = 0.f;
 			UE_LOG(LogTemp, Warning, TEXT("패링 종료!"));
 		}
+	}
+	// 기본 공격 쿨타임 관리
+	if (BasicAttackCooldownRemainingTime > 0.f)
+	{
+		BasicAttackCooldownRemainingTime -= DeltaTime;
+
+		if (BasicAttackCooldownRemainingTime <= 0.f)
+		{
+			BasicAttackCooldownRemainingTime = 0.f;
+		}
+	}
+
+	// 발도 쿨타임 관리
+	if (DrawSwordCooldownRemainingTime > 0.f)
+	{
+		DrawSwordCooldownRemainingTime -= DeltaTime;
+
+		if (DrawSwordCooldownRemainingTime <= 0.f)
+		{
+			DrawSwordCooldownRemainingTime = 0.f;
+		}
+	}
+
+	// 발도 돌진 처리
+	if (bIsDrawingSword)
+	{
+		DrawSwordElapsedTime += DeltaTime;
+
+		// 돌진 진행 비율 계산 (0.0 ~ 1.0)
+		float Progress = FMath::Clamp(
+			DrawSwordElapsedTime / DrawSwordDuration,
+			0.f,
+			1.f
+		);
+
+		// 시작 위치에서 목표 위치까지 이동
+		FVector TargetLocation =
+			DrawSwordStartLocation + DrawSwordDirection * DrawSwordDistance * Progress;
+
+		SetActorLocation(TargetLocation, true);
+
+		// 돌진 종료
+		if (DrawSwordElapsedTime >= DrawSwordDuration)
+		{
+			bIsDrawingSword = false;
+			DrawSwordElapsedTime = 0.f;
+
+			// 돌진 종료 후 공격 대기 시작
+			DrawSwordAttackDelayRemainingTime = 0.2f;
+			bDrawSwordAttackPending = true;
+		}
+	}
+
+	// 발도 공격 대기 시간 관리
+	if (bDrawSwordAttackPending)
+	{
+		DrawSwordAttackDelayRemainingTime -= DeltaTime;
+
+		if (DrawSwordAttackDelayRemainingTime <= 0.f)
+		{
+			DrawSwordAttackDelayRemainingTime = 0.f;
+			bDrawSwordAttackPending = false;
+
+			// 발도 공격 판정 실행
+			ApplyDrawSwordDamage();
+		}
+	}
+
+	// 쿠나이 쿨타임 감소
+	if (KunaiCooldownRemainingTime > 0.f)
+	{
+		KunaiCooldownRemainingTime =
+			FMath::Max(0.f, KunaiCooldownRemainingTime - DeltaTime);
+	}
+
+	// 스테미나 자연 회복
+	if (CurrentStamina < MaxStamina)
+	{
+		CurrentStamina += StaminaRecoveryRate * DeltaTime;
+
+		// 최대 스테미나를 초과하지 않도록 제한
+		CurrentStamina = FMath::Min(CurrentStamina, MaxStamina);
 	}
 }
 
@@ -96,6 +233,13 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			&ATGPlayerCharacter::Move
 		);
 
+		// 카메라 시점 회전 입력 연결
+		EnhancedInputComponent->BindAction(
+			LookAction,
+			ETriggerEvent::Triggered,
+			this,
+			&ATGPlayerCharacter::Look
+		);
 		// 회피 입력 연결
 		EnhancedInputComponent->BindAction(
 			DodgeAction,
@@ -110,6 +254,29 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::Parry
+		);
+
+		// 기본 공격 연결
+		EnhancedInputComponent->BindAction(
+			BasicAttackAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::TryBasicAttack
+		);
+
+		// Q 발도 입력
+		EnhancedInputComponent->BindAction(
+			DrawSwordAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::DrawSword
+		);
+		// E 쿠나이 입력
+		EnhancedInputComponent->BindAction(
+			KunaiAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::ThrowKunai
 		);
 	}
 
@@ -135,19 +302,42 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 
 		// 실제 이동 입력 전달
-		AddMovementInput(ForwardDirection, -MovementVector.Y);
-		AddMovementInput(RightDirection, MovementVector.X);
+		AddMovementInput(ForwardDirection, MovementVector.X);
+		AddMovementInput(RightDirection, MovementVector.Y);
 	}
 }
 
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
-	// 회피 중이거나 회피 시간이 잘못 설정된 경우 무시
+	// 회피 중이거나 패링 중이거나 회피 시간이 잘못 설정된 경우 무시
 	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f || DodgeDuration <= 0.f)
 	{
 		return;
 	}
+
+	// 현재 시각과 마지막 회피 시각 비교
+	const float CurrentTime = GetWorld()->GetTimeSeconds();
+
+	// 직전 회피로부터 2초 이내라면 재회피 비용 적용
+	const bool bIsRepeatedDodge =
+		(CurrentTime - LastDodgeTime) <= DodgeRepeatInterval;
+
+	const float RequiredStamina = bIsRepeatedDodge
+		? RepeatedDodgeStaminaCost
+		: DodgeStaminaCost;
+
+	// 스테미나가 부족하면 회피 불가
+	if (CurrentStamina < RequiredStamina)
+	{
+		return;
+	}
+
+	// 회피 스테미나 소모
+	CurrentStamina -= RequiredStamina;
+
+	// 마지막 회피 시각 갱신
+	LastDodgeTime = CurrentTime;
 
 	// 현재 이동 입력 방향 가져오기
 	DodgeDirection = GetLastMovementInputVector();
@@ -162,9 +352,13 @@ void ATGPlayerCharacter::Dodge()
 	DodgeDirection.Z = 0.f;
 	DodgeDirection.Normalize();
 
+	// 회피 방향을 바라보도록 회전
+	SetActorRotation(DodgeDirection.Rotation());
+
 	// 회피 시간 설정
 	DodgeRemainingTime = DodgeDuration;
-	//패링 중에는 회피가 시작되지 않고, 회피가 시작되면 0.2초 무적 타이머
+
+	// 회피 시작 시 무적 시간 설정
 	DodgeInvincibleRemainingTime = DodgeInvincibleDuration;
 
 	// 회피 시작 속도 적용
@@ -173,19 +367,37 @@ void ATGPlayerCharacter::Dodge()
 		true,
 		false
 	);
+	bJustDodgeHandled = false;
+	//회피 이펙트 재생
+
+	PlayEffects(DodgeMontage, DodgeSound);
 }
 
 // 패링 처리
 void ATGPlayerCharacter::Parry()
 {
-    // 이미 패링 중이거나 회피 중이면 패링 불가
+	// 이미 패링 중이거나 회피 중이면 패링 불가
 	if (ParryRemainingTime > 0.f || DodgeRemainingTime > 0.f)
 	{
 		return;
 	}
 
+	// 스테미나가 부족하면 패링 불가
+	if (CurrentStamina < ParryStaminaCost)
+	{
+		return;
+	}
+
+	// 패링 스테미나 소모
+	CurrentStamina -= ParryStaminaCost;
+
+	// 새로운 패링 시도이므로 성공 처리 상태 초기화
+	bParrySuccessHandled = false;
+
 	// 패링 판정 시간 시작
 	ParryRemainingTime = ParryDuration;
+	// 패링 이펙트 재생
+	PlayEffects(ParryMontage, ParrySound);
 
 	UE_LOG(LogTemp, Warning, TEXT("패링 시작!"));
 }
@@ -196,8 +408,442 @@ bool ATGPlayerCharacter::IsParrying() const
 	return ParryRemainingTime > 0.f;
 }
 
+// 패링 성공 처리
+void ATGPlayerCharacter::OnParrySuccess()
+{
+	// 패링 중이 아니거나 이미 환급했다면 무시
+	if (!IsParrying() || bParrySuccessHandled)
+	{
+		return;
+	}
+
+	// 성공 환급은 한 번만 처리
+	bParrySuccessHandled = true;
+
+	CurrentStamina = FMath::Min(
+		CurrentStamina + ParryStaminaCost,
+		MaxStamina
+	);
+	//패링 성공 재생
+	PlayEffects(SuccessParryMontage, SuccessParrySound);
+}
+
+
 // 현재 회피 무적 상태인지 확인
 bool ATGPlayerCharacter::IsInvincible() const
 {
-	return DodgeInvincibleRemainingTime > 0.f;
+	return DodgeInvincibleRemainingTime > 0.f
+		|| DrawSwordInvincibleRemainingTime > 0.f;
 }
+
+// 카메라 시점 회전 처리
+void ATGPlayerCharacter::Look(const FInputActionValue& Value)
+{
+	const FVector2D LookVector = Value.Get<FVector2D>();
+
+	if (!Controller)
+	{
+		return;
+	}
+
+	FRotator ControlRotation = Controller->GetControlRotation();
+
+	// 좌우 회전
+	ControlRotation.Yaw += LookVector.X;
+
+	// 상하 회전 (Pitch 제한)
+	ControlRotation.Pitch = FMath::Clamp(
+		ControlRotation.Pitch + LookVector.Y,
+		-60.0f,
+		60.0f
+	);
+
+	// Roll 고정
+	ControlRotation.Roll = 0.0f;
+
+	Controller->SetControlRotation(ControlRotation);
+}
+// 기본 공격 처리
+void ATGPlayerCharacter::TryBasicAttack()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
+
+	// 회피/패링 중에는 공격 불가
+	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f)
+	{
+		return;
+	}
+
+	// 공격 중 입력들어오면 다음 몽타주 색션 예약
+	if (bIsAttacking)
+	{
+		const int32 CurrentIndex = GetBasicAttackIndex();
+		const bool bHasNextSection =
+			CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
+
+		// 같은 섹션에서 중복 예약 방지
+		if (bHasNextSection && QueuedComboIndex != CurrentIndex)
+		{
+			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
+			QueuedComboIndex = CurrentIndex;
+		}
+		return;
+	}
+
+	// 공격 쿨타임 있으면 반려
+	if (BasicAttackCooldownRemainingTime > 0.f) return;
+
+	// 1타부터 콤보 시작
+	bIsAttacking = true;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
+	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
+
+	if (MontageLength <= 0.f)
+	{
+		bIsAttacking = false;
+		return;
+	}
+
+	// 몽타주가 끝나거나 끊기면 콤보 초기화
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
+
+	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
+	//bIsAttacking = false;
+}
+int32 ATGPlayerCharacter::ApplyBasicAttack()
+{
+	// 캐릭터 전방의 공격 판정 위치 계산
+	const FVector AttackLocation =
+		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
+
+	// 공격 범위 설정
+	const float AttackRadius = BasicAttackRange * 0.5f;
+
+	// 공격 범위에 들어온 액터 검색
+	TArray<FOverlapResult> OverlapResults;
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	GetWorld()->OverlapMultiByChannel(
+		OverlapResults,
+		AttackLocation,
+		FQuat::Identity,
+		ECC_Pawn,
+		FCollisionShape::MakeSphere(AttackRadius),
+		QueryParams
+	);
+
+	// 이미 데미지를 적용한 대상 목록
+	TSet<AActor*> DamagedActors;
+
+	// 검색된 대상에게 데미지 적용
+	for (const FOverlapResult& OverlapResult : OverlapResults)
+	{
+		AActor* HitActor = OverlapResult.GetActor();
+
+		// 대상이 없거나 이미 공격한 대상이면 건너뛰기
+		if (!HitActor || DamagedActors.Contains(HitActor))
+		{
+			continue;
+		}
+
+		// 데미지 적용 대상 등록
+		DamagedActors.Add(HitActor);
+
+		// 대상에게 데미지 전달
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			BasicAttackDamage,
+			GetController(),
+			this,
+			nullptr
+		);
+	}
+	return DamagedActors.Num();
+}
+#pragma region MontageAndSFX
+void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
+{
+	if (Montage)
+	{
+		PlayAnimMontage(Montage, PlayRate);
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
+	}
+}
+int32 ATGPlayerCharacter::GetBasicAttackIndex() const
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
+	if (!AnimInstance || !BasicAttackMontage) return INDEX_NONE;
+
+	const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(BasicAttackMontage);
+	return BasicAttackMontages.IndexOfByKey(CurrentSection);
+}
+
+// 기본 공격 몽타주 종료 처리
+void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 회피/패링 시 콤보 초기화
+	bIsAttacking = false;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+
+	// 콤보가 끝난 뒤부터 쿨타임 시작
+	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+}
+
+// 몽타주 노티파이 수신
+void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
+	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
+
+	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+
+	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
+	const int32 bHitCount = ApplyBasicAttack();
+	// 각성 중 평타 적중 시 검기 충전
+	if (bHitCount > 0)
+	{
+		AddSwordEnergy();
+	}
+	if (bHitCount > 0 && BasicAttackHitSound)
+	{
+		for (int i = 0; i < bHitCount; i++) {
+			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
+		}
+	}
+	
+}
+
+// Q 발도
+void ATGPlayerCharacter::DrawSword()
+{
+	// 쿨타임 중이면 실행하지 않음
+	if (DrawSwordCooldownRemainingTime > 0.f)
+	{
+		return;
+	}
+
+	// 실행 불가능한 상태라면 발도 실행하지 않음
+	if (DodgeRemainingTime > 0.f
+		|| IsParrying()
+		|| bIsDrawingSword
+		|| DrawSwordDuration <= 0.f
+		|| DrawSwordDistance <= 0.f)
+	{
+		return;
+	}
+
+	// 카메라가 바라보는 방향 가져오기
+	DrawSwordDirection = GetControlRotation().Vector();
+
+	// 지면 방향으로만 돌진하도록 높이 방향 제거
+	DrawSwordDirection.Z = 0.f;
+	DrawSwordDirection.Normalize();
+
+	// 발도 시작 시 카메라 정면을 바라보도록 회전
+	SetActorRotation(DrawSwordDirection.Rotation());
+
+	// 돌진 시작 위치 저장
+	DrawSwordStartLocation = GetActorLocation();
+
+	// 돌진 시간 초기화 및 시작
+	DrawSwordElapsedTime = 0.f;
+	bIsDrawingSword = true;
+
+	// 발도 돌진 무적 시간 설정
+	DrawSwordInvincibleRemainingTime = DrawSwordDuration;
+
+	// 쿨타임 시작
+	DrawSwordCooldownRemainingTime = DrawSwordCooldown;
+
+	// 발도 몽타주 및 사운드 재생
+	PlayEffects(DrawSwordMontage, DrawSwordSound);
+}
+
+// 발도 공격 판정
+void ATGPlayerCharacter::ApplyDrawSwordDamage()
+{
+	// 돌진 경로의 시작과 끝
+	FVector Start = DrawSwordStartLocation;
+	FVector End = DrawSwordStartLocation
+		+ DrawSwordDirection * DrawSwordDistance;
+
+	// 경로를 따라 구형 충돌 판정
+	TArray<FHitResult> HitResults;
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+
+	FCollisionShape CollisionShape =
+		FCollisionShape::MakeSphere(100.f);
+
+	GetWorld()->SweepMultiByObjectType(
+		HitResults,
+		Start,
+		End,
+		FQuat::Identity,
+		ObjectParams,
+		CollisionShape,
+		QueryParams
+	);
+
+	// 같은 적에게 중복 피해가 들어가지 않도록 처리
+	TSet<AActor*> HitActors;
+
+	for (const FHitResult& Hit : HitResults)
+	{
+		AActor* HitActor = Hit.GetActor();
+
+		if (!HitActor || HitActors.Contains(HitActor))
+		{
+			continue;
+		}
+
+		HitActors.Add(HitActor);
+
+		// 기본 공격 피해량 × 발도 배율
+		float Damage = BasicAttackDamage * DrawSwordDamageMultiplier;
+
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			Damage,
+			GetController(),
+			this,
+			nullptr
+		);
+	}
+}
+
+// 쿠나이 발사 시작
+void ATGPlayerCharacter::ThrowKunai()
+{
+	// 쿨타임 중이거나 투사체 클래스가 없으면 발사하지 않음
+	if (KunaiCooldownRemainingTime > 0.f || !KunaiProjectileClass)
+	{
+		return;
+	}
+
+	// 쿠나이 쿨타임 시작
+	KunaiCooldownRemainingTime = KunaiCooldown;
+
+	// 총 3회 발사하도록 설정
+	KunaiShotsRemaining = 3;
+
+	// 첫 번째 쿠나이 즉시 발사
+	SpawnKunai();
+
+	// 남은 쿠나이를 0.2초 간격으로 발사
+	GetWorldTimerManager().SetTimer(
+		KunaiThrowTimerHandle,
+		this,
+		&ATGPlayerCharacter::SpawnKunai,
+		0.2f,
+		true
+	);
+}
+
+// 쿠나이 투사체 생성
+void ATGPlayerCharacter::SpawnKunai()
+{
+	// 남은 발사 횟수가 없으면 타이머 종료
+	if (KunaiShotsRemaining <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
+		return;
+	}
+
+	// 카메라가 바라보는 방향 가져오기
+	FRotator CameraRotation = GetControlRotation();
+	FVector KunaiDirection = CameraRotation.Vector();
+
+	// 쿠나이 생성 위치 설정
+	FVector SpawnLocation =
+		GetActorLocation() +
+		FVector(0.f, 0.f, 60.f) +
+		KunaiDirection * 100.f;
+
+	// 쿠나이 생성 설정
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = this;
+	SpawnParams.Instigator = this;
+
+	// 쿠나이 생성
+	ATGKunaiProjectile* Kunai = GetWorld()->SpawnActor<ATGKunaiProjectile>(
+		KunaiProjectileClass,
+		SpawnLocation,
+		CameraRotation,
+		SpawnParams
+	);
+
+	// 기본 공격력의 50% 적용
+	if (Kunai)
+	{
+		Kunai->Damage = BasicAttackDamage * 0.5f;
+	}
+
+	// 발사 횟수 감소
+	KunaiShotsRemaining--;
+
+	// 3회 발사가 끝나면 타이머 종료
+	if (KunaiShotsRemaining <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
+	}
+}
+
+// 플레이어 피해 처리
+float ATGPlayerCharacter::TakeDamage(
+	float DamageAmount,
+	FDamageEvent const& DamageEvent,
+	AController* EventInstigator,
+	AActor* DamageCauser)
+{
+	// 무적 상태라면 피해 차단
+	if (IsInvincible())
+	{
+		return 0.f;
+	}
+
+	// 부모 클래스의 기본 피해 처리
+	return Super::TakeDamage(
+		DamageAmount,
+		DamageEvent,
+		EventInstigator,
+		DamageCauser
+	);
+}
+
+// 검기 충전 처리
+void ATGPlayerCharacter::AddSwordEnergy()
+{
+	// 각성 중이 아니면 충전하지 않음
+	if (!bIsAwakened)
+	{
+		return;
+	}
+
+	// 평타 적중 4회당 검기 1칸 충전
+	CurrentSwordEnergy = FMath::Clamp(
+		CurrentSwordEnergy + 0.25f,
+		0.f,
+		MaxSwordEnergy
+	);
+}
+#pragma endregion
