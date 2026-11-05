@@ -85,6 +85,24 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
 	float KunaiCooldown = 5.f;
 
+	// 각성 자원 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float CurrentQi = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float MaxQi = 100.f;
+
+	// 각성 상태
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
+	bool bIsAwakened = false;
+
+	// 검기 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float CurrentSwordEnergy = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float MaxSwordEnergy = 3.f;
+
 	// 발도 실행 함수
 	void DrawSword();
 
@@ -259,6 +277,12 @@ public:
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
 	int32 ApplyBasicAttack();
+
+	// 기 충전
+	void AddQi(float Amount);
+
+	// 검기 충전
+	void AddSwordEnergy();
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")

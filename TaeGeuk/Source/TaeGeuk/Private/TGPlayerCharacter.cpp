@@ -614,6 +614,11 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 
 	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
 	const int32 bHitCount = ApplyBasicAttack();
+	// 각성 중 평타 적중 시 검기 충전
+	if (bHitCount > 0)
+	{
+		AddSwordEnergy();
+	}
 	if (bHitCount > 0 && BasicAttackHitSound)
 	{
 		for (int i = 0; i < bHitCount; i++) {
@@ -822,6 +827,23 @@ float ATGPlayerCharacter::TakeDamage(
 		DamageEvent,
 		EventInstigator,
 		DamageCauser
+	);
+}
+
+// 검기 충전 처리
+void ATGPlayerCharacter::AddSwordEnergy()
+{
+	// 각성 중이 아니면 충전하지 않음
+	if (!bIsAwakened)
+	{
+		return;
+	}
+
+	// 평타 적중 4회당 검기 1칸 충전
+	CurrentSwordEnergy = FMath::Clamp(
+		CurrentSwordEnergy + 0.25f,
+		0.f,
+		MaxSwordEnergy
 	);
 }
 #pragma endregion
