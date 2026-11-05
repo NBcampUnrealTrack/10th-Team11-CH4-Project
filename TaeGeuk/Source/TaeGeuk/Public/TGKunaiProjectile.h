@@ -47,4 +47,11 @@ public:
 	// 쿠나이 공격력
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kunai")
 	float Damage = 10.f;
+
+	// 각성 쿠나이 관통 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	bool bCanPierce = false;
+
+	// 이미 피해를 준 대상 목록
+	TSet<AActor*> HitActors;
 };

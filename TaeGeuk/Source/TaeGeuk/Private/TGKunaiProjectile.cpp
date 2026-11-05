@@ -68,6 +68,14 @@ void ATGKunaiProjectile::OnKunaiHit(
 		return;
 	}
 
+	// 이미 피해를 준 대상과 다시 충돌한 경우 무시
+	if (HitActors.Contains(OtherActor))
+	{
+		return;
+	}
+
+	// 피해를 준 대상 기록
+	HitActors.Add(OtherActor);
 
 	// 대상에게 피해 적용
 	UGameplayStatics::ApplyDamage(
@@ -78,6 +86,9 @@ void ATGKunaiProjectile::OnKunaiHit(
 		nullptr
 	);
 
-	// 충돌 후 쿠나이 제거
-	Destroy();
+	// 각성 상태가 아니라면 충돌 후 쿠나이 제거
+	if (!bCanPierce)
+	{
+		Destroy();
+	}
 }
