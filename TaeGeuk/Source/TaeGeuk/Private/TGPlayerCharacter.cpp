@@ -759,6 +759,13 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 // 쿠나이 발사 시작
 void ATGPlayerCharacter::ThrowKunai()
 {
+	// E 스킬 해금 여부 확인
+	UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
+	if (!GameInstance || !GameInstance->IsSkillUnlocked(ETGSkillSlot::E))
+	{
+		return;
+	}
+
 	// 쿨타임 중이거나 투사체 클래스가 없으면 발사하지 않음
 	if (KunaiCooldownRemainingTime > 0.f || !KunaiProjectileClass)
 	{
@@ -876,34 +883,28 @@ void ATGPlayerCharacter::AddSwordEnergy()
 	);
 }
 
-// 기 충전 처리
-void ATGPlayerCharacter::AddQi(float Amount)
-{
-	// 음수 충전 방지
-	if (Amount <= 0.f)
-	{
-		return;
-	}
-
-	// 최대 기 수치를 넘지 않도록 충전
-	CurrentQi = FMath::Clamp(
-		CurrentQi + Amount,
-		0.f,
-		MaxQi
-	);
-}
-
 // 각성 상태 시작 처리, 윤민님 UI 각성 연출이 끝난 뒤 이 함수를 호출하도록 연결
 void ATGPlayerCharacter::ActivateAwakening()
 {
+	UE_LOG(LogTemp, Warning, TEXT("Awakening Input Called!"));
+
 	// GameInstance 가져오기
 	UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
 
-	// GameInstance가 없거나 R 스킬이 해금되지 않았다면 실행하지 않음
-	if (!GameInstance || !GameInstance->IsSkillUnlocked(ETGSkillSlot::R))
+	if (!GameInstance)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("GameInstance is NULL!"));
 		return;
 	}
+
+	if (!GameInstance->IsSkillUnlocked(ETGSkillSlot::R))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("R Skill is NOT Unlocked!"));
+		return;
+	}
+
+	// 각성 발동 전 기 게이지 확인
+	UE_LOG(LogTemp, Warning, TEXT("Qi: %f / MaxQi: %f"), CurrentQi, MaxQi);
 
 	// 이미 각성 중이거나 기가 부족하면 시작하지 않음
 	if (bIsAwakened || CurrentQi < MaxQi)
@@ -919,5 +920,7 @@ void ATGPlayerCharacter::ActivateAwakening()
 
 	// 각성 시작 시 검기 초기화
 	CurrentSwordEnergy = 0.f;
+
+	UE_LOG(LogTemp, Warning, TEXT("Awakening Activated!"));
 }
 #pragma endregion
