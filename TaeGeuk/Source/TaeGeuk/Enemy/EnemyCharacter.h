@@ -5,9 +5,68 @@
 #include "EnemyCharacter.generated.h"
 
 class UAnimMontage;
+class UMaterialInterface;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyAttackFinished, bool, bInterrupted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyDied, AEnemyCharacter*, Enemy);
+
+UENUM(BlueprintType)
+enum class EEnemyDashKind : uint8
+{
+	None,
+	Backstep,
+	Knockback
+};
+
+UENUM(BlueprintType)
+enum class EEnemyMovePace : uint8
+{
+	Run,
+	Strafe
+};
+
+// 공격권을 기다리는 동안 타깃 주변 링에서 움직이는 방식. 적 종류마다 성격이 달라서 BP에서 바꾼다.
+USTRUCT(BlueprintType)
+struct FEnemySpacingSettings
+{
+	GENERATED_BODY()
+
+	// 원 돌기를 시작할 때마다 이 범위에서 반경을 골라 무리가 한 줄로 겹치지 않게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float PreferredDistanceMin = 380.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float PreferredDistanceMax = 480.f;
+
+	// 타깃을 보며 옆걸음질할 때 속도. 빠르면 발이 미끄러져 보인다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float StrafeSpeed = 180.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float CircleTimeMin = 1.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float CircleTimeMax = 2.5f;
+
+	// 빠지자마자 다시 덤비지 않게 원 돌기를 이만큼은 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float MinCircleTimeBeforeEngage = 0.6f;
+
+	// 원을 돌지 않고 제자리에서 응시할 확률.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float HoldStillChance = 0.25f;
+
+	// 응시 중에는 링에서 이만큼 벗어나야 자리를 고친다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float HoldTolerance = 60.f;
+
+	// 링보다 이만큼 멀면 옆걸음질 대신 진행 방향을 보며 달려서 돌아온다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float FarRunMargin = 300.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	float RepathInterval = 0.35f;
+};
 
 // 일반 적 기본 클래스. 플레이어를 쫓아가 근접 공격한다.
 // 적 종류는 이 클래스를 부모로 BP를 만들고 수치와 몽타주만 바꾼다.
@@ -42,6 +101,32 @@ public:
 
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
+	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.
+	// 새 공격권을 잡아도 되는 상태인지. 공격·대시 중이거나 재진입 쿨 중이면 false.
+	bool CanEngage() const;
+	void StartEngageCooldown();
+
+	// 사거리보다 조금 안쪽까지 붙어야 공격 시작 순간 타깃이 살짝 움직여도 사거리 안에 남는다.
+	bool IsInStrikeRange(const AActor* Target) const;
+	float GetStrikeRange() const { return AttackRange * ApproachRangeRatio; }
+
+	// 확률로 타깃 반대쪽 대각선 뒤로 백스텝한다. 시작했으면 true.
+	bool TryDisengage(const AActor* Target);
+
+	bool IsDashing() const { return CurrentDashKind != EEnemyDashKind::None; }
+
+	// OnlyKind가 None이면 종류와 상관없이 멈춘다.
+	void StopDash(EEnemyDashKind OnlyKind = EEnemyDashKind::None);
+
+	void SetMovePace(EEnemyMovePace Pace);
+
+	int32 GetAttackSlotCost() const { return AttackSlotCost; }
+	float GetEngageMaxDistance() const { return EngageMaxDistance; }
+	float GetInterruptedSlotHoldTime() const { return InterruptedSlotHoldTime; }
+	float GetApproachTimeout() const { return ApproachTimeout; }
+	const FEnemySpacingSettings& GetSpacing() const { return Spacing; }
+	bool ShouldDrawDebug() const { return bDrawDebug; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Enemy")
 	FOnEnemyAttackFinished OnAttackFinished;
 
@@ -51,6 +136,20 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 아래 BP 이벤트는 모든 머신에서 불린다. 데칼, 사운드, 이펙트 같은 연출만 붙인다.
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Telegraph")
+	void BP_OnTelegraphStarted(float WindupTime);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Telegraph")
+	void BP_OnTelegraphEnded();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Disengage")
+	void BP_OnDash(EEnemyDashKind Kind, FVector Direction);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Stagger")
+	void BP_OnHitReact(bool bStaggered);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Health")
 	float MaxHealth = 100.f;
@@ -64,11 +163,19 @@ protected:
 
 	// 공격 시작부터 판정까지(초). 몽타주에서 휘두르는 순간에 맞춘다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
-	float AttackHitDelay = 0.5f;
+	float AttackHitDelay = 0.6f;
 
 	// 판정 뒤 다음 행동까지(초). 다음 공격까지의 틈이 된다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
-	float AttackRecoveryTime = 1.f;
+	float AttackRecoveryTime = 0.7f;
+
+	// 예비동작에 더하는 랜덤 시간(초). 여러 마리의 타격 박자가 똑같아지지 않게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
+	float AttackWindupJitter = 0.1f;
+
+	// 판정 이 시간(초) 전부터 방향을 고정한다. 그 뒤에 옆으로 피하면 빗나간다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
+	float AttackFocusLockTime = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
 	float AttackHitRadius = 250.f;
@@ -86,6 +193,97 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
 	TObjectPtr<UAnimMontage> AttackMontage;
 
+	// 플레이어 한 명의 공격권 상한(BP_EnemyAIController) 중 이 적이 차지하는 양. 거한은 2로 두면 혼자 들어온다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	int32 AttackSlotCost = 1;
+
+	// 이보다 먼 타깃에게는 공격권을 잡지 않는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float EngageMaxDistance = 900.f;
+
+	// 공격을 마친 뒤 다시 공격권을 잡기까지(초). 범위 안에서 랜덤.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float ReengageDelayMin = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float ReengageDelayMax = 2.f;
+
+	// 경직이나 사망으로 끊겼을 때 공격권을 쥐고 있는 시간(초). 다음 적이 바로 덮치지 않게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float InterruptedSlotHoldTime = 0.8f;
+
+	// 이 시간(초) 안에 사거리에 못 들어가면 공격권을 내놓는다. 도망치는 플레이어를 끝없이 쫓지 않게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float ApproachTimeout = 3.f;
+
+	// AttackRange의 이 비율까지 붙은 뒤 공격한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
+	float ApproachRangeRatio = 0.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Spacing")
+	FEnemySpacingSettings Spacing;
+
+	// 공격 뒤 백스텝할 확률. 실패하면 남아서 압박한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	float DisengageChance = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	float DisengageDistance = 250.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	float DisengageDuration = 0.3f;
+
+	// 바로 뒤가 아니라 이 각도(도)만큼 비스듬히 빠진다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	float DisengageSideAngle = 30.f;
+
+	// 구석이라 이보다 짧게밖에 못 빠지면 백스텝을 생략한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	float MinDashDistance = 60.f;
+
+	// 이동은 루트 모션 소스가 하므로 몽타주의 루트 모션은 끈다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
+	TObjectPtr<UAnimMontage> BackstepMontage;
+
+	// 0 이하면 매 타격마다 경직된다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float MaxPoise = 0.f;
+
+	// 마지막 피격 뒤 이 시간(초)이 지나면 포이즈가 다시 가득 찬다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float PoiseResetDelay = 2.f;
+
+	// 켜면 공격 중에는 맞아도 끊기지 않고 플래시만 난다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	bool bSuperArmorWhileAttacking = false;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float StaggerDuration = 0.5f;
+
+	// 경직이 끝난 뒤 다시 경직될 수 없는 시간(초). 여럿이 연타해도 영구 경직이 되지 않게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float StaggerCooldown = 0.2f;
+
+	// 0 이하면 넉백을 하지 않는다. 플레이어 쪽에서 넉백을 넣을 때 겹치지 않게 끌 수 있다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float KnockbackDistance = 60.f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float KnockbackDuration = 0.12f;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	TObjectPtr<UAnimMontage> HitReactMontage;
+
+	// 예비동작 동안 메시에 덮어 그린다. 애니메이션이 없어도 공격 신호가 보이게 한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UMaterialInterface> TelegraphOverlayMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UMaterialInterface> HitFlashMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	float HitFlashTime = 0.1f;
+
 	// 비워두면 래그돌로 쓰러진다.
 	// 몽타주의 Enable Auto Blend Out을 꺼야 끝난 뒤 쓰러진 자세로 남는다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Death")
@@ -102,6 +300,11 @@ private:
 	void DoAttackHit();
 	void FinishAttack(bool bInterrupted);
 	void Die();
+	void LockAttackFacing();
+	bool StartDash(const FVector& Direction, float Distance, float Duration, EEnemyDashKind Kind, float MinDistance);
+	void HandleDashEnd();
+	void ApplyHitReaction(AController* EventInstigator, AActor* DamageCauser, float Damage);
+	void RestoreOverlay();
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayAttackMontage();
@@ -112,9 +315,36 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_Die();
 
+	// 신호가 유실되면 맞는 게 억울해지므로 Reliable로 보낸다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_SetTelegraph(bool bActive, float WindupTime);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayDash(EEnemyDashKind Kind, FVector_NetQuantizeNormal Direction);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayHitReact(bool bStaggered);
+
 	FTimerHandle AttackHitTimer;
 	FTimerHandle AttackEndTimer;
+	FTimerHandle AttackLockTimer;
+	FTimerHandle DashEndTimer;
+	FTimerHandle HitFlashTimer;
+
+	double NextEngageTime = 0.0;
+	double NextStaggerTime = 0.0;
+	double LastPoiseHitTime = -1.0e9;
+	float Poise = 0.f;
+
+	// BP에서 정한 MaxWalkSpeed를 달리기 속도로 쓴다.
+	float RunSpeed = 400.f;
+
+	uint16 DashSourceId = 0;
+	EEnemyDashKind CurrentDashKind = EEnemyDashKind::None;
 
 	bool bAttacking = false;
 	bool bDead = false;
+
+	// 각 머신이 멀티캐스트로 직접 켜고 끈다. 서버에서도 바로 실행되므로 서버 판단에도 쓴다.
+	bool bTelegraphVisible = false;
 };
