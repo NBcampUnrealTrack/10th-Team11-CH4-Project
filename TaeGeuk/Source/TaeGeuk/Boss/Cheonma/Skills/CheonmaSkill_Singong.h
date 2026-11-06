@@ -4,7 +4,8 @@
 #include "Boss/Cheonma/CheonmaSkill.h"
 #include "CheonmaSkill_Singong.generated.h"
 
-// 천마신공: 기본공격. 근접, 천마 바로 앞을 3번 치고 마지막 타격에 넘어뜨린다. 쿨 없음.
+// 천마신공: 기본공격. 근접, 천마 바로 앞을 3번 치고 마지막 타격에 넘어뜨린다.
+// BT 조건: 쿨 없음, DistanceToTarget 300 이하.
 // 패링할 수 있는 유일한 공격이다.
 // 처음엔 권(Montage)을 쓰고, 천마강기가 끝난 뒤부터 검(SwordMontage)을 쓴다.
 UCLASS()

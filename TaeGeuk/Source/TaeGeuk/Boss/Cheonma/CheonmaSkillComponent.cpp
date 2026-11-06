@@ -1,6 +1,8 @@
 #include "Boss/Cheonma/CheonmaSkillComponent.h"
 
+#include "AIController.h"
 #include "Animation/AnimMontage.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "Boss/Cheonma/CheonmaSkill.h"
 #include "GameFramework/Character.h"
 
@@ -14,21 +16,21 @@ UCheonmaSkillComponent::UCheonmaSkillComponent()
 
 bool UCheonmaSkillComponent::TryUseSkill(ECheonmaSkill Skill, AActor* Target)
 {
-	if (!GetOwner() || !GetOwner()->HasAuthority() || !CanUseSkill(Skill, Target))
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !CanUseSkill(Skill))
 	{
 		return false;
 	}
 
 	CurrentSkill = FindSkill(Skill);
+	SetBusyKey(true);
 	Multicast_PlayMontage(CurrentSkill->GetMontage());
 	CurrentSkill->Activate(Target);
 	return true;
 }
 
-bool UCheonmaSkillComponent::CanUseSkill(ECheonmaSkill Skill, const AActor* Target) const
+bool UCheonmaSkillComponent::CanUseSkill(ECheonmaSkill Skill) const
 {
-	const UCheonmaSkill* FoundSkill = FindSkill(Skill);
-	return FoundSkill && !IsBusy() && FoundSkill->IsReady() && FoundSkill->IsInRange(Target);
+	return FindSkill(Skill) && !IsBusy();
 }
 
 void UCheonmaSkillComponent::CancelCurrentSkill()
@@ -36,14 +38,6 @@ void UCheonmaSkillComponent::CancelCurrentSkill()
 	if (CurrentSkill)
 	{
 		CurrentSkill->Cancel();
-	}
-}
-
-void UCheonmaSkillComponent::ResetCooldown(ECheonmaSkill Skill)
-{
-	if (UCheonmaSkill* FoundSkill = FindSkill(Skill))
-	{
-		FoundSkill->ResetCooldown();
 	}
 }
 
@@ -67,6 +61,7 @@ void UCheonmaSkillComponent::HandleSkillFinished(UCheonmaSkill* Skill, bool bInt
 	}
 
 	CurrentSkill = nullptr;
+	SetBusyKey(false);
 	if (bInterrupted)
 	{
 		Multicast_StopMontage(Skill->GetMontage());
@@ -104,6 +99,18 @@ UCheonmaSkill* UCheonmaSkillComponent::FindSkill(ECheonmaSkill Skill) const
 		}
 	}
 	return nullptr;
+}
+
+void UCheonmaSkillComponent::SetBusyKey(bool bBusy) const
+{
+	// BB에 키가 없으면 아무것도 쓰지 않는다.
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	AAIController* AIController = OwnerPawn ? Cast<AAIController>(OwnerPawn->GetController()) : nullptr;
+	UBlackboardComponent* Blackboard = AIController ? AIController->GetBlackboardComponent() : nullptr;
+	if (Blackboard && !BusyKeyName.IsNone())
+	{
+		Blackboard->SetValueAsBool(BusyKeyName, bBusy);
+	}
 }
 
 void UCheonmaSkillComponent::Multicast_PlayMontage_Implementation(UAnimMontage* Montage)
