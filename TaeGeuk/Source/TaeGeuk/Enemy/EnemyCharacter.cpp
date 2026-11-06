@@ -164,12 +164,15 @@ void AEnemyCharacter::DoAttackHit()
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EnemyAttack), false, this);
 	World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), Params);
 
+	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(World);
+
 	TArray<AActor*> HitActors;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		// 플레이어만 맞는다. 주변의 다른 적은 휘말리지 않는다.
+		// 플레이어(와 등록된 테스트 더미)만 맞는다. 주변의 다른 적은 휘말리지 않는다.
 		APawn* Victim = Cast<APawn>(Overlap.GetActor());
-		if (!Victim || !Victim->IsPlayerControlled() || HitActors.Contains(Victim))
+		const bool bIsTarget = Victim && (CombatSubsystem ? CombatSubsystem->IsEnemyTarget(Victim) : Victim->IsPlayerControlled());
+		if (!bIsTarget || HitActors.Contains(Victim))
 		{
 			continue;
 		}

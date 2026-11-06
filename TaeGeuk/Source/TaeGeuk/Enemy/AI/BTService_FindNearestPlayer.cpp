@@ -4,6 +4,7 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
+#include "Enemy/EnemyCombatSubsystem.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 
@@ -56,40 +57,51 @@ void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerCom
 	UBlackboardComponent* Blackboard = OwnerComp.GetBlackboardComponent();
 	const UWorld* World = OwnerComp.GetWorld();
 	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-	if (!Self || !Blackboard || !GameState)
+	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(World);
+	if (!Self || !Blackboard || !GameState || !CombatSubsystem)
 	{
 		return;
 	}
 
 	const FVector SelfLocation = Self->GetActorLocation();
 
-	const APawn* CurrentTarget = Cast<APawn>(Blackboard->GetValueAsObject(TargetKey.SelectedKeyName));
-	if (CurrentTarget && CurrentTarget->IsPlayerControlled() && FVector::Dist2D(SelfLocation, CurrentTarget->GetActorLocation()) <= LoseRadius)
+	const AActor* CurrentTarget = Cast<AActor>(Blackboard->GetValueAsObject(TargetKey.SelectedKeyName));
+	if (CurrentTarget && CombatSubsystem->IsEnemyTarget(CurrentTarget) && FVector::Dist2D(SelfLocation, CurrentTarget->GetActorLocation()) <= LoseRadius)
 	{
 		return;
 	}
 
-	APawn* NearestPawn = nullptr;
+	AActor* NearestTarget = nullptr;
 	float NearestDistance = DetectRadius;
-	for (const APlayerState* PlayerState : GameState->PlayerArray)
+	auto ConsiderTarget = [&](AActor* Candidate)
 	{
-		APawn* PlayerPawn = PlayerState ? PlayerState->GetPawn() : nullptr;
-		if (!PlayerPawn)
+		if (!Candidate)
 		{
-			continue;
+			return;
 		}
 
-		const float Distance = FVector::Dist2D(SelfLocation, PlayerPawn->GetActorLocation());
+		const float Distance = FVector::Dist2D(SelfLocation, Candidate->GetActorLocation());
 		if (Distance <= NearestDistance)
 		{
 			NearestDistance = Distance;
-			NearestPawn = PlayerPawn;
+			NearestTarget = Candidate;
 		}
+	};
+
+	for (const APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		ConsiderTarget(PlayerState ? PlayerState->GetPawn() : nullptr);
 	}
 
-	if (NearestPawn)
+	// 테스트 더미처럼 플레이어가 아니어도 등록된 대상은 같이 노린다.
+	for (const TWeakObjectPtr<AActor>& RegisteredTarget : CombatSubsystem->GetRegisteredTargets())
 	{
-		Blackboard->SetValueAsObject(TargetKey.SelectedKeyName, NearestPawn);
+		ConsiderTarget(RegisteredTarget.Get());
+	}
+
+	if (NearestTarget)
+	{
+		Blackboard->SetValueAsObject(TargetKey.SelectedKeyName, NearestTarget);
 	}
 	else
 	{

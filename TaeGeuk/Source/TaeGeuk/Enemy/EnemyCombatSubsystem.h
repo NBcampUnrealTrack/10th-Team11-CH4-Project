@@ -62,6 +62,18 @@ public:
 	// 같은 플레이어의 직전 타격과 MinSpacing 이상 벌어지게 늘린 예비동작 길이를 돌려준다.
 	float ReserveHitDelay(AActor* Target, float DesiredDelay, float MinSpacing, float MaxExtension);
 
+	// 플레이어가 아니어도 적이 노리고 때리게 할 액터(테스트 더미 등)를 등록한다.
+	void RegisterTarget(AActor* Target);
+	void UnregisterTarget(const AActor* Target);
+
+	// 적이 노리고 때릴 수 있는 대상인지. 플레이어 폰이거나 등록된 액터다.
+	bool IsEnemyTarget(const AActor* Actor) const;
+
+	const TArray<TWeakObjectPtr<AActor>>& GetRegisteredTargets() const { return RegisteredTargets; }
+
+	// 지금 이 대상에게 덤비고 있는 적의 비용 합. 테스트 더미가 화면에 띄운다.
+	int32 GetUsedAttackCost(const AActor* Target) const;
+
 protected:
 	// 에디터 월드에는 전투가 없다.
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -97,4 +109,6 @@ private:
 
 	// 플레이어는 많아야 4명이라 선형 탐색으로 충분하다.
 	TArray<FEnemyTargetCombatState> TargetStates;
+
+	TArray<TWeakObjectPtr<AActor>> RegisteredTargets;
 };

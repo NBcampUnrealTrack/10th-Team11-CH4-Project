@@ -5,7 +5,7 @@
 #include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BTService_FindNearestPlayer.generated.h"
 
-// 가까운 플레이어를 찾아 BB 타깃 키에 넣는다. 없으면 키를 비운다.
+// 가까운 플레이어(와 UEnemyCombatSubsystem에 등록된 테스트 더미)를 찾아 BB 타깃 키에 넣는다. 없으면 키를 비운다.
 // 타깃이 정해지면 LoseRadius를 벗어날 때까지 바꾸지 않는다. 두 플레이어 사이에서 계속 갈팡질팡하지 않게 하려는 것.
 UCLASS(meta = (DisplayName = "Find Nearest Player"))
 class TAEGEUK_API UBTService_FindNearestPlayer : public UBTService

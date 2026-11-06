@@ -1,7 +1,7 @@
 #include "Enemy/EnemyCombatSubsystem.h"
 
 #include "Engine/World.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 
 bool UEnemyCombatSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -126,6 +126,42 @@ float UEnemyCombatSubsystem::ReserveHitDelay(AActor* Target, float DesiredDelay,
 
 	State.LastReservedHitTime = FMath::Max(State.LastReservedHitTime, HitTime);
 	return static_cast<float>(HitTime - Now);
+}
+
+void UEnemyCombatSubsystem::RegisterTarget(AActor* Target)
+{
+	if (Target)
+	{
+		RegisteredTargets.AddUnique(Target);
+	}
+}
+
+void UEnemyCombatSubsystem::UnregisterTarget(const AActor* Target)
+{
+	RegisteredTargets.RemoveAllSwap([Target](const TWeakObjectPtr<AActor>& Registered)
+	{
+		return !Registered.IsValid() || Registered.Get() == Target;
+	});
+}
+
+bool UEnemyCombatSubsystem::IsEnemyTarget(const AActor* Actor) const
+{
+	const APawn* Pawn = Cast<APawn>(Actor);
+	if (Pawn && Pawn->IsPlayerControlled())
+	{
+		return true;
+	}
+
+	return Actor && RegisteredTargets.ContainsByPredicate([Actor](const TWeakObjectPtr<AActor>& Registered)
+	{
+		return Registered.Get() == Actor;
+	});
+}
+
+int32 UEnemyCombatSubsystem::GetUsedAttackCost(const AActor* Target) const
+{
+	const FEnemyTargetCombatState* State = FindState(Target);
+	return State ? GetUsedCost(*State, nullptr, GetWorld()->GetTimeSeconds()) : 0;
 }
 
 const UEnemyCombatSubsystem::FEnemyTargetCombatState* UEnemyCombatSubsystem::FindState(const AActor* Target) const
