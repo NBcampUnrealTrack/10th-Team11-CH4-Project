@@ -21,14 +21,11 @@ UBTS_CheonmaUpdateDistance::UBTS_CheonmaUpdateDistance()
 {
 	NodeName = TEXT("Cheonma Update Distance");
 
-	// 0.1초마다 목표 거리를 갱신한다.
-	// 매 프레임 계산할 필요는 없으므로 비용 절약
+	// 0.1초 간격으로 거리 및 시선 갱신
 	Interval = 0.1f;
 	RandomDeviation = 0.0f;
 
 	bNotifyTick = true;
-
-	// 분기 검사 직전에도 최신 거리로 갱신
 	bNotifyOnSearch = true;
 }
 
@@ -41,7 +38,6 @@ void UBTS_CheonmaUpdateDistance::OnSearchStart(
 {
 	Super::OnSearchStart(SearchData);
 
-	// 첫 번째 거리 검사 전에 값이 갱신되도록 처리
 	UpdateDistance(SearchData.OwnerComp);
 }
 
@@ -64,7 +60,7 @@ void UBTS_CheonmaUpdateDistance::TickNode(
 }
 
 // =====================================================
-// 실제 거리 계산
+// 거리 계산 및 플레이어 시선 갱신
 // =====================================================
 
 void UBTS_CheonmaUpdateDistance::UpdateDistance(
@@ -75,71 +71,125 @@ void UBTS_CheonmaUpdateDistance::UpdateDistance(
 	UBlackboardComponent* BB =
 		OwnerComp.GetBlackboardComponent();
 
-	if (!AI || !BB)
+	if (!IsValid(AI) || !IsValid(BB))
 	{
 		return;
 	}
+
+	// 현재 데스빔을 발사하고 있는지 확인
+	// true라면 플레이어 방향으로 Focus를 재설정하지 않음
+	const bool bDeathBeamFiring =
+		BB->GetValueAsBool(
+			TEXT("IsDeathBeamFiring")
+		);
 
 	APawn* Boss = AI->GetPawn();
 
 	if (!IsValid(Boss))
 	{
-		// 천마가 없으면 잘못된 거리 판정 방지
+		// 보스가 없으면 거리값을 최대치로 설정
 		BB->SetValueAsFloat(
 			TEXT("DistanceToTarget"),
 			BIG_NUMBER
 		);
+
+		if (!bDeathBeamFiring)
+		{
+			AI->ClearFocus(
+				EAIFocusPriority::Gameplay
+			);
+		}
+
 		return;
 	}
 
-	// AI 자신을 블랙보드에 저장
+	// =========================================
+	// 천마 자신의 정보 저장
+	// =========================================
+
 	BB->SetValueAsObject(
 		TEXT("SelfActor"),
 		Boss
 	);
 
-	// 현재 추적 중인 플레이어
+	// =========================================
+	// 추적 중인 플레이어 확인
+	// =========================================
+
 	AActor* Target = Cast<AActor>(
-		BB->GetValueAsObject(TEXT("TargetActor"))
+		BB->GetValueAsObject(
+			TEXT("TargetActor")
+		)
 	);
 
 	if (!IsValid(Target))
 	{
-		// 목표가 없다면 매우 먼 거리로 처리
-		// 실제 공격에는 TargetActor Is Set도 필요
+		// 플레이어가 사라지면 거리와 위치 초기화
 		BB->SetValueAsFloat(
 			TEXT("DistanceToTarget"),
 			BIG_NUMBER
 		);
 
-		BB->ClearValue(TEXT("TargetLocation"));
+		BB->ClearValue(
+			TEXT("TargetLocation")
+		);
+
+		// 데스빔 발사 중이 아닐 때만 시선 해제
+		if (!bDeathBeamFiring)
+		{
+			AI->ClearFocus(
+				EAIFocusPriority::Gameplay
+			);
+		}
+
 		return;
 	}
 
-	// 플레이어의 현재 월드 위치
+	// =========================================
+	// 플레이어와 천마의 위치
+	// =========================================
+
 	const FVector TargetLocation =
 		Target->GetActorLocation();
 
-	// 천마의 현재 월드 위치
 	const FVector BossLocation =
 		Boss->GetActorLocation();
 
-	// 탑다운 전투이므로 수평(XY) 거리 사용
+	// 탑다운 기준 수평 거리 계산
 	const float Distance =
 		FVector::Dist2D(
 			BossLocation,
 			TargetLocation
 		);
 
-	// Blackboard에 목표 위치 저장
+	// =========================================
+	// Blackboard 갱신
+	// =========================================
+
 	BB->SetValueAsVector(
 		TEXT("TargetLocation"),
 		TargetLocation
 	);
 
-	// Blackboard에 실제 거리 저장
 	BB->SetValueAsFloat(
 		TEXT("DistanceToTarget"),
 		Distance
 	);
+
+	// =========================================
+	// 일반 상태에서 플레이어를 바라보도록 설정
+	// =========================================
+
+	// 일반 이동, 추격, Reposition, 차징 중에는
+	// 플레이어를 바라보도록 Gameplay Focus 설정
+	//
+	// 데스빔 발사 중에는 이미 고정된 시선을 유지하므로
+	// SetFocus를 호출하지 않는다.
+	if (!bDeathBeamFiring)
+	{
+		AI->SetFocus(
+			Target,
+			EAIFocusPriority::Gameplay
+		);
+	}
 }
