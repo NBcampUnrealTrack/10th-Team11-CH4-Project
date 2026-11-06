@@ -10,6 +10,13 @@ class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
 
+// 체력 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FOnHealthChanged,
+	float, CurrentHealth,
+	float, MaxHealth
+);
+
 UCLASS()
 class TAEGEUK_API ATGPlayerCharacter : public ACharacter
 {
@@ -81,6 +88,31 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Sound")
 	TObjectPtr<USoundBase> DrawSwordSound;
 
+	// 쿠나이 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> KunaiMontage;
+
+	// 쿠나이 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> KunaiSound;
+
+	// 각성 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> AwakeningMontage;
+
+	// 각성 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> AwakeningSound;
+
+	// 파이널 어택 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> FinalAttackMontage;
+
+	// 파이널 어택 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> FinalAttackSound;
+
+
 	// 쿠나이 투사체 클래스
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill")
 	TSubclassOf<ATGKunaiProjectile> KunaiProjectileClass;
@@ -99,6 +131,10 @@ protected:
 	// 각성 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
 	bool bIsAwakened = false;
+
+	// 파이널 어택 실행 중 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
+	bool bIsFinalAttacking = false;
 
 	// 검기 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -192,9 +228,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	float CurrentHealth = 100.f;
 
+	// 체력 변경 이벤트
+	UPROPERTY(BlueprintAssignable, Category = "Character|Combat")
+	FOnHealthChanged OnHealthChanged;
+
 	// 사망 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsDead = false;
+
+	// 피격 후 무적 남은 시간
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float HitInvincibleRemainingTime = 0.f;
+
+	// 피격 후 무적 지속 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HitInvincibleDuration = 0.5f;
 
 	// 부활까지 대기 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
@@ -213,6 +261,8 @@ public:
 	// 사망 후 부활 처리
 	UFUNCTION()
 	void RespawnPlayer();
+
+
 
 	// 기본 최대 체력
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
@@ -339,6 +389,20 @@ public:
 
 	// 각성 상태 시작
 	void ActivateAwakening();
+
+	// 파이널 어택 실행
+	void ActivateFinalAttack();
+
+	// 파이널 어택 종료 처리
+	UFUNCTION()
+	void EndFinalAttack();
+
+	// 파이널 어택 임시 실행 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float FinalAttackDuration = 1.0f;
+
+	// 파이널 어택 종료 타이머
+	FTimerHandle FinalAttackTimerHandle;
 
 	// 레벨업 시 스탯 갱신
 	UFUNCTION()
