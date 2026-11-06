@@ -188,6 +188,48 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float RepeatedDodgeStaminaCost = 40.f;
 
+	// 현재 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float CurrentHealth = 100.f;
+
+	// 사망 상태
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	bool bIsDead = false;
+
+	// 부활까지 대기 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RespawnDelay = 3.f;
+
+	// 사망 애니메이션 몽타주
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> DeathMontage = nullptr;
+
+	// 게임 시작 시 캐릭터 위치 저장
+	FTransform StartTransform;
+
+	// 부활 타이머 핸들
+	FTimerHandle RespawnTimerHandle;
+
+	// 사망 후 부활 처리
+	UFUNCTION()
+	void RespawnPlayer();
+
+	// 기본 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BaseMaxHealth = 100.f;
+
+	// 레벨당 최대 체력 증가량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HealthPerLevel = 10.f;
+
+	// 장비로 증가하는 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BonusMaxHealth = 0.f;
+
+	// 현재 최대 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float MaxHealth = 100.f;
+
 	// 재회피 판정 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float DodgeRepeatInterval = 2.f;
@@ -211,9 +253,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float BasicAttackRange = 200.f;
 
-	// 기본 공격 데미지
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackDamage = 20.f;
+	// 공격력 스탯
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BaseAttackPower = 10.f;
+
+	// 레벨업, 장비, 세트 효과 등으로 증가하는 공격력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BonusAttackPower = 0.f;
+
+	// 현재 최종 공격력 반환
+	float GetCurrentAttackPower() const;
 
 	// 현재 스테미나
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
@@ -290,6 +339,10 @@ public:
 
 	// 각성 상태 시작
 	void ActivateAwakening();
+
+	// 레벨업 시 스탯 갱신
+	UFUNCTION()
+	void OnPlayerLevelUp(int32 NewLevel);
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")

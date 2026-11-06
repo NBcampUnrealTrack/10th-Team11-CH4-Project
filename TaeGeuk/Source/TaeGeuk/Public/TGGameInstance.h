@@ -37,7 +37,7 @@ public:
 	int32 GetLevel() const { return CurrentLevel; }
 
 	UFUNCTION(BlueprintCallable, Category = "Level")
-	int32 GetMaxLevel() const { return ExpToNextLevel.Num() + 1; }
+	int32 GetMaxLevel() const { return ExpToNextLevel.Num(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Level")
 	int32 GetCurrentExp() const { return CurrentExp; }
@@ -81,15 +81,15 @@ public:
 	// --- 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Level|Data")
-	TArray<int32> ExpToNextLevel = { 100, 250, 450, 700, 1000, 1350, 1750, 2200, 2700};
+	TArray<int32> ExpToNextLevel = { 100, 250, 450, 700, 1000, 1350, 1750, 2200, 2700, 3250 };
 
 	UPROPERTY(EditDefaultsOnly, Category = "Level|Data")
-	TArray<int32> SkillUnlockLevels = { 1, 5, 10 };
+	TArray<int32> SkillUnlockLevels = { 0, 5, 10 };
 
 private:
 	void BroadcastLevelChanged(int32 Level);
 
-	int32 CurrentLevel = 1;
+	int32 CurrentLevel = 0;
 	int32 CurrentExp = 0;
 #pragma endregion
 };
