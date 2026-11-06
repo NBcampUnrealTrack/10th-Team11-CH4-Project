@@ -7,17 +7,17 @@ void UTGGameInstance::Init()
 {
 	Super::Init();
 
-	CurrentLevel = 1;
+	CurrentLevel = 0;
 	CurrentExp = 0;
 }
 
 int32 UTGGameInstance::GetExpToNextLevel() const
 {
-	return IsMaxLevel() ? 0 : ExpToNextLevel[CurrentLevel - 1];
+	return IsMaxLevel() ? 0 : ExpToNextLevel[CurrentLevel];
 }
 int32 UTGGameInstance::GetCurrentLevelStartExp() const
 {
-	return CurrentLevel <= 1 ? 0 : ExpToNextLevel[CurrentLevel - 2];
+	return CurrentLevel <= 0 ? 0 : ExpToNextLevel[CurrentLevel - 1];
 }
 
 int32 UTGGameInstance::GetSkillUnlockLevel(ETGSkillSlot SkillSlot) const
@@ -81,12 +81,12 @@ void UTGGameInstance::DebugAddExp(int32 Amount)
 
 void UTGGameInstance::DebugSetLevel(int32 Level)
 {
-	Level = FMath::Clamp(Level, 1, GetMaxLevel());
+	Level = FMath::Clamp(Level, 0, GetMaxLevel());
 	const int32 NowLevel = CurrentLevel;
 	if (NowLevel == Level) return;
 
 	const int32 OldLevel = CurrentLevel;
-	CurrentExp = ExpToNextLevel[Level - 1];
+	CurrentExp = (Level <= 0) ? 0 : ExpToNextLevel[Level - 1];
 	CurrentLevel = Level;
 
 

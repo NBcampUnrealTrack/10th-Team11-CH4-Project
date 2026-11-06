@@ -10,6 +10,13 @@ class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
 
+// 체력 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FOnHealthChanged,
+	float, CurrentHealth,
+	float, MaxHealth
+);
+
 UCLASS()
 class TAEGEUK_API ATGPlayerCharacter : public ACharacter
 {
@@ -81,6 +88,31 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Sound")
 	TObjectPtr<USoundBase> DrawSwordSound;
 
+	// 쿠나이 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> KunaiMontage;
+
+	// 쿠나이 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> KunaiSound;
+
+	// 각성 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> AwakeningMontage;
+
+	// 각성 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> AwakeningSound;
+
+	// 파이널 어택 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> FinalAttackMontage;
+
+	// 파이널 어택 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> FinalAttackSound;
+
+
 	// 쿠나이 투사체 클래스
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill")
 	TSubclassOf<ATGKunaiProjectile> KunaiProjectileClass;
@@ -99,6 +131,10 @@ protected:
 	// 각성 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
 	bool bIsAwakened = false;
+
+	// 파이널 어택 실행 중 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
+	bool bIsFinalAttacking = false;
 
 	// 검기 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -188,6 +224,62 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float RepeatedDodgeStaminaCost = 40.f;
 
+	// 현재 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float CurrentHealth = 100.f;
+
+	// 체력 변경 이벤트
+	UPROPERTY(BlueprintAssignable, Category = "Character|Combat")
+	FOnHealthChanged OnHealthChanged;
+
+	// 사망 상태
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	bool bIsDead = false;
+
+	// 피격 후 무적 남은 시간
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float HitInvincibleRemainingTime = 0.f;
+
+	// 피격 후 무적 지속 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HitInvincibleDuration = 0.5f;
+
+	// 부활까지 대기 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RespawnDelay = 3.f;
+
+	// 사망 애니메이션 몽타주
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> DeathMontage = nullptr;
+
+	// 게임 시작 시 캐릭터 위치 저장
+	FTransform StartTransform;
+
+	// 부활 타이머 핸들
+	FTimerHandle RespawnTimerHandle;
+
+	// 사망 후 부활 처리
+	UFUNCTION()
+	void RespawnPlayer();
+
+
+
+	// 기본 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BaseMaxHealth = 100.f;
+
+	// 레벨당 최대 체력 증가량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HealthPerLevel = 10.f;
+
+	// 장비로 증가하는 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BonusMaxHealth = 0.f;
+
+	// 현재 최대 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float MaxHealth = 100.f;
+
 	// 재회피 판정 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float DodgeRepeatInterval = 2.f;
@@ -211,9 +303,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float BasicAttackRange = 200.f;
 
-	// 기본 공격 데미지
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackDamage = 20.f;
+	// 공격력 스탯
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BaseAttackPower = 10.f;
+
+	// 레벨업, 장비, 세트 효과 등으로 증가하는 공격력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BonusAttackPower = 0.f;
+
+	// 현재 최종 공격력 반환
+	float GetCurrentAttackPower() const;
 
 	// 현재 스테미나
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
@@ -290,6 +389,24 @@ public:
 
 	// 각성 상태 시작
 	void ActivateAwakening();
+
+	// 파이널 어택 실행
+	void ActivateFinalAttack();
+
+	// 파이널 어택 종료 처리
+	UFUNCTION()
+	void EndFinalAttack();
+
+	// 파이널 어택 임시 실행 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float FinalAttackDuration = 1.0f;
+
+	// 파이널 어택 종료 타이머
+	FTimerHandle FinalAttackTimerHandle;
+
+	// 레벨업 시 스탯 갱신
+	UFUNCTION()
+	void OnPlayerLevelUp(int32 NewLevel);
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
