@@ -8,24 +8,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
-bool UCheonmaSkill::IsReady() const
-{
-	const UWorld* World = GetWorld();
-	return World && World->GetTimeSeconds() >= CooldownEndTime;
-}
-
-bool UCheonmaSkill::IsInRange(const AActor* InTarget) const
-{
-	const AActor* Owner = GetOwnerActor();
-	if (!Owner || !InTarget)
-	{
-		return false;
-	}
-
-	const float Distance = FVector::Dist2D(Owner->GetActorLocation(), InTarget->GetActorLocation());
-	return Distance >= MinRange && (MaxRange <= 0.f || Distance <= MaxRange);
-}
-
 void UCheonmaSkill::Activate(AActor* InTarget)
 {
 	const UWorld* World = GetWorld();
@@ -38,7 +20,6 @@ void UCheonmaSkill::Activate(AActor* InTarget)
 	bActive = true;
 	bDeflected = false;
 	Target = InTarget;
-	CooldownEndTime = World->GetTimeSeconds() + Cooldown;
 
 	// 판정 방향이 정면 기준이라 시전 시작 때 타깃을 바라본다.
 	if (InTarget)
@@ -53,11 +34,6 @@ void UCheonmaSkill::Activate(AActor* InTarget)
 void UCheonmaSkill::Cancel()
 {
 	Finish(true);
-}
-
-void UCheonmaSkill::ResetCooldown()
-{
-	CooldownEndTime = 0.0;
 }
 
 void UCheonmaSkill::Deflect(float StunTime)

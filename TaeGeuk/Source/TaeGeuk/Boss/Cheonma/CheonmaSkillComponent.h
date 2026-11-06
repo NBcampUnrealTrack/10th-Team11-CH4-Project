@@ -26,16 +26,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cheonma")
 	bool TryUseSkill(ECheonmaSkill Skill, AActor* Target);
 
-	// 쿨다운, 사거리, 다른 스킬 실행 여부를 확인한다.
+	// 이 보스에 있는 스킬이고 다른 스킬을 실행 중이 아닌지만 확인한다.
+	// 쿨다운, 사거리, 페이즈는 BT 데코레이터가 맡는다.
 	UFUNCTION(BlueprintPure, Category = "Cheonma")
-	bool CanUseSkill(ECheonmaSkill Skill, const AActor* Target) const;
+	bool CanUseSkill(ECheonmaSkill Skill) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Cheonma")
 	void CancelCurrentSkill();
-
-	// 쿨다운을 바로 끝낸다. 흡기공을 쓰면 군림보 쿨이 초기화되는 규칙에 쓴다.
-	UFUNCTION(BlueprintCallable, Category = "Cheonma")
-	void ResetCooldown(ECheonmaSkill Skill);
 
 	UFUNCTION(BlueprintPure, Category = "Cheonma")
 	bool IsBusy() const { return CurrentSkill != nullptr; }
@@ -73,8 +70,15 @@ protected:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Cheonma")
 	TArray<TObjectPtr<UCheonmaSkill>> Skills;
 
+	// 스킬 실행 중이면 true로 쓰는 BB bool 키. BT가 Blackboard 데코레이터로 다른 행동을 막는다.
+	// 이 키를 보는 데코레이터를 실행 중인 스킬 가지에 Self 중단으로 걸면 스킬이 바로 끊긴다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma")
+	FName BusyKeyName = TEXT("IsBusy");
+
 private:
 	UCheonmaSkill* FindSkill(ECheonmaSkill Skill) const;
+
+	void SetBusyKey(bool bBusy) const;
 
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_PlayMontage(UAnimMontage* Montage);

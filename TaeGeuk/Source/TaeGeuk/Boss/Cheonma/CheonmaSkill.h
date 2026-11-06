@@ -9,7 +9,9 @@ class UAnimMontage;
 class UDamageType;
 class UCheonmaSkillComponent;
 
-// 천마 스킬 하나의 공통 부분: 쿨다운, 사거리, 몽타주, 피해 판정.
+// 천마 스킬 하나의 공통 부분: 몽타주, 피해 판정.
+// 쿨다운, 사거리, 페이즈 같은 사용 조건은 갖지 않는다. 데스빔처럼 BT에서
+// Cooldown 데코레이터와 BB 키(DistanceToTarget, Phase) Blackboard 데코레이터로 건다.
 // 스킬마다 상속해서 OnActivated에서 패턴을 진행하고, 끝나면 Finish를 부른다.
 // 로직은 서버에서만 돈다.
 UCLASS(Abstract, EditInlineNew, DefaultToInstanced, BlueprintType)
@@ -24,12 +26,8 @@ public:
 	// 컴포넌트 BeginPlay에서 한 번 불린다. 다른 스킬 이벤트를 구독할 때 쓴다.
 	virtual void InitializeSkill() {}
 
-	bool IsReady() const;
-	bool IsInRange(const AActor* InTarget) const;
-
 	void Activate(AActor* InTarget);
 	void Cancel();
-	void ResetCooldown();
 
 	// 지금 피해를 주는 중이고, 패링 가능한 공격일 때만 true.
 	bool CanBeParried() const { return bParryable && bResolvingHit && !bDeflected; }
@@ -62,17 +60,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Cheonma")
 	ECheonmaSkill SkillType = ECheonmaSkill::None;
 
-	// 재사용 대기시간(초). 0이면 없음.
-	UPROPERTY(EditAnywhere, Category = "Cheonma")
-	float Cooldown = 0.f;
-
-	// 타깃과의 거리가 이 범위 안일 때만 쓴다. MaxRange가 0이면 상한 없음.
-	UPROPERTY(EditAnywhere, Category = "Cheonma")
-	float MinRange = 0.f;
-
-	UPROPERTY(EditAnywhere, Category = "Cheonma")
-	float MaxRange = 0.f;
-
 	// 마지막 판정 뒤 다음 행동까지 기다리는 시간(초).
 	UPROPERTY(EditAnywhere, Category = "Cheonma")
 	float RecoveryTime = 0.5f;
@@ -93,7 +80,6 @@ protected:
 private:
 	void ClearTimers();
 
-	double CooldownEndTime = 0.0;
 	bool bActive = false;
 	bool bDeflected = false;
 	bool bResolvingHit = false;

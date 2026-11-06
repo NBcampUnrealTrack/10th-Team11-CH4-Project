@@ -39,8 +39,9 @@ private:
 	void DoStrike();
 };
 
-// 천마군림보: 근접, 기 모으기 3초, 천마 기준 전방위 원형, 밀치기, 쿨 20초.
-// 흡기공을 쓰면 UCheonmaSkillComponent::ResetCooldown(Gunrimbo)로 쿨이 초기화된다.
+// 천마군림보: 근접, 기 모으기 3초, 천마 기준 전방위 원형, 밀치기.
+// BT 조건: 쿨 20초, DistanceToTarget 400 이하.
+// 기획상 흡기공을 쓰면 쿨이 초기화되는데, 쿨이 BT로 옮겨가서 아직 연결되지 않았다.
 UCLASS()
 class TAEGEUK_API UCheonmaSkill_Gunrimbo : public UCheonmaSkill_Strike
 {
@@ -50,7 +51,8 @@ public:
 	UCheonmaSkill_Gunrimbo();
 };
 
-// 천마장: 1페이즈, 준비 1초, 원뿔 범위 강타, 쿨 12초.
+// 천마장: 준비 1초, 원뿔 범위 강타.
+// BT 조건: 1페이즈, 쿨 12초, DistanceToTarget 500 이하.
 UCLASS()
 class TAEGEUK_API UCheonmaSkill_Jang : public UCheonmaSkill_Strike
 {
@@ -60,7 +62,8 @@ public:
 	UCheonmaSkill_Jang();
 };
 
-// 천마검: 2페이즈, 준비 1초, 넓은 범위로 검기, 쿨 12초.
+// 천마검: 준비 1초, 넓은 범위로 검기.
+// BT 조건: 2페이즈, 쿨 12초, DistanceToTarget 1500 이하.
 // 지금은 넓은 부채꼴 즉시 판정이다. 날아가는 검기가 필요하면 투사체로 바꾼다.
 UCLASS()
 class TAEGEUK_API UCheonmaSkill_Geom : public UCheonmaSkill_Strike

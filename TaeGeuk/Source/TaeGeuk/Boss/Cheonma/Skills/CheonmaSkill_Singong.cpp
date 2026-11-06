@@ -5,8 +5,6 @@
 UCheonmaSkill_Singong::UCheonmaSkill_Singong()
 {
 	SkillType = ECheonmaSkill::Singong;
-	Cooldown = 0.f;
-	MaxRange = 300.f;
 	bParryable = true;
 	HitIntervals = { 1.f, 1.f, 1.5f };
 	FinalHitDamageType = UCheonmaDamageType_Knockdown::StaticClass();
