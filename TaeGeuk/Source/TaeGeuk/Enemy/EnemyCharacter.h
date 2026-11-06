@@ -99,6 +99,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy")
 	float GetAttackRange() const { return AttackRange; }
 
+	// Health는 복제되지 않으므로 서버에서 읽은 값만 정확하다.
+	UFUNCTION(BlueprintPure, Category = "Enemy|Health")
+	float GetHealth() const { return Health; }
+
+	UFUNCTION(BlueprintPure, Category = "Enemy|Health")
+	float GetMaxHealth() const { return MaxHealth; }
+
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.
