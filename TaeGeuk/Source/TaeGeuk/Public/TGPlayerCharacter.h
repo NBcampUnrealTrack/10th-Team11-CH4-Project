@@ -1,0 +1,453 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "InputActionValue.h"
+#include "Animation/AnimInstance.h" 
+#include "TGPlayerCharacter.generated.h"
+
+class UAnimMontage;
+class USoundBase;
+class ATGKunaiProjectile;
+
+// 체력 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FOnHealthChanged,
+	float, CurrentHealth,
+	float, MaxHealth
+);
+
+UCLASS()
+class TAEGEUK_API ATGPlayerCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	// Sets default values for this character's properties
+	ATGPlayerCharacter();
+
+
+
+protected:
+	// Called when the game starts or when spawned
+	virtual void BeginPlay() override;
+
+	// 플레이어 이동 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> MoveAction;
+
+	// 플레이어 입력 매핑 컨텍스트
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputMappingContext> DefaultMappingContext;
+
+	// 회피 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> DodgeAction;
+
+	// 패링 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> ParryAction;
+
+	// 패링 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float ParryStaminaCost = 30.f;
+
+	// Q 발도 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> DrawSwordAction;
+
+	// 쿠나이 입력
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> KunaiAction;
+
+	// R 각성 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> AwakeningAction;
+
+	// 발도 돌진 거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDistance = 800.f;
+
+	// 발도 돌진 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDuration = 0.15f;
+
+	// 발도 공격 배율
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordDamageMultiplier = 2.5f;
+
+	// 발도 쿨타임
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float DrawSwordCooldown = 6.f;
+
+	// 발도 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Animation")
+	TObjectPtr<UAnimMontage> DrawSwordMontage;
+
+	// 발도 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill|Sound")
+	TObjectPtr<USoundBase> DrawSwordSound;
+
+	// 쿠나이 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> KunaiMontage;
+
+	// 쿠나이 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> KunaiSound;
+
+	// 각성 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> AwakeningMontage;
+
+	// 각성 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> AwakeningSound;
+
+	// 파이널 어택 몽타주 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> FinalAttackMontage;
+
+	// 파이널 어택 사운드
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Animation")
+	TObjectPtr<USoundBase> FinalAttackSound;
+
+
+	// 쿠나이 투사체 클래스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Skill")
+	TSubclassOf<ATGKunaiProjectile> KunaiProjectileClass;
+
+	// 쿠나이 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
+	float KunaiCooldown = 5.f;
+
+	// 각성 자원 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float CurrentQi = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float MaxQi = 100.f;
+
+	// 각성 상태
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
+	bool bIsAwakened = false;
+
+	// 파이널 어택 실행 중 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
+	bool bIsFinalAttacking = false;
+
+	// 검기 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float CurrentSwordEnergy = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float MaxSwordEnergy = 3.f;
+
+	// 발도 실행 함수
+	void DrawSword();
+
+	// 발도 쿨타임 남은 시간
+	float DrawSwordCooldownRemainingTime = 0.f;
+
+	// 발도 돌진 무적 시간
+	float DrawSwordInvincibleRemainingTime = 0.f;
+
+	// 발도 돌진 방향
+	FVector DrawSwordDirection = FVector::ZeroVector;
+
+	// 발도 돌진 시작 위치
+	FVector DrawSwordStartLocation = FVector::ZeroVector;
+
+	// 발도 돌진 경과 시간
+	float DrawSwordElapsedTime = 0.f;
+
+	// 발도 돌진 중 여부
+	bool bIsDrawingSword = false;
+
+	// 발도 공격 대기 시간
+	float DrawSwordAttackDelayRemainingTime = 0.f;
+
+	// 발도 공격 대기 중 여부
+	bool bDrawSwordAttackPending = false;
+
+	// 발도 공격 판정 함수
+	void ApplyDrawSwordDamage();
+
+	// 쿠나이 쿨타임 남은 시간
+	float KunaiCooldownRemainingTime = 0.f;
+
+	// 연속 발사 관리
+	int32 KunaiShotsRemaining = 0;
+	FTimerHandle KunaiThrowTimerHandle;
+
+	// 쿠나이 발사 함수
+	void ThrowKunai();
+	void SpawnKunai();
+
+	// 카메라 시점 회전 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> LookAction;
+public:	
+	// Called every frame
+	virtual void Tick(float DeltaTime) override;
+
+	// Called to bind functionality to input
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	// 피해 처리
+	virtual float TakeDamage(
+		float DamageAmount,
+		FDamageEvent const& DamageEvent,
+		AController* EventInstigator,
+		AActor* DamageCauser
+	) override;
+
+	// 플레이어 이동 처리
+	void Move(const struct FInputActionValue& Value);
+
+	// 카메라 시점 회전 처리
+	void Look(const FInputActionValue& Value);
+
+	// 회피 이동 거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float DodgeDistance = 600.f;
+
+	// 회피 이동 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float DodgeDuration = 0.25f;
+
+	// 일반 회피 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float DodgeStaminaCost = 20.f;
+
+	// 2초 이내 재회피 스테미나 소모량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RepeatedDodgeStaminaCost = 40.f;
+
+	// 현재 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float CurrentHealth = 100.f;
+
+	// 체력 변경 이벤트
+	UPROPERTY(BlueprintAssignable, Category = "Character|Combat")
+	FOnHealthChanged OnHealthChanged;
+
+	// 사망 상태
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	bool bIsDead = false;
+
+	// 피격 후 무적 남은 시간
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float HitInvincibleRemainingTime = 0.f;
+
+	// 피격 후 무적 지속 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HitInvincibleDuration = 0.5f;
+
+	// 부활까지 대기 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RespawnDelay = 3.f;
+
+	// 사망 애니메이션 몽타주
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Animation")
+	TObjectPtr<UAnimMontage> DeathMontage = nullptr;
+
+	// 게임 시작 시 캐릭터 위치 저장
+	FTransform StartTransform;
+
+	// 부활 타이머 핸들
+	FTimerHandle RespawnTimerHandle;
+
+	// 사망 후 부활 처리
+	UFUNCTION()
+	void RespawnPlayer();
+
+
+
+	// 기본 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BaseMaxHealth = 100.f;
+
+	// 레벨당 최대 체력 증가량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float HealthPerLevel = 10.f;
+
+	// 장비로 증가하는 최대 체력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BonusMaxHealth = 0.f;
+
+	// 현재 최대 체력
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float MaxHealth = 100.f;
+
+	// 재회피 판정 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float DodgeRepeatInterval = 2.f;
+
+	// 마지막 회피 시각
+	float LastDodgeTime = -1000.f;
+
+	// 패링 판정 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float ParryDuration = 0.2f;
+
+	// 회피 무적 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float DodgeInvincibleDuration = 0.2f;
+
+	// 기본 공격 진행 여부
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	bool bIsAttacking = false;
+
+	// 기본 공격 판정 거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BasicAttackRange = 200.f;
+
+	// 공격력 스탯
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BaseAttackPower = 10.f;
+
+	// 레벨업, 장비, 세트 효과 등으로 증가하는 공격력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
+	float BonusAttackPower = 0.f;
+
+	// 현재 최종 공격력 반환
+	float GetCurrentAttackPower() const;
+
+	// 현재 스테미나
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float CurrentStamina = 100.f;
+
+	// 기본 최대 스테미나
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BaseMaxStamina = 100.f;
+
+	// 레벨당 최대 스테미나 증가량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float StaminaPerLevel = 5.f;
+
+	// 반지로 증가하는 최대 스테미나
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RingStaminaBonus = 0.f;
+
+	// 현재 최대 스테미나
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	float MaxStamina = 100.f;
+
+	// 초당 스테미나 자연 회복량
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float StaminaRecoveryRate = 2.f;
+
+	// 기본 공격 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> BasicAttackAction;
+
+	// 기본 공격 쿨타임
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float BasicAttackCooldown = 0.5f;
+
+	// 기본 공격 쿨타임 남은 시간
+	float BasicAttackCooldownRemainingTime = 0.f;
+
+	// 회피 무적 남은 시간
+	float DodgeInvincibleRemainingTime = 0.f;
+
+	// 패링 남은 시간
+	float ParryRemainingTime = 0.f;
+
+	// 현재 패링의 성공 환급 처리 여부
+	bool bParrySuccessHandled = false;
+	bool bJustDodgeHandled = false;
+	// 회피 진행 방향
+	FVector DodgeDirection;
+
+	// 회피 남은 시간
+	float DodgeRemainingTime = 0.f;
+
+	// 회피 및 패링 처리
+	void Dodge();
+	void Parry();
+
+	// 현재 패링 중인지 확인
+	bool IsParrying() const;
+
+	// 패링 성공 처리
+	void OnParrySuccess();
+	//void OnJustDodgeSuccess();
+	// 현재 회피 무적 상태인지 확인
+	bool IsInvincible() const;
+
+	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
+	void TryBasicAttack();
+	int32 ApplyBasicAttack();
+
+	// 기 충전
+	void AddQi(float Amount);
+
+	// 검기 충전
+	void AddSwordEnergy();
+
+	// 각성 상태 시작
+	void ActivateAwakening();
+
+	// 파이널 어택 실행
+	void ActivateFinalAttack();
+
+	// 파이널 어택 종료 처리
+	UFUNCTION()
+	void EndFinalAttack();
+
+	// 파이널 어택 임시 실행 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float FinalAttackDuration = 1.0f;
+
+	// 파이널 어택 종료 타이머
+	FTimerHandle FinalAttackTimerHandle;
+
+	// 레벨업 시 스탯 갱신
+	UFUNCTION()
+	void OnPlayerLevelUp(int32 NewLevel);
+
+#pragma region AnimAndSFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TArray<FName> BasicAttackMontages = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3") };// 기본공격 몽타주 콤보용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> BasicAttackMontage; // 현재 콤보 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	FName BasicAttackNotify = TEXT("Hit"); // 몽타주 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> BasicAttackSound; // 기본공격 실행 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> BasicAttackHitSound; // 기본공격 타격시 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> DodgeMontage; // 회피 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> DodgeSound; // 회피 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> JustDodgeMontage; // 저스트 회피 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> JustDodgeSound; // 저스트 회피 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> ParryMontage; // 패링 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> ParrySound; // 패링 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<class UAnimMontage> SuccessParryMontage; // 패링 성공 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> SuccessParrySound; // 패링 성공 사운드
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	int32 BasicAttackComboIndex = 0; // 현재 몇타째인지 체크
+	
+	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
+	int32 GetBasicAttackIndex() const; // 위 변수 Getter
+
+	// 기본 공격 3타 끝나면 콤보 초기화
+	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
+	//몽타주랑 사운드 재생
+	void PlayEffects(class UAnimMontage* Montage, class USoundBase* Sound, float PlayRate = 1.f);
+	//몽타주 노티파이 신호 수신
+	UFUNCTION()
+	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+#pragma endregion
+};
