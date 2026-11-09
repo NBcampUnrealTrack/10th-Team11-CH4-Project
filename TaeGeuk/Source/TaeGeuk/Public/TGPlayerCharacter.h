@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
 #include "Animation/AnimInstance.h" 
+#include "TGGameInstance.h"
 #include "TGPlayerCharacter.generated.h"
 
 class UAnimMontage;
@@ -15,6 +16,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
 	float, CurrentHealth,
 	float, MaxHealth
+);
+
+// 스킬 쿨타임 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
+	FOnSkillCooldownChanged,
+	uint8, SkillSlot,
+	float, RemainingTime,
+	float, TotalCooldown
 );
 
 UCLASS()
@@ -240,6 +249,10 @@ public:
 	// 체력 변경 이벤트
 	UPROPERTY(BlueprintAssignable, Category = "Character|Combat")
 	FOnHealthChanged OnHealthChanged;
+
+	// 스킬 쿨타임 변경 이벤트
+	UPROPERTY(BlueprintAssignable, Category = "Character|Skill")
+	FOnSkillCooldownChanged OnSkillCooldownChanged;
 
 	// 사망 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
