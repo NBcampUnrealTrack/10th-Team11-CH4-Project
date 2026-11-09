@@ -25,16 +25,22 @@ namespace TGHUD
 	const TCHAR* InkHex = TEXT("15120F");
 	const TCHAR* Ink2Hex = TEXT("3B352D");
 
-	// 평소 글자의 밝은 테두리색
+	// 평소 글자의 밝은 테두리색 (종이빛 번짐처럼 옅게)
 	FLinearColor EdgeLight()
 	{
-		return Hex(TEXT("F1EADB"), 0.55f);
+		return Hex(TEXT("F1EADB"), 0.35f);
 	}
 
-	// 각성 중 글자의 어두운 테두리색
+	// 각성 중 글자의 어두운 테두리색 (얇은 테두리 + 옅은 그림자)
 	FLinearColor EdgeDark()
 	{
-		return Hex(TEXT("000000"), 0.5f);
+		return Hex(TEXT("000000"), 0.4f);
+	}
+
+	// 각성 중 글자 그림자색
+	FLinearColor ShadowDark()
+	{
+		return Hex(TEXT("000000"), 0.4f);
 	}
 
 	// 위젯 표시·숨김 (보일 때도 마우스 입력은 받지 않음)
@@ -55,8 +61,8 @@ namespace TGHUD
 		}
 	}
 
-	// 글자색과 테두리색·두께 변경
-	void Tone(UTextBlock* Text, const FLinearColor& Fill, const FLinearColor& Edge, int32 OutlineSize)
+	// 글자색과 테두리색·두께, 그림자색 변경 (그림자는 오른쪽 아래 2px, 투명이면 없음)
+	void Tone(UTextBlock* Text, const FLinearColor& Fill, const FLinearColor& Edge, int32 OutlineSize, const FLinearColor& Shadow = FLinearColor::Transparent)
 	{
 		if (!Text)
 		{
@@ -67,6 +73,8 @@ namespace TGHUD
 		Font.OutlineSettings.OutlineSize = OutlineSize;
 		Font.OutlineSettings.OutlineColor = Edge;
 		Text->SetFont(Font);
+		Text->SetShadowOffset(FVector2D(1.5f, 2.f));
+		Text->SetShadowColorAndOpacity(Shadow);
 	}
 
 	// 소수 첫째 자리 숫자 (쿨타임·각성 남은 시간)
@@ -190,6 +198,9 @@ void UTGHUDWidget::EnsureInit()
 		}
 	}
 	BurstTime = -1.f;
+
+	// 글자 테두리·기록 불투명도를 위젯 기본값 대신 평소 톤으로 맞춤
+	ApplyTone(false);
 }
 
 void UTGHUDWidget::SetHealth(float Current, float Max)
@@ -258,7 +269,13 @@ void UTGHUDWidget::SetAwakening(bool bActive, float Remaining, float Total)
 	TGHUD::Show(FadeT, bActive);
 	TGHUD::Show(FadeB, bActive);
 
-	if (bActive)
+	// Total이 0 이하면 시간 제한 없는 각성 (게이지를 채우고 남은 초는 숨김)
+	bAwakeTimed = Total > 0.f;
+	if (bActive && !bAwakeTimed)
+	{
+		TGHUD::SetParam(MidGauge, TEXT("Fill"), 1.f);
+	}
+	else if (bActive)
 	{
 		// 남은 시간 비율만큼 게이지 채움
 		const float Frac = FMath::Clamp(Remaining / FMath::Max(Total, 0.01f), 0.f, 1.f);
@@ -343,15 +360,8 @@ void UTGHUDWidget::SetMinimapHeading(float ViewAngle, float NorthAngle)
 {
 	EnsureInit();
 
+	// 화살표·시야 방향만 반영 (북쪽 표시는 없앰, NorthAngle은 호출 호환용으로 남김)
 	TGHUD::SetParam(MidMinimap, TEXT("ViewAng"), ViewAngle);
-	TGHUD::SetParam(MidMinimap, TEXT("NorthAng"), NorthAngle);
-
-	// 북쪽 표시 글자를 미니맵 둘레의 북쪽 방향으로 이동
-	const float Radians = FMath::DegreesToRadians(NorthAngle);
-	if (UCanvasPanelSlot* NorthSlot = Cast<UCanvasPanelSlot>(NorthText->Slot))
-	{
-		NorthSlot->SetPosition(FVector2D(1.5f * (100.f + 73.f * FMath::Sin(Radians)), 1.5f * (92.452f - 73.f * FMath::Cos(Radians))));
-	}
 }
 
 void UTGHUDWidget::SetMinimapVillage(bool bVillage, FVector2D MapCenter)
@@ -434,16 +444,22 @@ void UTGHUDWidget::ApplyQi()
 	TGHUD::Show(QiGauge, bUnlocked);
 	TGHUD::Show(OrbChains, !bUnlocked);
 
-	// 각성 가능할 때 R 사용 가능 빛과 R 키 표시
-	for (UWidget* Widget : TArray<UWidget*>{ UltReady.Get(), KeyR.Get(), KeyRText.Get(), KeyRGauge.Get(), KeyRGaugeText.Get() })
+	// 각성 가능할 때 R 사용 가능 빛과 게이지 끝 R 표시 (각성 중엔 그 자리에 남은 초와 검기 옥이 옴)
+	for (UWidget* Widget : TArray<UWidget*>{ UltReady.Get(), KeyRGauge.Get(), KeyRGaugeText.Get() })
 	{
 		TGHUD::Show(Widget, bReady);
 	}
-	// 각성 중에는 검기 옥과 남은 시간 표시
-	for (UWidget* Widget : TArray<UWidget*>{ Gem1.Get(), Gem2.Get(), Gem3.Get(), GaugeSecs.Get() })
+	// 구슬 옆 R 키는 각성 중에도 표시 (각성 중 R을 다시 누르면 검기 칸 수와 상관없이 파이널 어택)
+	for (UWidget* Widget : TArray<UWidget*>{ KeyR.Get(), KeyRText.Get() })
+	{
+		TGHUD::Show(Widget, bReady || bAwake);
+	}
+	// 각성 중에는 검기 옥과 남은 시간 표시 (시간 제한 없는 각성은 남은 시간을 숨김)
+	for (UWidget* Widget : TArray<UWidget*>{ Gem1.Get(), Gem2.Get(), Gem3.Get() })
 	{
 		TGHUD::Show(Widget, bAwake);
 	}
+	TGHUD::Show(GaugeSecs, bAwake && bAwakeTimed);
 
 	// 게이지 모드 설정 (0 충전 중, 1 가득 참, 2 각성 중, 각성 중 채움 값은 SetAwakening에서 설정)
 	TGHUD::SetParam(MidGauge, TEXT("Mode"), bAwake ? 2.f : (bFull ? 1.f : 0.f));
@@ -460,7 +476,7 @@ void UTGHUDWidget::ApplyQi()
 	if (bAwake)
 	{
 		OrbText->SetText(AwakeText);
-		TGHUD::Tone(OrbText, FLinearColor::White, TGHUD::EdgeDark(), 2);
+		TGHUD::Tone(OrbText, FLinearColor::White, TGHUD::EdgeDark(), 1, TGHUD::ShadowDark());
 	}
 	else if (bReady)
 	{
@@ -494,13 +510,21 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		{ Log0.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
 		{ QuestProgress.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 1.f },
 		{ BossPhase.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 1.f },
-		{ Log1.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.85f },
-		{ Log2.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.85f },
-		{ NorthText.Get(), TGHUD::InkHex, TEXT("F3EDE0"), 1.f },
+		{ Log1.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.75f },
+		{ Log2.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.55f },
 	};
+	// 평소엔 종이빛 테두리 2px, 각성 중엔 어두운 테두리 1px + 그림자
 	for (const FTextTone& Entry : Tones)
 	{
-		TGHUD::Tone(Entry.Text, TGHUD::Hex(bAwakeTone ? Entry.Awake : Entry.Normal, Entry.Alpha), bAwakeTone ? TGHUD::EdgeDark() : TGHUD::EdgeLight(), 2);
+		const FLinearColor Fill = TGHUD::Hex(bAwakeTone ? Entry.Awake : Entry.Normal, Entry.Alpha);
+		if (bAwakeTone)
+		{
+			TGHUD::Tone(Entry.Text, Fill, TGHUD::EdgeDark(), 1, TGHUD::ShadowDark());
+		}
+		else
+		{
+			TGHUD::Tone(Entry.Text, Fill, TGHUD::EdgeLight(), 2);
+		}
 	}
 
 	// 체력 수치는 흰 체력바 위에 있어 반대로 반전 (쿨타임 숫자와 구역 밑줄은 색만 조정)
