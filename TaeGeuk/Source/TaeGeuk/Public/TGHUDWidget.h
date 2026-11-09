@@ -40,7 +40,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetQi(float Fraction);
 
-	/** 각성 상태 표시 (진행 중엔 남은 시간이 바뀔 때마다 호출, 끝나면 false로 호출 후 SetQi(0)) */
+	/** 각성 상태 표시 (진행 중엔 남은 시간이 바뀔 때마다 호출, 끝나면 false로 호출 후 SetQi(0), Total이 0 이하면 시간 제한 없는 각성이라 게이지를 채우고 남은 초는 숨김) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetAwakening(bool bActive, float Remaining, float Total);
 
@@ -60,7 +60,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetRadarFoes(const TArray<FVector2D>& Offsets, const TArray<int32>& Kinds);
 
-	/** 미니맵 방향 표시 (각도는 위쪽 기준 시계 방향, 필드는 NorthAngle만, 마을은 ViewAngle만 사용) */
+	/** 미니맵 방향 표시 (각도는 위쪽 기준 시계 방향, 마을은 ViewAngle 사용, NorthAngle은 북쪽 표시를 없애서 쓰지 않음) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetMinimapHeading(float ViewAngle, float NorthAngle);
 
@@ -192,9 +192,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UCanvasPanel> MinimapMarkers;
 
-	/** 미니맵 북쪽 표시, 구역 이름, 퀘스트, 보스 이름·단계 글자 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> NorthText;
+	/** 구역 이름, 퀘스트, 보스 이름·단계 글자 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ZoneText;
 	UPROPERTY(meta = (BindWidget))
@@ -280,10 +278,11 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> MarkerMids;
 
-	/** 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 레벨, 기 비율) */
+	/** 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 각성 남은 시간 있음, 레벨, 기 비율) */
 	bool bInited = false;
 	bool bQiFull = false;
 	bool bAwake = false;
+	bool bAwakeTimed = true;
 	int32 CurLevel = 0;
 	float QiFrac = 0.f;
 
