@@ -317,6 +317,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float DodgeInvincibleDuration = 0.2f;
 
+	// 저스트 회피 시간 감속 배율
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float JustDodgeTimeDilation = 0.1f;
+
+	// 저스트 회피 시간 감속 지속 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float JustDodgeSlowDuration = 1.0f;
+
+	// 시간 감속 복구 타이머
+	FTimerHandle JustDodgeTimerHandle;
+
+	// 시간 감속 복구 함수
+	void RestoreTimeDilation();
+
 	// 기본 공격 진행 여부
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsAttacking = false;

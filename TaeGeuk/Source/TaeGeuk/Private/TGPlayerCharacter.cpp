@@ -1003,6 +1003,21 @@ float ATGPlayerCharacter::TakeDamage(
 
 			// 저스트 회피 연출
 			PlayEffects(JustDodgeMontage, JustDodgeSound);
+
+			// 게임 전체 시간 감속
+			UGameplayStatics::SetGlobalTimeDilation(
+				GetWorld(),
+				JustDodgeTimeDilation
+			);
+
+			// 시간 감속 복구 타이머 설정
+			GetWorldTimerManager().SetTimer(
+				JustDodgeTimerHandle,
+				this,
+				&ATGPlayerCharacter::RestoreTimeDilation,
+				JustDodgeSlowDuration * JustDodgeTimeDilation,
+				false
+			);
 		}
 
 		return 0.f;
@@ -1102,6 +1117,14 @@ float ATGPlayerCharacter::TakeDamage(
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 	return ActualDamage;
 }
+
+// 저스트 회피 시간 감속 복구
+void ATGPlayerCharacter::RestoreTimeDilation()
+{
+	// 게임 전체 시간 속도 원상복구
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+}
+
 // 사망 후 부활 처리
 void ATGPlayerCharacter::RespawnPlayer()
 {
