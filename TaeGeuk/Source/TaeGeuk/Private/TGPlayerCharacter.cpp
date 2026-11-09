@@ -17,7 +17,8 @@
 #include "CheonmaHealthComponent.h"
 #include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
-
+#include "Component/TGEquipmentComponent.h"
+#include "DrawDebugHelpers.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -31,6 +32,8 @@ ATGPlayerCharacter::ATGPlayerCharacter()
 
 	// 회전 속도 설정
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
+	// 장비용 컴포넌트
+	EquipmentComponent = CreateDefaultSubobject<UTGEquipmentComponent>(TEXT("EquipmentComponent"));
 }
 
 // Called when the game starts or when spawned
@@ -39,6 +42,9 @@ void ATGPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	UE_LOG(LogTemp, Warning, TEXT("[PlayerCharacter] BeginPlay 실행"));
+
+	BuildBasicAttackSections();
+	EquipmentComponent->OnEquipmentChanged.AddDynamic(this, &ThisClass::HandleEquipChanged);
 	// 게임 인스턴스 가져오기
 	UTGGameInstance* GameInstance = Cast<UTGGameInstance>(GetGameInstance());
 
@@ -61,21 +67,6 @@ void ATGPlayerCharacter::BeginPlay()
 
 	// 변경된 현재 레벨 가져오기
 	const int32 CurrentLevel = GameInstance ? GameInstance->GetLevel() : 0;
-
-	// 기본 최대 스태미나 + 레벨 성장 + 반지 보너스
-	MaxStamina = BaseMaxStamina + (CurrentLevel * StaminaPerLevel) + RingStaminaBonus;
-
-	// 시작 스태미나를 최대치로 설정
-	CurrentStamina = MaxStamina;
-
-	// 기본 최대 체력 + 레벨 성장 + 장비 보너스
-	MaxHealth = BaseMaxHealth + (CurrentLevel * HealthPerLevel) + BonusMaxHealth;
-
-	// 시작 체력을 최대치로 설정
-	CurrentHealth = MaxHealth;
-
-	// 초기 체력 이벤트 전달
-	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 
 	// 게임 시작 위치 저장
 	StartTransform = GetActorTransform();
@@ -101,36 +92,20 @@ void ATGPlayerCharacter::BeginPlay()
 	{
 		AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &ATGPlayerCharacter::OnMontageNotifyBegin);
 	}
+
+
+	RecalcStats();
+	CurrentHealth = MaxHealth;
+	CurrentStamina = MaxStamina;
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 }
 
 
 // 레벨업 시 최대 체력 및 스태미나 갱신
 void ATGPlayerCharacter::OnPlayerLevelUp(int32 NewLevel)
 {
-	// 이전 최대 체력 저장
-	const float PreviousMaxHealth = MaxHealth;
-
-	// 기본 최대 체력 + 레벨 성장 + 장비 보너스
-	MaxHealth = BaseMaxHealth + (NewLevel * HealthPerLevel) + BonusMaxHealth;
-
-	// 최대 체력 증가량만큼 현재 체력도 증가
-	CurrentHealth += MaxHealth - PreviousMaxHealth;
-
-	// 최대 체력 초과 방지
-	CurrentHealth = FMath::Min(CurrentHealth, MaxHealth);
-
-	// 체력 변경 이벤트 전달
-	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
-
-	// 기본 최대 스태미나 + 레벨 성장 + 반지 보너스
-	const float PreviousMaxStamina = MaxStamina;
-	MaxStamina = BaseMaxStamina + (NewLevel * StaminaPerLevel) + RingStaminaBonus;
-
-	// 최대 스태미나 증가량만큼 현재 스태미나도 증가
-	CurrentStamina += MaxStamina - PreviousMaxStamina;
-
-	// 최대 스태미나 초과 방지
-	CurrentStamina = FMath::Min(CurrentStamina, MaxStamina);
+	//계산식 전부 여기 함수로 이동됨
+	RecalcStats();
 }
 // Called every frame
 void ATGPlayerCharacter::Tick(float DeltaTime)
@@ -312,7 +287,12 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			this,
 			&ATGPlayerCharacter::Move
 		);
-
+		EnhancedInputComponent->BindAction(
+			MoveAction, 
+			ETriggerEvent::Completed, 
+			this, 
+			&ATGPlayerCharacter::StopMoveInput
+		);
 		// 카메라 시점 회전 입력 연결
 		EnhancedInputComponent->BindAction(
 			LookAction,
@@ -374,32 +354,41 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 // 플레이어 이동 처리
 void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 {
-	// 사망 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsFinalAttacking)
-	{
-		return;
-	}
+	if (!Controller) return;
+	
+	//if (bIsDead || bIsFinalAttacking) return; // 사망 또는 파이널 어택 실행 중에는 행동 불가 -> CanMove로 옮겨짐
+
 	// 입력받은 WASD 방향값
 	const FVector2D MovementVector = Value.Get<FVector2D>();
 
 	// 컨트롤러가 바라보는 방향 기준으로 이동
-	if (Controller != nullptr)
+	const FRotator ControlRotation = Controller->GetControlRotation();
+	// 좌우 회전만 사용
+	const FRotator YawRotation(0.f, ControlRotation.Yaw, 0.f);
+	// 전방 및 오른쪽 방향 계산
+	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+	//이동 안되도 방향은 기록
+	MoveInputDirection = (ForwardDirection * MovementVector.X + RightDirection * MovementVector.Y).GetSafeNormal();
+
+	// 기본 공격 복귀 모션 중 이동 입력 → 복귀 모션 취소
+	if (GetBasicAttackSection() == BasicAttackRecoverySection)
 	{
-		const FRotator ControlRotation = Controller->GetControlRotation();
-
-		// 좌우 회전만 사용
-		const FRotator YawRotation(0.f, ControlRotation.Yaw, 0.f);
-
-		// 전방 및 오른쪽 방향 계산
-		const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-
-		// 실제 이동 입력 전달
-		AddMovementInput(ForwardDirection, MovementVector.X);
-		AddMovementInput(RightDirection, MovementVector.Y);
+		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+		{
+			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
+		}
 	}
+	if (!CanMove()) return;
+	// 실제 이동 입력 전달
+	AddMovementInput(ForwardDirection, MovementVector.X);
+	AddMovementInput(RightDirection, MovementVector.Y);
 }
-
+void ATGPlayerCharacter::StopMoveInput()
+{
+	MoveInputDirection = FVector::ZeroVector;
+}
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
@@ -439,7 +428,7 @@ void ATGPlayerCharacter::Dodge()
 	LastDodgeTime = CurrentTime;
 
 	// 현재 이동 입력 방향 가져오기
-	DodgeDirection = GetLastMovementInputVector();
+	DodgeDirection = MoveInputDirection;
 
 	// 입력이 없으면 캐릭터 정면으로 회피
 	if (DodgeDirection.IsNearlyZero())
@@ -572,259 +561,6 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 
 	Controller->SetControlRotation(ControlRotation);
 }
-// 기본 공격 처리
-void ATGPlayerCharacter::TryBasicAttack()
-{
-	// 사망 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsFinalAttacking)
-	{
-		return;
-	}
-
-	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
-
-	// 회피/패링 중에는 공격 불가
-	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f)
-	{
-		return;
-	}
-
-	// 공격 중 입력들어오면 다음 몽타주 색션 예약
-	if (bIsAttacking)
-	{
-		const int32 CurrentIndex = GetBasicAttackIndex();
-		const bool bHasNextSection =
-			CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
-
-		// 같은 섹션에서 중복 예약 방지
-		if (bHasNextSection && QueuedComboIndex != CurrentIndex)
-		{
-			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
-			QueuedComboIndex = CurrentIndex;
-		}
-		return;
-	}
-
-	// 공격 쿨타임 있으면 반려
-	if (BasicAttackCooldownRemainingTime > 0.f) return;
-
-	// 1타부터 콤보 시작
-	bIsAttacking = true;
-	BasicAttackComboIndex = 0;
-	QueuedComboIndex = INDEX_NONE;
-	if (BasicAttackSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
-	}
-	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
-
-	if (MontageLength <= 0.f)
-	{
-		bIsAttacking = false;
-		return;
-	}
-
-	// 몽타주가 끝나거나 끊기면 콤보 초기화
-	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
-
-	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
-	//bIsAttacking = false;
-}
-
-float ATGPlayerCharacter::GetCurrentAttackPower() const
-{
-	const UTGGameInstance* GameInstance = Cast<UTGGameInstance>(GetGameInstance());
-	const int32 CurrentLevel = GameInstance ? GameInstance->GetLevel() : 0;
-
-	return BaseAttackPower + (CurrentLevel * 2.f) + BonusAttackPower;
-}
-int32 ATGPlayerCharacter::ApplyBasicAttack()
-{
-	UE_LOG(LogTemp, Warning, TEXT("[BasicAttack] Function Called"));
-
-	// 캐릭터 전방의 공격 판정 위치 계산
-	const FVector AttackLocation =
-		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
-
-	// 공격 범위 설정
-	const float AttackRadius = BasicAttackRange * 0.5f;
-
-	// 공격 범위에 들어온 액터 검색
-	TArray<FOverlapResult> OverlapResults;
-
-	FCollisionQueryParams QueryParams;
-	QueryParams.AddIgnoredActor(this);
-
-	GetWorld()->OverlapMultiByChannel(
-		OverlapResults,
-		AttackLocation,
-		FQuat::Identity,
-		ECC_Pawn,
-		FCollisionShape::MakeSphere(AttackRadius),
-		QueryParams
-	);
-
-	// 이미 데미지를 적용한 대상 목록
-	TSet<AActor*> DamagedActors;
-
-	// 검색된 대상에게 데미지 적용
-	for (const FOverlapResult& OverlapResult : OverlapResults)
-	{
-		AActor* HitActor = OverlapResult.GetActor();
-
-		// 대상이 없거나 이미 공격한 대상이면 건너뛰기
-		if (!HitActor || DamagedActors.Contains(HitActor))
-		{
-			continue;
-		}
-
-		// 현재 공격력을 기본 피해량으로 사용
-		float Damage = GetCurrentAttackPower();
-
-		// 각성 중에는 기본 공격 피해량 1.3배
-		if (bIsAwakened)
-		{
-			Damage *= 1.3f;
-		}
-
-		// 일반 몬스터인지 확인
-		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(HitActor);
-
-		if (Enemy)
-		{
-			if (Enemy->IsDead())
-			{
-				continue;
-			}
-
-			DamagedActors.Add(HitActor);
-
-			UGameplayStatics::ApplyDamage(
-				Enemy,
-				Damage,
-				GetController(),
-				this,
-				nullptr
-			);
-
-			UE_LOG(LogTemp, Warning,
-				TEXT("[BasicAttack] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
-				*Enemy->GetName(),
-				Damage,
-				Enemy->GetHealth(),
-				Enemy->GetMaxHealth());
-
-			continue;
-		}
-
-		// 보스 체력 컴포넌트 확인
-		UCheonmaHealthComponent* BossHealth =
-			HitActor->FindComponentByClass<UCheonmaHealthComponent>();
-
-		if (!BossHealth || BossHealth->IsDead() ||
-			BossHealth->IsTransitionPending())
-		{
-			continue;
-		}
-
-		DamagedActors.Add(HitActor);
-
-		// 보스에게 피해 전달
-		// CheonmaHealthComponent의 OnTakeAnyDamage가 체력을 감소시킨다.
-		UGameplayStatics::ApplyDamage(
-			HitActor,
-			Damage,
-			GetController(),
-			this,
-			nullptr
-		);
-
-		UE_LOG(LogTemp, Warning,
-			TEXT("[BasicAttack] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
-			*HitActor->GetName(),
-			Damage,
-			BossHealth->GetCurrentHP(),
-			BossHealth->GetMaxHP());
-	}
-
-	return DamagedActors.Num();
-}
-#pragma region MontageAndSFX
-void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
-{
-	if (Montage)
-	{
-		PlayAnimMontage(Montage, PlayRate);
-	}
-	if (Sound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
-	}
-}
-int32 ATGPlayerCharacter::GetBasicAttackIndex() const
-{
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-
-	if (!AnimInstance || !BasicAttackMontage) return INDEX_NONE;
-
-	const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(BasicAttackMontage);
-	return BasicAttackMontages.IndexOfByKey(CurrentSection);
-}
-
-// 기본 공격 몽타주 종료 처리
-void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
-{
-	// 회피/패링 시 콤보 초기화
-	bIsAttacking = false;
-	BasicAttackComboIndex = 0;
-	QueuedComboIndex = INDEX_NONE;
-
-	// 콤보가 끝난 뒤부터 쿨타임 시작
-	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
-}
-
-// 몽타주 노티파이 수신
-void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
-{
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Notify] Received: %s"), *NotifyName.ToString());
-
-	// 사망 중 공격 판정 방지
-	if (bIsDead) return;
-
-	// 파이널 어택 공격 판정
-	if (bIsFinalAttacking
-		&& NotifyName == FinalAttackNotify
-		&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
-	{
-		ApplyFinalAttackDamage();
-		return;
-	}
-
-	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
-
-	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
-
-	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
-	const int32 bHitCount = ApplyBasicAttack();
-	// 각성 중 평타 적중 시 검기 충전
-	if (bHitCount > 0)
-	{
-		AddSwordEnergy(0.25f);
-	}
-	if (bHitCount > 0 && BasicAttackHitSound)
-	{
-		for (int i = 0; i < bHitCount; i++) {
-			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
-		}
-	}
-	
-}
-
 // Q 발도
 void ATGPlayerCharacter::DrawSword()
 {
@@ -876,7 +612,6 @@ void ATGPlayerCharacter::DrawSword()
 	// 발도 몽타주 및 사운드 재생
 	PlayEffects(DrawSwordMontage, DrawSwordSound);
 }
-
 // 발도 공격 판정
 void ATGPlayerCharacter::ApplyDrawSwordDamage()
 {
@@ -1153,7 +888,6 @@ void ATGPlayerCharacter::ThrowKunai()
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
 }
-
 // 쿠나이 투사체 생성
 void ATGPlayerCharacter::SpawnKunai()
 {
@@ -1220,7 +954,6 @@ void ATGPlayerCharacter::SpawnKunai()
 		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
 	}
 }
-
 // 플레이어 피해 처리
 float ATGPlayerCharacter::TakeDamage(
 	float DamageAmount,
@@ -1388,7 +1121,11 @@ void ATGPlayerCharacter::RespawnPlayer()
 	DrawSwordElapsedTime = 0.f;
 	DrawSwordAttackDelayRemainingTime = 0.f;
 	bDrawSwordAttackPending = false;
-
+	
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->Montage_Stop(0.f);
+	}
 	// 쿠나이 투척 상태 초기화
 	GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
 	KunaiShotsRemaining = 0;
@@ -1399,7 +1136,6 @@ void ATGPlayerCharacter::RespawnPlayer()
 	// 사망 상태 해제
 	bIsDead = false;
 }
-
 // 검기 충전 처리
 void ATGPlayerCharacter::AddSwordEnergy(float Amount)
 {
@@ -1442,7 +1178,6 @@ void ATGPlayerCharacter::AddSwordEnergy(float Amount)
 		}
 	}
 }
-
 // 회피 및 패링 성공 횟수 누적
 void ATGPlayerCharacter::AddDodgeParrySuccess()
 {
@@ -1455,7 +1190,6 @@ void ATGPlayerCharacter::AddDodgeParrySuccess()
 		AddSwordEnergy(1.f);
 	}
 }
-
 // 각성 상태 시작 처리, 윤민님 UI 각성 연출이 끝난 뒤 이 함수를 호출하도록 연결
 void ATGPlayerCharacter::ActivateAwakening()
 {
@@ -1524,7 +1258,6 @@ void ATGPlayerCharacter::ActivateAwakening()
 
 	UE_LOG(LogTemp, Warning, TEXT("Awakening Activated!"));
 }
-
 // 각성 종료 처리
 void ATGPlayerCharacter::EndAwakening()
 {
@@ -1548,7 +1281,6 @@ void ATGPlayerCharacter::EndAwakening()
 
 	UE_LOG(LogTemp, Warning, TEXT("Awakening Ended!"));
 }
-
 // 파이널 어택 실행
 void ATGPlayerCharacter::ActivateFinalAttack()
 {
@@ -1588,7 +1320,6 @@ void ATGPlayerCharacter::ActivateFinalAttack()
 		false
 	);
 }
-
 // 파이널 어택 종료
 void ATGPlayerCharacter::EndFinalAttack()
 {
@@ -1596,6 +1327,322 @@ void ATGPlayerCharacter::EndFinalAttack()
 
 	UE_LOG(LogTemp, Warning, TEXT("Final Attack Ended!"));
 }
+// 기본 공격 처리
+void ATGPlayerCharacter::TryBasicAttack()
+{
+	// 사망 또는 파이널 어택 실행 중에는 행동 불가
+	if (bIsDead || bIsFinalAttacking)
+	{
+		return;
+	}
+
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
+
+	// 회피/패링 중에는 공격 불가
+	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f)
+	{
+		return;
+	}
+
+	// 공격 중 입력들어오면 다음 몽타주 색션 예약
+	if (bIsAttacking)
+	{
+		const int32 CurrentIndex = GetBasicAttackIndex();
+		const bool bHasNextSection =
+			CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
+
+		// 같은 섹션에서 중복 예약 방지
+		if (bHasNextSection && QueuedComboIndex != CurrentIndex)
+		{
+			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
+			QueuedComboIndex = CurrentIndex;
+		}
+		return;
+	}
+
+	// 공격 쿨타임 있으면 반려
+	if (BasicAttackCooldownRemainingTime > 0.f) return;
+
+	// 1타부터 콤보 시작
+	bIsAttacking = true;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
+	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
+
+	if (MontageLength <= 0.f)
+	{
+		bIsAttacking = false;
+		return;
+	}
+
+	// 몽타주가 끝나거나 끊기면 콤보 초기화
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
+
+	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
+	//bIsAttacking = false;
+}
+
+float ATGPlayerCharacter::GetCurrentAttackPower() const
+{
+	const UTGGameInstance* GameInstance = Cast<UTGGameInstance>(GetGameInstance());
+	const int32 CurrentLevel = GameInstance ? GameInstance->GetLevel() : 0;
+
+	return BaseAttackPower + (CurrentLevel * 2.f) + BonusAttackPower + EquipmentComponent->GetBonusAttack();
+}
+int32 ATGPlayerCharacter::ApplyBasicAttack()
+{
+	UE_LOG(LogTemp, Warning, TEXT("[BasicAttack] Function Called"));
+
+	// 캐릭터 전방의 공격 판정 위치 계산
+	const FVector AttackLocation =
+		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
+
+	// 공격 범위 설정
+	const float AttackRadius = BasicAttackRange * 0.5f;
+
+	// 공격 범위에 들어온 액터 검색
+	TArray<FOverlapResult> OverlapResults;
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	GetWorld()->OverlapMultiByChannel(
+		OverlapResults,
+		AttackLocation,
+		FQuat::Identity,
+		ECC_Pawn,
+		FCollisionShape::MakeSphere(AttackRadius),
+		QueryParams
+	);
+	DrawDebugSphere(GetWorld(), AttackLocation, AttackRadius, 16, FColor::Red, false, 1.f);
+	// 이미 데미지를 적용한 대상 목록
+	TSet<AActor*> DamagedActors;
+
+	// 검색된 대상에게 데미지 적용
+	for (const FOverlapResult& OverlapResult : OverlapResults)
+	{
+		AActor* HitActor = OverlapResult.GetActor();
+
+		// 대상이 없거나 이미 공격한 대상이면 건너뛰기
+		if (!HitActor || DamagedActors.Contains(HitActor))
+		{
+			continue;
+		}
+
+		// 현재 공격력을 기본 피해량으로 사용
+		float Damage = GetCurrentAttackPower();
+
+		// 각성 중에는 기본 공격 피해량 1.3배
+		if (bIsAwakened)
+		{
+			Damage *= 1.3f;
+		}
+
+		// 일반 몬스터인지 확인
+		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(HitActor);
+
+		if (Enemy)
+		{
+			if (Enemy->IsDead())
+			{
+				continue;
+			}
+
+			DamagedActors.Add(HitActor);
+
+			UGameplayStatics::ApplyDamage(
+				Enemy,
+				Damage,
+				GetController(),
+				this,
+				nullptr
+			);
+
+			UE_LOG(LogTemp, Warning,
+				TEXT("[BasicAttack] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
+				*Enemy->GetName(),
+				Damage,
+				Enemy->GetHealth(),
+				Enemy->GetMaxHealth());
+
+			continue;
+		}
+
+		// 보스 체력 컴포넌트 확인
+		UCheonmaHealthComponent* BossHealth =
+			HitActor->FindComponentByClass<UCheonmaHealthComponent>();
+
+		if (!BossHealth || BossHealth->IsDead() ||
+			BossHealth->IsTransitionPending())
+		{
+			continue;
+		}
+
+		DamagedActors.Add(HitActor);
+
+		// 보스에게 피해 전달
+		// CheonmaHealthComponent의 OnTakeAnyDamage가 체력을 감소시킨다.
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			Damage,
+			GetController(),
+			this,
+			nullptr
+		);
+
+		UE_LOG(LogTemp, Warning,
+			TEXT("[BasicAttack] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
+			*HitActor->GetName(),
+			Damage,
+			BossHealth->GetCurrentHP(),
+			BossHealth->GetMaxHP());
+	}
+
+	return DamagedActors.Num();
+}
 
 
+#pragma region MontageAndSFX
+void ATGPlayerCharacter::BuildBasicAttackSections()
+{
+	BasicAttackMontages.Reset();
+	if (!BasicAttackMontage) return;
+
+	for (int32 Index = 0; Index < BasicAttackMontage->GetNumSections(); ++Index)
+	{
+		const FName SectionName = BasicAttackMontage->GetSectionName(Index);
+		if (SectionName != BasicAttackRecoverySection)
+		{
+			BasicAttackMontages.Add(SectionName);
+		}
+	}
+}
+void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
+{
+	if (Montage)
+	{
+		PlayAnimMontage(Montage, PlayRate);
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
+	}
+}
+int32 ATGPlayerCharacter::GetBasicAttackIndex() const
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
+	if (!AnimInstance || !BasicAttackMontage) return INDEX_NONE;
+
+	const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(BasicAttackMontage);
+	return BasicAttackMontages.IndexOfByKey(CurrentSection);
+}
+FName ATGPlayerCharacter::GetBasicAttackSection() const 
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!bIsAttacking || !AnimInstance || !BasicAttackMontage) return NAME_None;
+	return AnimInstance->Montage_GetCurrentSection(BasicAttackMontage);
+}
+// 기본 공격 몽타주 종료 처리
+void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 회피/패링 시 콤보 초기화
+	bIsAttacking = false;
+	BasicAttackComboIndex = 0;
+	QueuedComboIndex = INDEX_NONE;
+
+	// 콤보가 끝난 뒤부터 쿨타임 시작
+	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+}
+// 몽타주 노티파이 수신
+void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	UE_LOG(LogTemp, Warning,
+		TEXT("[Notify] Received: %s"), *NotifyName.ToString());
+
+	// 사망 중 공격 판정 방지
+	if (bIsDead) return;
+
+	// 파이널 어택 공격 판정
+	if (bIsFinalAttacking
+		&& NotifyName == FinalAttackNotify
+		&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
+	{
+		ApplyFinalAttackDamage();
+		return;
+	}
+
+	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
+	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
+
+	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+
+	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
+	const int32 bHitCount = ApplyBasicAttack();
+	// 각성 중 평타 적중 시 검기 충전
+	if (bHitCount > 0)
+	{
+		AddSwordEnergy(0.25f);
+	}
+	if (bHitCount > 0 && BasicAttackHitSound)
+	{
+		for (int i = 0; i < bHitCount; i++) {
+			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
+		}
+	}
+	
+}
+// 몽타주 중 움직임 판정
+bool ATGPlayerCharacter::CanMove() const
+{
+	//못움직일 상태들
+	if (bIsDead || bIsFinalAttacking || bIsDrawingSword || bDrawSwordAttackPending || DodgeRemainingTime > 0.f || IsParrying() || KunaiShotsRemaining > 0) return false;
+
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+
+	return !ActiveMontage;
+}
+#pragma endregion
+#pragma region Equipment
+void ATGPlayerCharacter::HandleEquipChanged()
+{
+	RecalcStats();
+}
+void ATGPlayerCharacter::RecalcStats()
+{
+	const UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
+	const int32 Level = GameInstance ? GameInstance->GetLevel() : 0;
+
+	const float PreviousMaxHealth = MaxHealth;
+	const float PreviousMaxStamina = MaxStamina;
+
+	// 기본 + 레벨 성장 + 기타 보너스 + 장비 보너스
+	MaxHealth = BaseMaxHealth + (Level * HealthPerLevel) + BonusMaxHealth + EquipmentComponent->GetBonusHealth();
+	MaxStamina = BaseMaxStamina + (Level * StaminaPerLevel) + RingStaminaBonus + EquipmentComponent->GetBonusStamina();
+
+	// 사망 처리
+	if (!bIsDead)
+	{
+		CurrentHealth = FMath::Clamp(CurrentHealth + (MaxHealth - PreviousMaxHealth), 0.f, MaxHealth);
+	}
+	CurrentStamina = FMath::Clamp(CurrentStamina + (MaxStamina - PreviousMaxStamina), 0.f, MaxStamina);
+
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+}
+void ATGPlayerCharacter::DebugEquip(FName ItemID)
+{
+	const bool bSuccess = EquipmentComponent->Equip(ItemID);
+	UE_LOG(LogTemp, Warning, TEXT("[DebugEquip] %s: %s | HP %.0f / ST %.0f / ATK %.0f | Set %d"),
+		*ItemID.ToString(), bSuccess ? TEXT("OK") : TEXT("FAIL"),
+		MaxHealth, MaxStamina, GetCurrentAttackPower(),
+		static_cast<int32>(EquipmentComponent->GetActiveSet()));
+}
 #pragma endregion

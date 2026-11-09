@@ -9,7 +9,7 @@
 class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
-
+class UTGEquipmentComponent;
 // 체력 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
@@ -441,8 +441,15 @@ public:
 
 
 #pragma region AnimAndSFX
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TArray<FName> BasicAttackMontages;// 기본공격 몽타주 콤보용
+	void BuildBasicAttackSections(); // 
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
-	TArray<FName> BasicAttackMontages = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3") };// 기본공격 몽타주 콤보용
+	FName BasicAttackRecoverySection = TEXT("Attack_Recovery"); // 기본공격 회복 몽타주
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TObjectPtr<class UAnimMontage> BasicAttackMontage; // 현재 콤보 몽타주
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
@@ -473,7 +480,7 @@ public:
 	
 	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
 	int32 GetBasicAttackIndex() const; // 위 변수 Getter
-
+	FName GetBasicAttackSection() const; // 현재 재생중인 공격 몽타주 색션 getter
 	// 기본 공격 3타 끝나면 콤보 초기화
 	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
 	//몽타주랑 사운드 재생
@@ -481,5 +488,22 @@ public:
 	//몽타주 노티파이 신호 수신
 	UFUNCTION()
 	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+
+	bool CanMove() const; // 몽타주 중 움직임 판정
+	FVector MoveInputDirection = FVector::ZeroVector; // 못 움직일 때 누르고 있는 입력 방향 저장용
+	void StopMoveInput(); // 이동키 땠을 때 초기화
+#pragma endregion
+#pragma region Equipments
+	public:
+		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Components|Equip")
+		TObjectPtr<UTGEquipmentComponent> EquipmentComponent;
+
+		UFUNCTION(Exec)
+		void DebugEquip(FName ItemID);
+	private:
+		UFUNCTION()
+		void HandleEquipChanged();
+		UFUNCTION()
+		void RecalcStats();
 #pragma endregion
 };
