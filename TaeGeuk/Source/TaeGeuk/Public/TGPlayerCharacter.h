@@ -128,6 +128,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float MaxQi = 100.f;
 
+	// 각성 지속 시간 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float AwakeningBaseDuration = 20.f;
+
+	// 검기 충전 시 각성 지속 시간 추가
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float AwakeningExtensionPerEnergy = 3.f;
+
 	// 각성 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
 	bool bIsAwakened = false;
@@ -190,6 +198,7 @@ protected:
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
+
 
 	// Called to bind functionality to input
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
@@ -358,6 +367,10 @@ public:
 	// 현재 패링의 성공 환급 처리 여부
 	bool bParrySuccessHandled = false;
 	bool bJustDodgeHandled = false;
+
+	// 회피 및 패링 성공 누적 횟수
+	int32 DodgeParrySuccessCount = 0;
+
 	// 회피 진행 방향
 	FVector DodgeDirection;
 
@@ -373,7 +386,10 @@ public:
 
 	// 패링 성공 처리
 	void OnParrySuccess();
-	//void OnJustDodgeSuccess();
+
+	// 회피 및 패링 성공 횟수 누적
+	void AddDodgeParrySuccess();
+
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;
 
@@ -385,10 +401,13 @@ public:
 	void AddQi(float Amount);
 
 	// 검기 충전
-	void AddSwordEnergy();
+	void AddSwordEnergy(float Amount);
 
 	// 각성 상태 시작
 	void ActivateAwakening();
+
+	// 각성 종료 처리
+	void EndAwakening();
 
 	// 파이널 어택 실행
 	void ActivateFinalAttack();
@@ -397,6 +416,16 @@ public:
 	UFUNCTION()
 	void EndFinalAttack();
 
+	// 파이널 어택 공격 판정
+	void ApplyFinalAttackDamage();
+
+	// 파이널 어택 실행 시 저장한 검기 게이지
+	float FinalAttackSwordEnergy = 0.f;
+
+	// 파이널 어택 공격 판정 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|FinalAttack")
+	FName FinalAttackNotify = TEXT("FinalAttackHit");
+
 	// 파이널 어택 임시 실행 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float FinalAttackDuration = 1.0f;
@@ -404,9 +433,12 @@ public:
 	// 파이널 어택 종료 타이머
 	FTimerHandle FinalAttackTimerHandle;
 
+	// 각성 종료 타이머
+	FTimerHandle AwakeningTimerHandle;
 	// 레벨업 시 스탯 갱신
 	UFUNCTION()
 	void OnPlayerLevelUp(int32 NewLevel);
+
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")

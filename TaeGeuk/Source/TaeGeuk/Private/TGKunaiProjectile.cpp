@@ -3,6 +3,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "CheonmaHealthComponent.h"
+#include "Enemy/EnemyCharacter.h"
 
 // 기본값 설정
 ATGKunaiProjectile::ATGKunaiProjectile()
@@ -74,17 +76,66 @@ void ATGKunaiProjectile::OnKunaiHit(
 		return;
 	}
 
-	// 피해를 준 대상 기록
-	HitActors.Add(OtherActor);
+	// 일반 몬스터인지 확인
+	AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(OtherActor);
 
-	// 대상에게 피해 적용
-	UGameplayStatics::ApplyDamage(
-		OtherActor,
-		Damage,
-		GetInstigatorController(),
-		this,
-		nullptr
-	);
+	if (Enemy)
+	{
+		if (Enemy->IsDead())
+		{
+			return;
+		}
+
+		// 피해를 준 대상 기록
+		HitActors.Add(OtherActor);
+
+		// 에너미에게 피해 적용
+		UGameplayStatics::ApplyDamage(
+			Enemy,
+			Damage,
+			GetInstigatorController(),
+			this,
+			nullptr
+		);
+
+		UE_LOG(LogTemp, Warning,
+			TEXT("[Kunai] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
+			*Enemy->GetName(),
+			Damage,
+			Enemy->GetHealth(),
+			Enemy->GetMaxHealth());
+	}
+	else
+	{
+		// 보스 체력 컴포넌트 확인
+		UCheonmaHealthComponent* BossHealth =
+			OtherActor->FindComponentByClass<UCheonmaHealthComponent>();
+
+		if (!BossHealth || BossHealth->IsDead() ||
+			BossHealth->IsTransitionPending())
+		{
+			return;
+		}
+
+		// 피해를 준 대상 기록
+		HitActors.Add(OtherActor);
+
+		// 보스에게 피해 적용
+		UGameplayStatics::ApplyDamage(
+			OtherActor,
+			Damage,
+			GetInstigatorController(),
+			this,
+			nullptr
+		);
+
+		UE_LOG(LogTemp, Warning,
+			TEXT("[Kunai] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
+			*OtherActor->GetName(),
+			Damage,
+			BossHealth->GetCurrentHP(),
+			BossHealth->GetMaxHP());
+	}
 
 	// 각성 상태가 아니라면 충돌 후 쿠나이 제거
 	if (!bCanPierce)
