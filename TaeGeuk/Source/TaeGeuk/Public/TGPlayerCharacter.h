@@ -313,6 +313,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float ParryDuration = 0.2f;
 
+	// 일반 피격 경직 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
+	float HitStunDuration = 0.2f;
+
+	// 강한 피격 경직 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
+	float HeavyHitStunDuration = 0.6f;
+
+	// 현재 남은 경직 시간
+	float HitStunRemainingTime = 0.f;
+
 	// 회피 무적 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float DodgeInvincibleDuration = 0.2f;
@@ -419,6 +430,13 @@ public:
 
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;
+
+	// 피격 경직 적용
+	void ApplyHitStun(
+		float StunDuration,
+		const FVector& KnockbackDirection = FVector::ZeroVector,
+		float KnockbackStrength = 0.f
+	);
 
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
