@@ -190,12 +190,15 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	// 발도 쿨타임 관리
 	if (DrawSwordCooldownRemainingTime > 0.f)
 	{
-		DrawSwordCooldownRemainingTime -= DeltaTime;
+		DrawSwordCooldownRemainingTime =
+			FMath::Max(0.f, DrawSwordCooldownRemainingTime - DeltaTime);
 
-		if (DrawSwordCooldownRemainingTime <= 0.f)
-		{
-			DrawSwordCooldownRemainingTime = 0.f;
-		}
+		// UI에 남은 쿨타임 전달
+		OnSkillCooldownChanged.Broadcast(
+			static_cast<uint8>(ETGSkillSlot::Q),
+			DrawSwordCooldownRemainingTime,
+			DrawSwordCooldown
+		);
 	}
 
 	// 발도 돌진 처리
@@ -248,6 +251,13 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	{
 		KunaiCooldownRemainingTime =
 			FMath::Max(0.f, KunaiCooldownRemainingTime - DeltaTime);
+
+		// UI에 남은 쿨타임 전달
+		OnSkillCooldownChanged.Broadcast(
+			static_cast<uint8>(ETGSkillSlot::E),
+			KunaiCooldownRemainingTime,
+			KunaiCooldown
+		);
 	}
 
 	// 피격 후 무적 시간 감소
@@ -608,6 +618,12 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 쿨타임 시작
 	DrawSwordCooldownRemainingTime = DrawSwordCooldown;
+	// UI에 쿨타임 시작 알림
+	OnSkillCooldownChanged.Broadcast(
+		static_cast<uint8>(ETGSkillSlot::Q),
+		DrawSwordCooldownRemainingTime,
+		DrawSwordCooldown
+	);
 
 	// 발도 몽타주 및 사운드 재생
 	PlayEffects(DrawSwordMontage, DrawSwordSound);
@@ -870,6 +886,13 @@ void ATGPlayerCharacter::ThrowKunai()
 
 	// 쿠나이 쿨타임 시작
 	KunaiCooldownRemainingTime = KunaiCooldown;
+
+	// UI에 쿨타임 시작 알림
+	OnSkillCooldownChanged.Broadcast(
+		static_cast<uint8>(ETGSkillSlot::E),
+		KunaiCooldownRemainingTime,
+		KunaiCooldown
+	);
 
 	// 총 3회 발사하도록 설정
 	KunaiShotsRemaining = 3;
