@@ -75,7 +75,7 @@ protected:
 
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float DrawSwordDistance = 800.f;
+	float DrawSwordDistance = 1000.f;
 
 	// 발도 돌진 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
