@@ -73,10 +73,15 @@ void UTGGameInstance::BroadcastLevelChanged(int32 Level)
 }
 
 
-//디버그용 함수
+// 디버그용 함수
 void UTGGameInstance::DebugAddExp(int32 Amount)
 {
+	UE_LOG(LogTemp, Warning, TEXT("[DebugAddExp] 호출됨! Amount=%d"), Amount);
+
 	AddExp(Amount);
+
+	UE_LOG(LogTemp, Warning, TEXT("[DebugAddExp] Level=%d, Exp=%d"),
+		CurrentLevel, CurrentExp);
 }
 
 void UTGGameInstance::DebugSetLevel(int32 Level)
