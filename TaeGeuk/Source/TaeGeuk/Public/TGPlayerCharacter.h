@@ -486,12 +486,13 @@ public:
 
 
 #pragma region AnimAndSFX
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 기본공격 몽타주 콤보용
 	void BuildBasicAttackSections(); // 
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
-	FName BasicAttackRecoverySection = TEXT("Attack_Recovery"); // 기본공격 회복 몽타주
+	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
+	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간
