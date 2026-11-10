@@ -173,6 +173,17 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		if (ParryRemainingTime <= 0.f)
 		{
 			ParryRemainingTime = 0.f;
+
+			// 패링에 실패했다면 플레이어에게 강한 경직 및 넉백 적용
+			if (!bParrySuccessHandled)
+			{
+				ApplyHitStun(
+					HeavyHitStunDuration,
+					-GetActorForwardVector(),
+					500.f
+				);
+			}
+
 			UE_LOG(LogTemp, Warning, TEXT("패링 종료!"));
 		}
 	}
@@ -190,12 +201,15 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	// 발도 쿨타임 관리
 	if (DrawSwordCooldownRemainingTime > 0.f)
 	{
-		DrawSwordCooldownRemainingTime -= DeltaTime;
+		DrawSwordCooldownRemainingTime =
+			FMath::Max(0.f, DrawSwordCooldownRemainingTime - DeltaTime);
 
-		if (DrawSwordCooldownRemainingTime <= 0.f)
-		{
-			DrawSwordCooldownRemainingTime = 0.f;
-		}
+		// UI에 남은 쿨타임 전달
+		OnSkillCooldownChanged.Broadcast(
+			static_cast<uint8>(ETGSkillSlot::Q),
+			DrawSwordCooldownRemainingTime,
+			DrawSwordCooldown
+		);
 	}
 
 	// 발도 돌진 처리
@@ -248,6 +262,13 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	{
 		KunaiCooldownRemainingTime =
 			FMath::Max(0.f, KunaiCooldownRemainingTime - DeltaTime);
+
+		// UI에 남은 쿨타임 전달
+		OnSkillCooldownChanged.Broadcast(
+			static_cast<uint8>(ETGSkillSlot::E),
+			KunaiCooldownRemainingTime,
+			KunaiCooldown
+		);
 	}
 
 	// 피격 후 무적 시간 감소
@@ -256,6 +277,15 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		HitInvincibleRemainingTime = FMath::Max(
 			0.f,
 			HitInvincibleRemainingTime - DeltaTime
+		);
+	}
+
+	// 피격 경직 시간 관리
+	if (HitStunRemainingTime > 0.f)
+	{
+		HitStunRemainingTime = FMath::Max(
+			0.f,
+			HitStunRemainingTime - DeltaTime
 		);
 	}
 
@@ -392,8 +422,8 @@ void ATGPlayerCharacter::StopMoveInput()
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
-	// 사망, 공격 중 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -464,8 +494,8 @@ void ATGPlayerCharacter::Dodge()
 // 패링 처리
 void ATGPlayerCharacter::Parry()
 {
-	// 사망, 공격 중 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -514,6 +544,13 @@ void ATGPlayerCharacter::OnParrySuccess()
 	// 성공 환급은 한 번만 처리
 	bParrySuccessHandled = true;
 
+	// 패링 성공 시 플레이어에게 강한 경직 및 넉백 적용
+	ApplyHitStun(
+		HeavyHitStunDuration,
+		-GetActorForwardVector(),
+		500.f
+	);
+
 	// 패링 성공 횟수 누적
 	AddDodgeParrySuccess();
 
@@ -532,6 +569,37 @@ bool ATGPlayerCharacter::IsInvincible() const
 	return DodgeInvincibleRemainingTime > 0.f
 		|| DrawSwordInvincibleRemainingTime > 0.f
 		|| HitInvincibleRemainingTime > 0.f;
+}
+
+// 피격 경직 적용
+void ATGPlayerCharacter::ApplyHitStun(
+	float StunDuration,
+	const FVector& KnockbackDirection,
+	float KnockbackStrength)
+{
+	// 사망 상태에서는 적용하지 않음
+	if (bIsDead)
+	{
+		return;
+	}
+
+	// 경직 시간 적용
+	HitStunRemainingTime = FMath::Max(
+		HitStunRemainingTime,
+		StunDuration
+	);
+
+	// 넉백 적용
+	if (KnockbackStrength > 0.f)
+	{
+		FVector LaunchDirection = KnockbackDirection.GetSafeNormal();
+
+		LaunchCharacter(
+			LaunchDirection * KnockbackStrength,
+			true,
+			true
+		);
+	}
 }
 
 // 카메라 시점 회전 처리
@@ -564,8 +632,8 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 // Q 발도
 void ATGPlayerCharacter::DrawSword()
 {
-	// 사망, 공격 중 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -608,6 +676,12 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 쿨타임 시작
 	DrawSwordCooldownRemainingTime = DrawSwordCooldown;
+	// UI에 쿨타임 시작 알림
+	OnSkillCooldownChanged.Broadcast(
+		static_cast<uint8>(ETGSkillSlot::Q),
+		DrawSwordCooldownRemainingTime,
+		DrawSwordCooldown
+	);
 
 	// 발도 몽타주 및 사운드 재생
 	PlayEffects(DrawSwordMontage, DrawSwordSound);
@@ -849,8 +923,8 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 // 쿠나이 발사 시작
 void ATGPlayerCharacter::ThrowKunai()
 {
-	// 사망, 공격 중 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -870,6 +944,13 @@ void ATGPlayerCharacter::ThrowKunai()
 
 	// 쿠나이 쿨타임 시작
 	KunaiCooldownRemainingTime = KunaiCooldown;
+
+	// UI에 쿨타임 시작 알림
+	OnSkillCooldownChanged.Broadcast(
+		static_cast<uint8>(ETGSkillSlot::E),
+		KunaiCooldownRemainingTime,
+		KunaiCooldown
+	);
 
 	// 총 3회 발사하도록 설정
 	KunaiShotsRemaining = 3;
@@ -980,6 +1061,21 @@ float ATGPlayerCharacter::TakeDamage(
 
 			// 저스트 회피 연출
 			PlayEffects(JustDodgeMontage, JustDodgeSound);
+
+			// 게임 전체 시간 감속
+			UGameplayStatics::SetGlobalTimeDilation(
+				GetWorld(),
+				JustDodgeTimeDilation
+			);
+
+			// 시간 감속 복구 타이머 설정
+			GetWorldTimerManager().SetTimer(
+				JustDodgeTimerHandle,
+				this,
+				&ATGPlayerCharacter::RestoreTimeDilation,
+				JustDodgeSlowDuration * JustDodgeTimeDilation,
+				false
+			);
 		}
 
 		return 0.f;
@@ -1075,10 +1171,25 @@ float ATGPlayerCharacter::TakeDamage(
 			false
 		);
 	}
+
+	// 사망하지 않았고 실제 피해를 받았다면 일반 피격 경직 적용
+	else if (ActualDamage > 0.f)
+	{
+		ApplyHitStun(HitStunDuration);
+	}
+
 	// 체력 변경 이벤트 전달
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 	return ActualDamage;
 }
+
+// 저스트 회피 시간 감속 복구
+void ATGPlayerCharacter::RestoreTimeDilation()
+{
+	// 게임 전체 시간 속도 원상복구
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+}
+
 // 사망 후 부활 처리
 void ATGPlayerCharacter::RespawnPlayer()
 {
@@ -1193,8 +1304,8 @@ void ATGPlayerCharacter::AddDodgeParrySuccess()
 // 각성 상태 시작 처리, 윤민님 UI 각성 연출이 끝난 뒤 이 함수를 호출하도록 연결
 void ATGPlayerCharacter::ActivateAwakening()
 {
-	// 사망 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsFinalAttacking)
+	// 사망, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -1330,8 +1441,8 @@ void ATGPlayerCharacter::EndFinalAttack()
 // 기본 공격 처리
 void ATGPlayerCharacter::TryBasicAttack()
 {
-	// 사망 또는 파이널 어택 실행 중에는 행동 불가
-	if (bIsDead || bIsFinalAttacking)
+	// 사망, 파이널 어택 또는 피격 경직 중에는 공격 불가
+	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
 		return;
 	}
@@ -1607,7 +1718,7 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 bool ATGPlayerCharacter::CanMove() const
 {
 	//못움직일 상태들
-	if (bIsDead || bIsFinalAttacking || bIsDrawingSword || bDrawSwordAttackPending || DodgeRemainingTime > 0.f || IsParrying() || KunaiShotsRemaining > 0) return false;
+	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f || bIsDrawingSword || bDrawSwordAttackPending || DodgeRemainingTime > 0.f || IsParrying() || KunaiShotsRemaining > 0) return false;
 
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
