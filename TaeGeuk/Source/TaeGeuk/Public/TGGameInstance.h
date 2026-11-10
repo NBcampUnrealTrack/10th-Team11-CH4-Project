@@ -30,6 +30,13 @@ class TAEGEUK_API UTGGameInstance : public UGameInstance
 public:
 	virtual void Init() override;
 
+	// 개발용 디버그 함수
+	UFUNCTION(Exec)
+	void DebugAddExp(int32 Amount);
+
+	UFUNCTION(Exec)
+	void DebugSetLevel(int32 Level);
+
 	UFUNCTION(BlueprintCallable, Category = "Level")
 	void AddExp(int32 Amount);
 
@@ -72,12 +79,6 @@ public:
 	FOnSkillUnlocked OnSkillUnlocked;
 
 
-	// --- 개발용 콘솔 명령 (~ 키 → TGAddExp 500) ---
-	UFUNCTION(Exec)
-	void DebugAddExp(int32 Amount);
-
-	UFUNCTION(Exec)
-	void DebugSetLevel(int32 Level);
 	// --- 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Level|Data")
