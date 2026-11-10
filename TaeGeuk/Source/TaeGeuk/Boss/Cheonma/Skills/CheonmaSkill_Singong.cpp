@@ -6,7 +6,7 @@ UCheonmaSkill_Singong::UCheonmaSkill_Singong()
 {
 	SkillType = ECheonmaSkill::Singong;
 	bParryable = true;
-	HitIntervals = { 1.f, 1.f, 1.5f };
+	HitIntervals = { 0.8f, 1.6f, 0.8f };
 	FinalHitDamageType = UCheonmaDamageType_Knockdown::StaticClass();
 }
 
