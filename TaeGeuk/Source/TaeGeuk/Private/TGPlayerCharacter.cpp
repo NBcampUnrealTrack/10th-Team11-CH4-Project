@@ -403,7 +403,7 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	MoveInputDirection = (ForwardDirection * MovementVector.X + RightDirection * MovementVector.Y).GetSafeNormal();
 
 	// 기본 공격 복귀 모션 중 이동 입력 → 복귀 모션 취소
-	if (GetBasicAttackSection() == BasicAttackRecoverySection)
+	if (IsRecoverySection(GetBasicAttackSection()))
 	{
 		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 		{
@@ -1629,11 +1629,15 @@ void ATGPlayerCharacter::BuildBasicAttackSections()
 	for (int32 Index = 0; Index < BasicAttackMontage->GetNumSections(); ++Index)
 	{
 		const FName SectionName = BasicAttackMontage->GetSectionName(Index);
-		if (SectionName != BasicAttackRecoverySection)
+		if (!IsRecoverySection(SectionName))
 		{
 			BasicAttackMontages.Add(SectionName);
 		}
 	}
+}\
+bool ATGPlayerCharacter::IsRecoverySection(FName SectionName) const
+{
+	return SectionName != NAME_None && SectionName.ToString().EndsWith(RecoverySectionSuffix);
 }
 void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
 {
