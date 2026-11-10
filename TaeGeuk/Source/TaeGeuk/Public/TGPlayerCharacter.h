@@ -163,6 +163,15 @@ protected:
 	// 발도 실행 함수
 	void DrawSword();
 
+	// 발도 종료 후 카메라 회전
+	bool bIsDrawSwordCameraTurning = false;
+	float DrawSwordCameraTurnElapsed = 0.f;
+	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraStartYaw = 0.f;
+
+	// 발도 중 적 충돌 무시 설정
+	void SetDrawSwordEnemyCollisionIgnored(bool bIgnore);
+
 	// 발도 쿨타임 남은 시간
 	float DrawSwordCooldownRemainingTime = 0.f;
 
@@ -210,7 +219,7 @@ public:
 
 
 	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInput	) override;
 
 	// 피해 처리
 	virtual float TakeDamage(

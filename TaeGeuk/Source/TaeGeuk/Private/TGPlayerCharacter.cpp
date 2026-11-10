@@ -19,6 +19,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Component/TGEquipmentComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Components/CapsuleComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -112,12 +113,39 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 발도 종료 후 카메라 180도 회전
+	if (bIsDrawSwordCameraTurning && Controller)
+	{
+		DrawSwordCameraTurnElapsed += DeltaTime;
+
+		// 회전 진행 비율 계산
+		const float Alpha = FMath::Clamp(
+			DrawSwordCameraTurnElapsed / DrawSwordCameraTurnDuration,
+			0.f,
+			1.f
+		);
+
+		// 시작 각도에서 180도 회전
+		FRotator CameraRotation = Controller->GetControlRotation();
+		CameraRotation.Yaw = DrawSwordCameraStartYaw + (180.f * Alpha);
+
+		Controller->SetControlRotation(CameraRotation);
+
+		// 회전 종료
+		if (Alpha >= 1.f)
+		{
+			bIsDrawSwordCameraTurning = false;
+			DrawSwordCameraTurnElapsed = 0.f;
+		}
+	}
+
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
 	const bool bShouldFaceCamera = bIsAttacking || IsParrying();
 
 	const bool bShouldLockRotation =
-		bShouldFaceCamera || bIsDodging || bIsDrawingSword;
+		bShouldFaceCamera || bIsDodging ||
+		bIsDrawingSword || bIsDrawSwordCameraTurning;
 
 	GetCharacterMovement()->bOrientRotationToMovement =
 		!bShouldLockRotation;
@@ -236,10 +264,23 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			bIsDrawingSword = false;
 			DrawSwordElapsedTime = 0.f;
 
+			// 적과의 이동 충돌 복구
+			SetDrawSwordEnemyCollisionIgnored(false);
+
+			// 카메라 180도 회전 시작
+			if (Controller)
+			{
+				DrawSwordCameraStartYaw = Controller->GetControlRotation().Yaw;
+				DrawSwordCameraTurnElapsed = 0.f;
+				bIsDrawSwordCameraTurning = true;
+			}
+
 			// 돌진 종료 후 공격 대기 시작
 			DrawSwordAttackDelayRemainingTime = 0.2f;
 			bDrawSwordAttackPending = true;
 		}
+		
+
 	}
 
 	// 발도 공격 대기 시간 관리
@@ -612,6 +653,12 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 		return;
 	}
 
+	// 자동 카메라 회전 중에는 수동 회전 입력 무시
+	if (bIsDrawSwordCameraTurning)
+	{
+		return;
+	}
+
 	FRotator ControlRotation = Controller->GetControlRotation();
 
 	// 좌우 회전
@@ -669,6 +716,10 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 돌진 시간 초기화 및 시작
 	DrawSwordElapsedTime = 0.f;
+
+	// 발도 중 적과의 이동 충돌 무시
+	SetDrawSwordEnemyCollisionIgnored(true);
+
 	bIsDrawingSword = true;
 
 	// 발도 돌진 무적 시간 설정
@@ -686,6 +737,31 @@ void ATGPlayerCharacter::DrawSword()
 	// 발도 몽타주 및 사운드 재생
 	PlayEffects(DrawSwordMontage, DrawSwordSound);
 }
+
+// 발도 중 적 충돌 무시 설정
+void ATGPlayerCharacter::SetDrawSwordEnemyCollisionIgnored(bool bIgnore)
+{
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Target = *It;
+
+		if (!Target || Target == this)
+		{
+			continue;
+		}
+
+		// 일반 몬스터 또는 보스인지 확인
+		const bool bIsEnemy = Cast<AEnemyCharacter>(Target) != nullptr;
+		const bool bIsBoss =
+			Target->FindComponentByClass<UCheonmaHealthComponent>() != nullptr;
+
+		if (bIsEnemy || bIsBoss)
+		{
+			GetCapsuleComponent()->IgnoreActorWhenMoving(Target, bIgnore);
+		}
+	}
+}
+
 // 발도 공격 판정
 void ATGPlayerCharacter::ApplyDrawSwordDamage()
 {
