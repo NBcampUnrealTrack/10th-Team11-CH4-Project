@@ -4,17 +4,26 @@
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
 #include "Animation/AnimInstance.h" 
+#include "TGGameInstance.h"
 #include "TGPlayerCharacter.generated.h"
 
 class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
-
+class UTGEquipmentComponent;
 // 체력 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
 	float, CurrentHealth,
 	float, MaxHealth
+);
+
+// 스킬 쿨타임 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
+	FOnSkillCooldownChanged,
+	uint8, SkillSlot,
+	float, RemainingTime,
+	float, TotalCooldown
 );
 
 UCLASS()
@@ -128,6 +137,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float MaxQi = 100.f;
 
+	// 각성 지속 시간 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float AwakeningBaseDuration = 20.f;
+
+	// 검기 충전 시 각성 지속 시간 추가
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float AwakeningExtensionPerEnergy = 3.f;
+
 	// 각성 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Awakening")
 	bool bIsAwakened = false;
@@ -191,6 +208,7 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
+
 	// Called to bind functionality to input
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
@@ -231,6 +249,10 @@ public:
 	// 체력 변경 이벤트
 	UPROPERTY(BlueprintAssignable, Category = "Character|Combat")
 	FOnHealthChanged OnHealthChanged;
+
+	// 스킬 쿨타임 변경 이벤트
+	UPROPERTY(BlueprintAssignable, Category = "Character|Skill")
+	FOnSkillCooldownChanged OnSkillCooldownChanged;
 
 	// 사망 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
@@ -291,9 +313,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float ParryDuration = 0.2f;
 
+	// 일반 피격 경직 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
+	float HitStunDuration = 0.2f;
+
+	// 강한 피격 경직 지속시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
+	float HeavyHitStunDuration = 0.6f;
+
+	// 현재 남은 경직 시간
+	float HitStunRemainingTime = 0.f;
+
 	// 회피 무적 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float DodgeInvincibleDuration = 0.2f;
+
+	// 저스트 회피 시간 감속 배율
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float JustDodgeTimeDilation = 0.1f;
+
+	// 저스트 회피 시간 감속 지속 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float JustDodgeSlowDuration = 1.0f;
+
+	// 시간 감속 복구 타이머
+	FTimerHandle JustDodgeTimerHandle;
+
+	// 시간 감속 복구 함수
+	void RestoreTimeDilation();
 
 	// 기본 공격 진행 여부
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
@@ -358,6 +405,10 @@ public:
 	// 현재 패링의 성공 환급 처리 여부
 	bool bParrySuccessHandled = false;
 	bool bJustDodgeHandled = false;
+
+	// 회피 및 패링 성공 누적 횟수
+	int32 DodgeParrySuccessCount = 0;
+
 	// 회피 진행 방향
 	FVector DodgeDirection;
 
@@ -373,9 +424,19 @@ public:
 
 	// 패링 성공 처리
 	void OnParrySuccess();
-	//void OnJustDodgeSuccess();
+
+	// 회피 및 패링 성공 횟수 누적
+	void AddDodgeParrySuccess();
+
 	// 현재 회피 무적 상태인지 확인
 	bool IsInvincible() const;
+
+	// 피격 경직 적용
+	void ApplyHitStun(
+		float StunDuration,
+		const FVector& KnockbackDirection = FVector::ZeroVector,
+		float KnockbackStrength = 0.f
+	);
 
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
@@ -385,10 +446,13 @@ public:
 	void AddQi(float Amount);
 
 	// 검기 충전
-	void AddSwordEnergy();
+	void AddSwordEnergy(float Amount);
 
 	// 각성 상태 시작
 	void ActivateAwakening();
+
+	// 각성 종료 처리
+	void EndAwakening();
 
 	// 파이널 어택 실행
 	void ActivateFinalAttack();
@@ -397,6 +461,16 @@ public:
 	UFUNCTION()
 	void EndFinalAttack();
 
+	// 파이널 어택 공격 판정
+	void ApplyFinalAttackDamage();
+
+	// 파이널 어택 실행 시 저장한 검기 게이지
+	float FinalAttackSwordEnergy = 0.f;
+
+	// 파이널 어택 공격 판정 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|FinalAttack")
+	FName FinalAttackNotify = TEXT("FinalAttackHit");
+
 	// 파이널 어택 임시 실행 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float FinalAttackDuration = 1.0f;
@@ -404,13 +478,24 @@ public:
 	// 파이널 어택 종료 타이머
 	FTimerHandle FinalAttackTimerHandle;
 
+	// 각성 종료 타이머
+	FTimerHandle AwakeningTimerHandle;
 	// 레벨업 시 스탯 갱신
 	UFUNCTION()
 	void OnPlayerLevelUp(int32 NewLevel);
 
+
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
-	TArray<FName> BasicAttackMontages = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3") };// 기본공격 몽타주 콤보용
+	TArray<FName> BasicAttackMontages;// 기본공격 몽타주 콤보용
+	void BuildBasicAttackSections(); // 
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
+	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TObjectPtr<class UAnimMontage> BasicAttackMontage; // 현재 콤보 몽타주
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
@@ -441,7 +526,7 @@ public:
 	
 	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
 	int32 GetBasicAttackIndex() const; // 위 변수 Getter
-
+	FName GetBasicAttackSection() const; // 현재 재생중인 공격 몽타주 색션 getter
 	// 기본 공격 3타 끝나면 콤보 초기화
 	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
 	//몽타주랑 사운드 재생
@@ -449,5 +534,22 @@ public:
 	//몽타주 노티파이 신호 수신
 	UFUNCTION()
 	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+
+	bool CanMove() const; // 몽타주 중 움직임 판정
+	FVector MoveInputDirection = FVector::ZeroVector; // 못 움직일 때 누르고 있는 입력 방향 저장용
+	void StopMoveInput(); // 이동키 땠을 때 초기화
+#pragma endregion
+#pragma region Equipments
+	public:
+		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Components|Equip")
+		TObjectPtr<UTGEquipmentComponent> EquipmentComponent;
+
+		UFUNCTION(Exec)
+		void DebugEquip(FName ItemID);
+	private:
+		UFUNCTION()
+		void HandleEquipChanged();
+		UFUNCTION()
+		void RecalcStats();
 #pragma endregion
 };
