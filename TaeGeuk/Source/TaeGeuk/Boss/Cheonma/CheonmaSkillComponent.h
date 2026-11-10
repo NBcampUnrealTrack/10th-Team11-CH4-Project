@@ -7,6 +7,8 @@
 
 class UAnimMontage;
 class UCheonmaSkill;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCheonmaSkillFinished, ECheonmaSkill, Skill, bool, bInterrupted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCheonmaParried, AActor*, Parrier);
@@ -54,9 +56,23 @@ public:
 	// UCheonmaSkill이 끝날 때 부른다.
 	void HandleSkillFinished(UCheonmaSkill* Skill, bool bInterrupted);
 
+	// 2페이즈에 들어서 검을 들었는지. 서버와 클라이언트 모두에서 맞는 값이다.
+	UFUNCTION(BlueprintPure, Category = "Cheonma|Sword")
+	bool IsSwordDrawn() const { return bSwordDrawn; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// 2페이즈부터 오른손에 드는 검. 비워 두면 검을 들지 않는다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Sword")
+	TObjectPtr<UStaticMesh> SwordMesh;
+
+	// 검을 붙일 소켓. SK_HeavenlyDemon_Skeleton의 SwordSocket은 hand_r에 스케일 0.01로 붙어 있어서
+	// 100배인 뼈 스케일을 상쇄한다. 쥐는 위치는 소켓에서 고친다(뼈 스케일 때문에 위치 값은 m 단위).
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Sword")
+	FName SwordSocketName = TEXT("SwordSocket");
 
 	// 패링당해 튕겨날 때 재생하는 몽타주.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Parry")
@@ -91,4 +107,19 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCheonmaSkill> CurrentSkill;
+
+	// 서버에서 페이즈가 2가 됐는지 확인하고, 됐으면 검을 든다.
+	void CheckPhaseForSword();
+
+	// 검을 손에 붙인다. 한 번 들면 다시 넣지 않는다.
+	UFUNCTION()
+	void OnRep_SwordDrawn();
+
+	UPROPERTY(ReplicatedUsing = OnRep_SwordDrawn)
+	bool bSwordDrawn = false;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SwordComponent;
+
+	FTimerHandle SwordPhaseTimerHandle;
 };
