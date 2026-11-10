@@ -338,6 +338,46 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		// 최대 스테미나를 초과하지 않도록 제한
 		CurrentStamina = FMath::Min(CurrentStamina, MaxStamina);
 	}
+
+	// 호리병 쿨타임 감소
+	if (HealCooldownRemainingTime > 0.f)
+	{
+		HealCooldownRemainingTime = FMath::Max(
+			0.f,
+			HealCooldownRemainingTime - DeltaTime
+		);
+	}
+
+	// 호리병 회복 처리
+	if (bIsHealing)
+	{
+		// 이번 프레임에 실제로 회복할 시간 계산
+		const float HealStepTime = FMath::Min(
+			DeltaTime,
+			HealDuration - HealElapsedTime
+		);
+
+		HealElapsedTime += HealStepTime;
+
+		// 0.6초에 걸쳐 총 회복량을 나누어 회복
+		CurrentHealth = FMath::Min(
+			CurrentHealth + HealTotalAmount * (HealStepTime / HealDuration),
+			MaxHealth
+		);
+
+		// 체력 변경 이벤트 전달
+		OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+
+		// 회복 종료
+		if (HealElapsedTime >= HealDuration)
+		{
+			bIsHealing = false;
+			HealElapsedTime = 0.f;
+
+			// 이동 속도 원복
+			GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
+		}
+	}
 }
 
 // Called to bind functionality to input
@@ -416,6 +456,14 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::ActivateAwakening
+		);
+
+		// V 호리병 입력
+		EnhancedInputComponent->BindAction(
+			HealAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::UseHealingPotion
 		);
 	}
 
@@ -1080,6 +1128,43 @@ void ATGPlayerCharacter::SpawnKunai()
 		Kunai->bCanPierce = bIsAwakened;
 	}
 }
+
+// 호리병 사용
+void ATGPlayerCharacter::UseHealingPotion()
+{
+	// 사망 중이거나 이미 회복 중이면 사용 불가
+	if (bIsDead || bIsHealing)
+	{
+		return;
+	}
+
+	// 쿨타임 중이거나 체력이 가득 찼으면 사용 불가
+	if (HealCooldownRemainingTime > 0.f || CurrentHealth >= MaxHealth)
+	{
+		return;
+	}
+
+	// 회복 시간 및 이동 컴포넌트 확인
+	if (HealDuration <= 0.f || !GetCharacterMovement())
+	{
+		return;
+	}
+
+	// 회복 시작
+	bIsHealing = true;
+	HealElapsedTime = 0.f;
+
+	// 최대 체력의 30%를 회복 목표량으로 설정
+	HealTotalAmount = MaxHealth * HealAmountRatio;
+
+	// 쿨타임 시작
+	HealCooldownRemainingTime = HealCooldown;
+
+	// 기존 이동 속도 저장 후 50%로 감소
+	HealOriginalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed * 0.5f;
+}
+
 // 플레이어 피해 처리
 float ATGPlayerCharacter::TakeDamage(
 	float DamageAmount,
