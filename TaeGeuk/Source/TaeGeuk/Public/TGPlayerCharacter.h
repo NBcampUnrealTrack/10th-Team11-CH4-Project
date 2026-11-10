@@ -75,7 +75,7 @@ protected:
 
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float DrawSwordDistance = 800.f;
+	float DrawSwordDistance = 1000.f;
 
 	// 발도 돌진 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
@@ -163,6 +163,15 @@ protected:
 	// 발도 실행 함수
 	void DrawSword();
 
+	// 발도 종료 후 카메라 회전
+	bool bIsDrawSwordCameraTurning = false;
+	float DrawSwordCameraTurnElapsed = 0.f;
+	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraStartYaw = 0.f;
+
+	// 발도 중 적 충돌 무시 설정
+	void SetDrawSwordEnemyCollisionIgnored(bool bIgnore);
+
 	// 발도 쿨타임 남은 시간
 	float DrawSwordCooldownRemainingTime = 0.f;
 
@@ -210,7 +219,7 @@ public:
 
 
 	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInput	) override;
 
 	// 피해 처리
 	virtual float TakeDamage(
@@ -486,12 +495,13 @@ public:
 
 
 #pragma region AnimAndSFX
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 기본공격 몽타주 콤보용
 	void BuildBasicAttackSections(); // 
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
-	FName BasicAttackRecoverySection = TEXT("Attack_Recovery"); // 기본공격 회복 몽타주
+	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
+	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간

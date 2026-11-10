@@ -1,6 +1,7 @@
 ﻿#include "TGHUD.h"
 #include "TGHUDWidget.h"
 #include "TGPlayerCharacter.h"
+#include "TGSoundSubsystem.h"
 #include "CheonmaHealthComponent.h"
 #include "Component/TGEquipmentComponent.h"
 #include "Enemy/EnemyCharacter.h"
@@ -185,8 +186,17 @@ void ATGHUD::BindPlayer(APawn* Pawn)
 		Equipment->OnEquipmentChanged.AddUniqueDynamic(this, &ATGHUD::HandleEquipmentChanged);
 	}
 
-	// 캐릭터 BeginPlay의 첫 체력 알림은 구독 전에 지나갔을 수 있어 지금 값을 바로 채움
+	// 캐릭터 BeginPlay의 첫 체력 알림은 구독 전에 지나갔을 수 있어 지금 값을 바로 채움 (첫 값은 소리 없음)
+	bHealthKnown = false;
 	HandleHealthChanged(Player->CurrentHealth, Player->MaxHealth);
+	// 살아 있는 캐릭터로 다시 빙의하면 사망 때 낮춘 배경음을 되돌림
+	if (Player->CurrentHealth > 0.f)
+	{
+		if (UTGSoundSubsystem* Sound = GetSoundSubsystem())
+		{
+			Sound->NotifyPlayerDeath(false);
+		}
+	}
 	LastStamina = -1.f;
 	LastMaxStamina = -1.f;
 	LastQiFraction = -1.f;
@@ -226,12 +236,19 @@ void ATGHUD::PollPlayer()
 		HUDWidget->SetStamina(LastStamina, LastMaxStamina);
 	}
 
+	UTGSoundSubsystem* Sound = GetSoundSubsystem();
+
 	// 각성은 켜지고 꺼질 때만 넘김 (남은 시간은 팀에서 정하면 붙임, 지금은 Total 0 = 게이지 가득·남은 초 숨김)
 	if (AwakenedProperty)
 	{
 		const int32 Awake = AwakenedProperty->GetPropertyValue_InContainer(Player) ? 1 : 0;
 		if (Awake != LastAwake)
 		{
+			// 처음 읽은 값은 소리 없음
+			if (Sound && LastAwake != -1)
+			{
+				Sound->NotifyAwakening(Awake == 1);
+			}
 			LastAwake = Awake;
 			HUDWidget->SetAwakening(Awake == 1, 0.f, 0.f);
 			// 각성이 끝나면 기 게이지를 다시 그림
@@ -246,6 +263,11 @@ void ATGHUD::PollPlayer()
 		const float Fraction = MaxQi > 0.f ? FMath::Clamp(QiProperty->GetPropertyValue_InContainer(Player) / MaxQi, 0.f, 1.f) : 0.f;
 		if (Fraction != LastQiFraction)
 		{
+			// 기가 가득 차는 순간 한 번 (각성 중이거나 다시 그릴 때는 빼고)
+			if (Sound && LastQiFraction >= 0.f && LastQiFraction < 1.f && Fraction >= 1.f && LastAwake == 0)
+			{
+				Sound->PlayCue(ETGSoundCue::QiFull);
+			}
 			LastQiFraction = Fraction;
 			HUDWidget->SetQi(Fraction);
 		}
@@ -257,6 +279,11 @@ void ATGHUD::PollPlayer()
 		const int32 Gems = FMath::Clamp(FMath::FloorToInt(SwordEnergyProperty->GetPropertyValue_InContainer(Player)), 0, 3);
 		if (Gems != LastGems)
 		{
+			// 각성 중 검기 옥이 늘 때
+			if (Sound && LastGems >= 0 && Gems > LastGems && LastAwake == 1)
+			{
+				Sound->PlayCue(ETGSoundCue::GemUp);
+			}
 			LastGems = Gems;
 			HUDWidget->SetGems(Gems);
 		}
@@ -392,10 +419,31 @@ void ATGHUD::HideBoss()
 
 void ATGHUD::HandleHealthChanged(float CurrentHealth, float MaxHealth)
 {
-	if (HUDWidget && bBindingEnabled)
+	if (!HUDWidget || !bBindingEnabled)
 	{
-		HUDWidget->SetHealth(CurrentHealth, MaxHealth);
+		return;
 	}
+	HUDWidget->SetHealth(CurrentHealth, MaxHealth);
+
+	// 피격·사망·부활 소리 (최대치가 바뀐 알림은 레벨 업·장비라 피해가 아님)
+	if (UTGSoundSubsystem* Sound = GetSoundSubsystem(); Sound && bHealthKnown)
+	{
+		if (LastHealth > 0.f && CurrentHealth <= 0.f)
+		{
+			Sound->NotifyPlayerDeath(true);
+		}
+		else if (LastHealth <= 0.f && CurrentHealth > 0.f)
+		{
+			Sound->NotifyPlayerDeath(false);
+		}
+		else if (CurrentHealth < LastHealth && FMath::IsNearlyEqual(MaxHealth, LastMaxHealth))
+		{
+			Sound->PlayCue(ETGSoundCue::PlayerHurt);
+		}
+	}
+	bHealthKnown = true;
+	LastHealth = CurrentHealth;
+	LastMaxHealth = MaxHealth;
 }
 
 void ATGHUD::HandleLevelUp(int32 NewLevel)
@@ -406,6 +454,10 @@ void ATGHUD::HandleLevelUp(int32 NewLevel)
 	}
 	HUDWidget->SetLevel(NewLevel);
 	HUDWidget->PushLog(FText::Format(LevelUpLogFormat, FText::AsNumber(NewLevel)));
+	if (UTGSoundSubsystem* Sound = GetSoundSubsystem())
+	{
+		Sound->PlayCue(ETGSoundCue::LevelUp);
+	}
 }
 
 void ATGHUD::HandleSkillUnlocked(ETGSkillSlot SkillSlot)
@@ -414,6 +466,10 @@ void ATGHUD::HandleSkillUnlocked(ETGSkillSlot SkillSlot)
 	if (HUDWidget && bBindingEnabled && SkillUnlockLogs.IsValidIndex(Index))
 	{
 		HUDWidget->PushLog(SkillUnlockLogs[Index]);
+		if (UTGSoundSubsystem* Sound = GetSoundSubsystem())
+		{
+			Sound->PlayCue(ETGSoundCue::Unlock);
+		}
 	}
 }
 
@@ -425,6 +481,16 @@ void ATGHUD::HandleEquipmentChanged()
 		HandleHealthChanged(Player->CurrentHealth, Player->MaxHealth);
 	}
 	LastMaxStamina = -1.f;
+	if (UTGSoundSubsystem* Sound = bBindingEnabled ? GetSoundSubsystem() : nullptr)
+	{
+		Sound->PlayCue(ETGSoundCue::Equip);
+	}
+}
+
+UTGSoundSubsystem* ATGHUD::GetSoundSubsystem() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UTGSoundSubsystem>() : nullptr;
 }
 
 void ATGHUD::HandleCheonmaDied()

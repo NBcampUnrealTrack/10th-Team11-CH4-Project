@@ -17,7 +17,7 @@ class FBoolProperty;
 /**
  * 인게임 HUD 액터 (게임모드의 HUD Class로 지정)
  * 시작할 때 WBP_TGHUD를 만들어 화면에 띄움
- * 게임 상태는 팀 델리게이트(체력, 레벨 업, 기술 해금, 장비 변경, 천마 사망)를 구독해서 위젯에 넘김
+ * 게임 상태는 팀 델리게이트(체력, 레벨 업, 기술 해금, 장비 변경, 천마 사망)를 구독해서 위젯에 넘기고 플레이어 상태 소리(UTGSoundSubsystem)를 부름
  * 알림이 없는 값(스태미나, 기, 각성 여부, 검기, 레이더, 보스 체력)은 HUD가 직접 읽음 (팀 델리게이트가 생기면 구독으로 바꿈)
  * 화면 톤(평소 수묵 톤, 각성 흑백) 후처리도 여기서 화면 전체에 걸어 레벨마다 볼륨을 두지 않아도 됨
  */
@@ -132,6 +132,14 @@ private:
 	FFloatProperty* SwordEnergyProperty = nullptr;
 	FBoolProperty* AwakenedProperty = nullptr;
 	FFloatProperty* Phase2HPProperty = nullptr;
+
+	/** 사운드 서브시스템 (없으면 소리만 안 남) */
+	class UTGSoundSubsystem* GetSoundSubsystem() const;
+
+	/** 지난 체력 (줄었을 때 피격·사망 소리, 처음 값과 최대치가 바뀐 경우는 건너뜀) */
+	float LastHealth = 0.f;
+	float LastMaxHealth = 0.f;
+	bool bHealthKnown = false;
 
 	/** 마지막으로 위젯에 넘긴 값 (바뀔 때만 다시 넘김, -1은 아직 안 넘김) */
 	float LastStamina = -1.f;
