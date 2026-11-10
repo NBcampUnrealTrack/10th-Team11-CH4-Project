@@ -1028,38 +1028,16 @@ void ATGPlayerCharacter::ThrowKunai()
 		KunaiCooldown
 	);
 
-	// 총 3회 발사하도록 설정
-	KunaiShotsRemaining = 3;
-
-	// 첫 번째 쿠나이 즉시 발사
-	SpawnKunai();
-
-	// 남은 쿠나이를 0.2초 간격으로 발사
-	GetWorldTimerManager().SetTimer(
-		KunaiThrowTimerHandle,
-		this,
-		&ATGPlayerCharacter::SpawnKunai,
-		0.2f,
-		true
-	);
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
 }
+
 // 쿠나이 투사체 생성
 void ATGPlayerCharacter::SpawnKunai()
 {
-	// 사망 또는 파이널 어택 실행 중에는 남은 쿠나이 발사 중단
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 또는 파이널 어택 실행 중에는 발사하지 않음
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || !KunaiProjectileClass)
 	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
-		KunaiShotsRemaining = 0;
-		return;
-	}
-
-	// 남은 발사 횟수가 없으면 타이머 종료
-	if (KunaiShotsRemaining <= 0)
-	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
 		return;
 	}
 
@@ -1100,15 +1078,6 @@ void ATGPlayerCharacter::SpawnKunai()
 
 		// 발사 시 각성 상태라면 관통 활성화
 		Kunai->bCanPierce = bIsAwakened;
-	}
-
-	// 발사 횟수 감소
-	KunaiShotsRemaining--;
-
-	// 3회 발사가 끝나면 타이머 종료
-	if (KunaiShotsRemaining <= 0)
-	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
 	}
 }
 // 플레이어 피해 처리
@@ -1767,6 +1736,14 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
 	{
 		ApplyFinalAttackDamage();
+		return;
+	}
+
+	// 쿠나이 몽타주의 발사 노티파이 확인
+	if (NotifyName == FName("KunaiThrow")
+		&& BranchingPointPayload.SequenceAsset == KunaiMontage)
+	{
+		SpawnKunai();
 		return;
 	}
 
