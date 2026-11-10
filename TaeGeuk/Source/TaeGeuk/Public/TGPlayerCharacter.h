@@ -73,6 +73,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> AwakeningAction;
 
+	// V 호리병 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> HealAction;
+
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
 	float DrawSwordDistance = 1000.f;
@@ -209,6 +213,26 @@ protected:
 	// 쿠나이 발사 함수
 	void ThrowKunai();
 	void SpawnKunai();
+
+	// 호리병 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealAmountRatio = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealDuration = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealCooldown = 15.f;
+
+	// 호리병 사용 상태
+	bool bIsHealing = false;
+	float HealElapsedTime = 0.f;
+	float HealCooldownRemainingTime = 0.f;
+	float HealTotalAmount = 0.f;
+	float HealOriginalWalkSpeed = 0.f;
+
+	// 호리병 사용 함수
+	void UseHealingPotion();
 
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
