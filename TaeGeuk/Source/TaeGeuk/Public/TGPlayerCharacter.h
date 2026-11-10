@@ -73,9 +73,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> AwakeningAction;
 
+	// V 호리병 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> HealAction;
+
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float DrawSwordDistance = 800.f;
+	float DrawSwordDistance = 1000.f;
 
 	// 발도 돌진 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
@@ -163,6 +167,15 @@ protected:
 	// 발도 실행 함수
 	void DrawSword();
 
+	// 발도 종료 후 카메라 회전
+	bool bIsDrawSwordCameraTurning = false;
+	float DrawSwordCameraTurnElapsed = 0.f;
+	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraStartYaw = 0.f;
+
+	// 발도 중 적 충돌 무시 설정
+	void SetDrawSwordEnemyCollisionIgnored(bool bIgnore);
+
 	// 발도 쿨타임 남은 시간
 	float DrawSwordCooldownRemainingTime = 0.f;
 
@@ -201,6 +214,26 @@ protected:
 	void ThrowKunai();
 	void SpawnKunai();
 
+	// 호리병 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealAmountRatio = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealDuration = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealCooldown = 15.f;
+
+	// 호리병 사용 상태
+	bool bIsHealing = false;
+	float HealElapsedTime = 0.f;
+	float HealCooldownRemainingTime = 0.f;
+	float HealTotalAmount = 0.f;
+	float HealOriginalWalkSpeed = 0.f;
+
+	// 호리병 사용 함수
+	void UseHealingPotion();
+
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> LookAction;
@@ -210,7 +243,7 @@ public:
 
 
 	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInput	) override;
 
 	// 피해 처리
 	virtual float TakeDamage(

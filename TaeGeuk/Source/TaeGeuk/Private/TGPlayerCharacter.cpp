@@ -19,6 +19,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Component/TGEquipmentComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Components/CapsuleComponent.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -112,12 +113,39 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 발도 종료 후 카메라 180도 회전
+	if (bIsDrawSwordCameraTurning && Controller)
+	{
+		DrawSwordCameraTurnElapsed += DeltaTime;
+
+		// 회전 진행 비율 계산
+		const float Alpha = FMath::Clamp(
+			DrawSwordCameraTurnElapsed / DrawSwordCameraTurnDuration,
+			0.f,
+			1.f
+		);
+
+		// 시작 각도에서 180도 회전
+		FRotator CameraRotation = Controller->GetControlRotation();
+		CameraRotation.Yaw = DrawSwordCameraStartYaw + (180.f * Alpha);
+
+		Controller->SetControlRotation(CameraRotation);
+
+		// 회전 종료
+		if (Alpha >= 1.f)
+		{
+			bIsDrawSwordCameraTurning = false;
+			DrawSwordCameraTurnElapsed = 0.f;
+		}
+	}
+
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
 	const bool bShouldFaceCamera = bIsAttacking || IsParrying();
 
 	const bool bShouldLockRotation =
-		bShouldFaceCamera || bIsDodging || bIsDrawingSword;
+		bShouldFaceCamera || bIsDodging ||
+		bIsDrawingSword || bIsDrawSwordCameraTurning;
 
 	GetCharacterMovement()->bOrientRotationToMovement =
 		!bShouldLockRotation;
@@ -236,10 +264,23 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			bIsDrawingSword = false;
 			DrawSwordElapsedTime = 0.f;
 
+			// 적과의 이동 충돌 복구
+			SetDrawSwordEnemyCollisionIgnored(false);
+
+			// 카메라 180도 회전 시작
+			if (Controller)
+			{
+				DrawSwordCameraStartYaw = Controller->GetControlRotation().Yaw;
+				DrawSwordCameraTurnElapsed = 0.f;
+				bIsDrawSwordCameraTurning = true;
+			}
+
 			// 돌진 종료 후 공격 대기 시작
 			DrawSwordAttackDelayRemainingTime = 0.2f;
 			bDrawSwordAttackPending = true;
 		}
+		
+
 	}
 
 	// 발도 공격 대기 시간 관리
@@ -296,6 +337,46 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 
 		// 최대 스테미나를 초과하지 않도록 제한
 		CurrentStamina = FMath::Min(CurrentStamina, MaxStamina);
+	}
+
+	// 호리병 쿨타임 감소
+	if (HealCooldownRemainingTime > 0.f)
+	{
+		HealCooldownRemainingTime = FMath::Max(
+			0.f,
+			HealCooldownRemainingTime - DeltaTime
+		);
+	}
+
+	// 호리병 회복 처리
+	if (bIsHealing)
+	{
+		// 이번 프레임에 실제로 회복할 시간 계산
+		const float HealStepTime = FMath::Min(
+			DeltaTime,
+			HealDuration - HealElapsedTime
+		);
+
+		HealElapsedTime += HealStepTime;
+
+		// 0.6초에 걸쳐 총 회복량을 나누어 회복
+		CurrentHealth = FMath::Min(
+			CurrentHealth + HealTotalAmount * (HealStepTime / HealDuration),
+			MaxHealth
+		);
+
+		// 체력 변경 이벤트 전달
+		OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+
+		// 회복 종료
+		if (HealElapsedTime >= HealDuration)
+		{
+			bIsHealing = false;
+			HealElapsedTime = 0.f;
+
+			// 이동 속도 원복
+			GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
+		}
 	}
 }
 
@@ -375,6 +456,14 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			ETriggerEvent::Started,
 			this,
 			&ATGPlayerCharacter::ActivateAwakening
+		);
+
+		// V 호리병 입력
+		EnhancedInputComponent->BindAction(
+			HealAction,
+			ETriggerEvent::Started,
+			this,
+			&ATGPlayerCharacter::UseHealingPotion
 		);
 	}
 
@@ -612,6 +701,12 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 		return;
 	}
 
+	// 자동 카메라 회전 중에는 수동 회전 입력 무시
+	if (bIsDrawSwordCameraTurning)
+	{
+		return;
+	}
+
 	FRotator ControlRotation = Controller->GetControlRotation();
 
 	// 좌우 회전
@@ -669,6 +764,10 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 돌진 시간 초기화 및 시작
 	DrawSwordElapsedTime = 0.f;
+
+	// 발도 중 적과의 이동 충돌 무시
+	SetDrawSwordEnemyCollisionIgnored(true);
+
 	bIsDrawingSword = true;
 
 	// 발도 돌진 무적 시간 설정
@@ -686,6 +785,31 @@ void ATGPlayerCharacter::DrawSword()
 	// 발도 몽타주 및 사운드 재생
 	PlayEffects(DrawSwordMontage, DrawSwordSound);
 }
+
+// 발도 중 적 충돌 무시 설정
+void ATGPlayerCharacter::SetDrawSwordEnemyCollisionIgnored(bool bIgnore)
+{
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Target = *It;
+
+		if (!Target || Target == this)
+		{
+			continue;
+		}
+
+		// 일반 몬스터 또는 보스인지 확인
+		const bool bIsEnemy = Cast<AEnemyCharacter>(Target) != nullptr;
+		const bool bIsBoss =
+			Target->FindComponentByClass<UCheonmaHealthComponent>() != nullptr;
+
+		if (bIsEnemy || bIsBoss)
+		{
+			GetCapsuleComponent()->IgnoreActorWhenMoving(Target, bIgnore);
+		}
+	}
+}
+
 // 발도 공격 판정
 void ATGPlayerCharacter::ApplyDrawSwordDamage()
 {
@@ -952,38 +1076,16 @@ void ATGPlayerCharacter::ThrowKunai()
 		KunaiCooldown
 	);
 
-	// 총 3회 발사하도록 설정
-	KunaiShotsRemaining = 3;
-
-	// 첫 번째 쿠나이 즉시 발사
-	SpawnKunai();
-
-	// 남은 쿠나이를 0.2초 간격으로 발사
-	GetWorldTimerManager().SetTimer(
-		KunaiThrowTimerHandle,
-		this,
-		&ATGPlayerCharacter::SpawnKunai,
-		0.2f,
-		true
-	);
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
 }
+
 // 쿠나이 투사체 생성
 void ATGPlayerCharacter::SpawnKunai()
 {
-	// 사망 또는 파이널 어택 실행 중에는 남은 쿠나이 발사 중단
-	if (bIsDead || bIsAttacking || bIsFinalAttacking)
+	// 사망, 공격 또는 파이널 어택 실행 중에는 발사하지 않음
+	if (bIsDead || bIsAttacking || bIsFinalAttacking || !KunaiProjectileClass)
 	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
-		KunaiShotsRemaining = 0;
-		return;
-	}
-
-	// 남은 발사 횟수가 없으면 타이머 종료
-	if (KunaiShotsRemaining <= 0)
-	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
 		return;
 	}
 
@@ -1025,16 +1127,44 @@ void ATGPlayerCharacter::SpawnKunai()
 		// 발사 시 각성 상태라면 관통 활성화
 		Kunai->bCanPierce = bIsAwakened;
 	}
-
-	// 발사 횟수 감소
-	KunaiShotsRemaining--;
-
-	// 3회 발사가 끝나면 타이머 종료
-	if (KunaiShotsRemaining <= 0)
-	{
-		GetWorldTimerManager().ClearTimer(KunaiThrowTimerHandle);
-	}
 }
+
+// 호리병 사용
+void ATGPlayerCharacter::UseHealingPotion()
+{
+	// 사망 중이거나 이미 회복 중이면 사용 불가
+	if (bIsDead || bIsHealing)
+	{
+		return;
+	}
+
+	// 쿨타임 중이거나 체력이 가득 찼으면 사용 불가
+	if (HealCooldownRemainingTime > 0.f || CurrentHealth >= MaxHealth)
+	{
+		return;
+	}
+
+	// 회복 시간 및 이동 컴포넌트 확인
+	if (HealDuration <= 0.f || !GetCharacterMovement())
+	{
+		return;
+	}
+
+	// 회복 시작
+	bIsHealing = true;
+	HealElapsedTime = 0.f;
+
+	// 최대 체력의 30%를 회복 목표량으로 설정
+	HealTotalAmount = MaxHealth * HealAmountRatio;
+
+	// 쿨타임 시작
+	HealCooldownRemainingTime = HealCooldown;
+
+	// 기존 이동 속도 저장 후 50%로 감소
+	HealOriginalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed * 0.5f;
+}
+
 // 플레이어 피해 처리
 float ATGPlayerCharacter::TakeDamage(
 	float DamageAmount,
@@ -1691,6 +1821,14 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
 	{
 		ApplyFinalAttackDamage();
+		return;
+	}
+
+	// 쿠나이 몽타주의 발사 노티파이 확인
+	if (NotifyName == FName("KunaiThrow")
+		&& BranchingPointPayload.SequenceAsset == KunaiMontage)
+	{
+		SpawnKunai();
 		return;
 	}
 
