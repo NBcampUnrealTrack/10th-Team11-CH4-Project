@@ -1047,9 +1047,13 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 // 쿠나이 발사 시작
 void ATGPlayerCharacter::ThrowKunai()
 {
+	UE_LOG(LogTemp, Warning, TEXT("[Kunai] ThrowKunai 진입"));
+
 	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("[Kunai] 상태 제한 - Dead=%d, Attacking=%d, FinalAttack=%d, HitStun=%.2f"),
+			bIsDead, bIsAttacking, bIsFinalAttacking, HitStunRemainingTime);
 		return;
 	}
 
@@ -1057,12 +1061,18 @@ void ATGPlayerCharacter::ThrowKunai()
 	UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
 	if (!GameInstance || !GameInstance->IsSkillUnlocked(ETGSkillSlot::E))
 	{
+		UE_LOG(LogTemp, Warning, TEXT("[Kunai] E 스킬 미해금 또는 GameInstance 없음"));
+
 		return;
 	}
 
 	// 쿨타임 중이거나 투사체 클래스가 없으면 발사하지 않음
 	if (KunaiCooldownRemainingTime > 0.f || !KunaiProjectileClass)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("[Kunai] Cooldown=%.2f, ProjectileClass=%s"),
+			KunaiCooldownRemainingTime,
+			KunaiProjectileClass ? TEXT("Valid") : TEXT("NULL"));
+
 		return;
 	}
 
@@ -1083,6 +1093,8 @@ void ATGPlayerCharacter::ThrowKunai()
 // 쿠나이 투사체 생성
 void ATGPlayerCharacter::SpawnKunai()
 {
+	UE_LOG(LogTemp, Warning, TEXT("[Kunai] SpawnKunai 진입"));
+
 	// 사망, 공격 또는 파이널 어택 실행 중에는 발사하지 않음
 	if (bIsDead || bIsAttacking || bIsFinalAttacking || !KunaiProjectileClass)
 	{
