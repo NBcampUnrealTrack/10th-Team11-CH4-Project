@@ -41,6 +41,19 @@ protected:
 		const FHitResult& Hit
 	);
 
+	// 쿠나이 Overlap 처리
+	UFUNCTION()
+	void OnKunaiBeginOverlap(
+		UPrimitiveComponent* OverlappedComponent,
+		AActor* OtherActor,
+		UPrimitiveComponent* OtherComp,
+		int32 OtherBodyIndex,
+		bool bFromSweep,
+		const FHitResult& SweepResult
+	);
+
+	// 대상에게 쿠나이 피해 적용
+	bool ApplyKunaiDamage(AActor* OtherActor);
 public:
 	virtual void Tick(float DeltaTime) override;
 
@@ -53,5 +66,6 @@ public:
 	bool bCanPierce = false;
 
 	// 이미 피해를 준 대상 목록
-	TSet<AActor*> HitActors;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	TSet<TObjectPtr<AActor>> HitActors;
 };

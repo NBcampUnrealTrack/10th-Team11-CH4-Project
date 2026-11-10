@@ -18,6 +18,14 @@ ATGKunaiProjectile::ATGKunaiProjectile()
 	// 충돌 범위 설정
 	CollisionComponent->SetSphereRadius(30.f);
 
+	// 쿠나이 충돌 설정
+	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	CollisionComponent->SetCollisionObjectType(ECC_WorldDynamic);
+	CollisionComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+	CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	CollisionComponent->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Overlap);
+	CollisionComponent->SetGenerateOverlapEvents(true);
+
 	// 메시 컴포넌트 생성
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComponent"));
 	MeshComponent->SetupAttachment(CollisionComponent);
@@ -43,11 +51,20 @@ ATGKunaiProjectile::ATGKunaiProjectile()
 		this,
 		&ATGKunaiProjectile::OnKunaiHit
 	);
+
+	// 쿠나이 오버랩 이벤트 연결
+	CollisionComponent->OnComponentBeginOverlap.AddDynamic(
+		this,
+		&ATGKunaiProjectile::OnKunaiBeginOverlap
+	);
 }
 
 void ATGKunaiProjectile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 쿠나이 생성 후 3초 뒤 자동 소멸
+	SetLifeSpan(3.f);
 }
 
 void ATGKunaiProjectile::Tick(float DeltaTime)
@@ -64,63 +81,73 @@ void ATGKunaiProjectile::OnKunaiHit(
 	const FHitResult& Hit
 )
 {
-	// 자신이나 유효하지 않은 대상과 충돌한 경우 무시
-	if (!OtherActor || OtherActor == this)
+	if (!OtherActor || OtherActor == this ||
+		OtherActor == GetOwner() || OtherActor == GetInstigator())
 	{
 		return;
 	}
 
-	// 이미 피해를 준 대상과 다시 충돌한 경우 무시
+	// 적 또는 보스에게 피해 적용
+	bool bHitTarget = ApplyKunaiDamage(OtherActor);
+
+	// 맵 오브젝트에 충돌하거나 일반 쿠나이가 적중하면 소멸
+	if (!bHitTarget || !bCanPierce)
+	{
+		Destroy();
+	}
+}
+// 쿠나이 오버랩 처리
+void ATGKunaiProjectile::OnKunaiBeginOverlap(
+	UPrimitiveComponent* OverlappedComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	int32 OtherBodyIndex,
+	bool bFromSweep,
+	const FHitResult& SweepResult
+)
+{
+	if (!OtherActor || OtherActor == this ||
+		OtherActor == GetOwner() || OtherActor == GetInstigator())
+	{
+		return;
+	}
+
+	// 적 또는 보스에게 피해 적용
+	bool bHitTarget = ApplyKunaiDamage(OtherActor);
+
+	// 일반 쿠나이는 적중 시 소멸, 각성 쿠나이는 적 관통
+	// 피해를 줄 수 없는 맵 오브젝트와 겹치면 소멸
+	if (!bHitTarget || !bCanPierce)
+	{
+		Destroy();
+	}
+}
+
+// 쿠나이 피해 적용
+bool ATGKunaiProjectile::ApplyKunaiDamage(AActor* OtherActor)
+{
+	if (!IsValid(OtherActor) || OtherActor == this ||
+		OtherActor == GetOwner() || OtherActor == GetInstigator())
+	{
+		return false;
+	}
+
+	// 이미 피해를 준 대상은 중복 처리하지 않음
 	if (HitActors.Contains(OtherActor))
 	{
-		return;
+		return false;
 	}
 
-	// 일반 몬스터인지 확인
-	AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(OtherActor);
-
-	if (Enemy)
+	// 일반 적에게 피해 적용
+	if (AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(OtherActor))
 	{
 		if (Enemy->IsDead())
 		{
-			return;
+			return false;
 		}
 
-		// 피해를 준 대상 기록
 		HitActors.Add(OtherActor);
 
-		// 에너미에게 피해 적용
-		UGameplayStatics::ApplyDamage(
-			Enemy,
-			Damage,
-			GetInstigatorController(),
-			this,
-			nullptr
-		);
-
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Kunai] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
-			*Enemy->GetName(),
-			Damage,
-			Enemy->GetHealth(),
-			Enemy->GetMaxHealth());
-	}
-	else
-	{
-		// 보스 체력 컴포넌트 확인
-		UCheonmaHealthComponent* BossHealth =
-			OtherActor->FindComponentByClass<UCheonmaHealthComponent>();
-
-		if (!BossHealth || BossHealth->IsDead() ||
-			BossHealth->IsTransitionPending())
-		{
-			return;
-		}
-
-		// 피해를 준 대상 기록
-		HitActors.Add(OtherActor);
-
-		// 보스에게 피해 적용
 		UGameplayStatics::ApplyDamage(
 			OtherActor,
 			Damage,
@@ -129,17 +156,30 @@ void ATGKunaiProjectile::OnKunaiHit(
 			nullptr
 		);
 
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Kunai] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
-			*OtherActor->GetName(),
-			Damage,
-			BossHealth->GetCurrentHP(),
-			BossHealth->GetMaxHP());
+		return true;
 	}
 
-	// 각성 상태가 아니라면 충돌 후 쿠나이 제거
-	if (!bCanPierce)
+	// 보스에게 피해 적용
+	if (UCheonmaHealthComponent* HealthComponent =
+		OtherActor->FindComponentByClass<UCheonmaHealthComponent>())
 	{
-		Destroy();
+		if (HealthComponent->IsDead() || HealthComponent->IsTransitionPending())
+		{
+			return false;
+		}
+
+		HitActors.Add(OtherActor);
+
+		UGameplayStatics::ApplyDamage(
+			OtherActor,
+			Damage,
+			GetInstigatorController(),
+			this,
+			nullptr
+		);
+
+		return true;
 	}
+
+	return false;
 }
