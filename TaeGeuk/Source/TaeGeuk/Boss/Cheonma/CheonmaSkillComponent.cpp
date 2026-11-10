@@ -4,7 +4,14 @@
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Boss/Cheonma/CheonmaSkill.h"
+#include "CheonmaHealthComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 UCheonmaSkillComponent::UCheonmaSkillComponent()
 {
@@ -12,6 +19,11 @@ UCheonmaSkillComponent::UCheonmaSkillComponent()
 
 	// 몽타주 재생을 클라이언트에 뿌리려면 복제되어야 한다.
 	SetIsReplicatedByDefault(true);
+
+	// 2페이즈 전용 마검. 쥐는 위치는 SwordSocket의 회전과 위치로 맞춰져 있다.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SwordMeshFinder(
+		TEXT("/Game/HeavenlyDemon/Ready/Character/DemonSword/SM_CheonmaDemonSword.SM_CheonmaDemonSword"));
+	SwordMesh = SwordMeshFinder.Object;
 }
 
 bool UCheonmaSkillComponent::TryUseSkill(ECheonmaSkill Skill, AActor* Target)
@@ -81,12 +93,64 @@ void UCheonmaSkillComponent::BeginPlay()
 			Skill->InitializeSkill();
 		}
 	}
+
+	// 체력 컴포넌트에 페이즈 변경 이벤트가 없어서 서버에서 주기적으로 확인한다.
+	if (GetOwner()->HasAuthority() && SwordMesh)
+	{
+		GetWorld()->GetTimerManager().SetTimer(
+			SwordPhaseTimerHandle, this, &UCheonmaSkillComponent::CheckPhaseForSword, 0.25f, true);
+	}
 }
 
 void UCheonmaSkillComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CancelCurrentSkill();
+	GetWorld()->GetTimerManager().ClearTimer(SwordPhaseTimerHandle);
 	Super::EndPlay(EndPlayReason);
+}
+
+void UCheonmaSkillComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(UCheonmaSkillComponent, bSwordDrawn);
+}
+
+void UCheonmaSkillComponent::CheckPhaseForSword()
+{
+	const UCheonmaHealthComponent* Health = GetOwner()->FindComponentByClass<UCheonmaHealthComponent>();
+	if (!Health)
+	{
+		// 페이즈를 알 수 없는 보스(테스트용 BP 등)는 검을 들지 않는다.
+		GetWorld()->GetTimerManager().ClearTimer(SwordPhaseTimerHandle);
+		return;
+	}
+
+	if (Health->GetCurrentPhase() < 2)
+	{
+		return;
+	}
+
+	GetWorld()->GetTimerManager().ClearTimer(SwordPhaseTimerHandle);
+	bSwordDrawn = true;
+
+	// 리슨 서버 호스트에서는 OnRep이 저절로 불리지 않는다.
+	OnRep_SwordDrawn();
+}
+
+void UCheonmaSkillComponent::OnRep_SwordDrawn()
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!bSwordDrawn || SwordComponent || !OwnerCharacter || !SwordMesh)
+	{
+		return;
+	}
+
+	SwordComponent = NewObject<UStaticMeshComponent>(OwnerCharacter, TEXT("CheonmaSword"));
+	SwordComponent->SetStaticMesh(SwordMesh);
+	SwordComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SwordComponent->SetupAttachment(OwnerCharacter->GetMesh(), SwordSocketName);
+	SwordComponent->RegisterComponent();
 }
 
 UCheonmaSkill* UCheonmaSkillComponent::FindSkill(ECheonmaSkill Skill) const
