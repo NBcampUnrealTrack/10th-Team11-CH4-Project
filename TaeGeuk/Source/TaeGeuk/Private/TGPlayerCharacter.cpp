@@ -568,9 +568,6 @@ void ATGPlayerCharacter::Dodge()
 	// 회피 시작 시 무적 시간 설정
 	DodgeInvincibleRemainingTime = DodgeInvincibleDuration;
 
-	// 저스트 회피 추가 이동 초기화
-	bJustDodgeBonusMovement = false;
-
 	// 회피 시작 속도 적용
 	LaunchCharacter(
 		DodgeDirection * (DodgeDistance / DodgeDuration),
@@ -1188,18 +1185,6 @@ float ATGPlayerCharacter::TakeDamage(
 		if (!bJustDodgeHandled)
 		{
 			bJustDodgeHandled = true;
-
-			// 저스트 회피 성공 시 기존 회피 거리만큼 추가 이동
-			if (!bJustDodgeBonusMovement)
-			{
-				bJustDodgeBonusMovement = true;
-
-				LaunchCharacter(
-					DodgeDirection * (DodgeDistance / DodgeDuration),
-					true,
-					false
-				);
-			}
 
 			// 회피 및 패링 성공 횟수 누적
 			AddDodgeParrySuccess();

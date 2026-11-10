@@ -432,9 +432,6 @@ public:
 	// 회피 무적 남은 시간
 	float DodgeInvincibleRemainingTime = 0.f;
 
-	// 저스트 회피 추가 이동 여부
-	bool bJustDodgeBonusMovement = false;
-
 	// 패링 남은 시간
 	float ParryRemainingTime = 0.f;
 
