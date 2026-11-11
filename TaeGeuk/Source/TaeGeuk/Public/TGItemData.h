@@ -11,8 +11,7 @@ UENUM(BlueprintType)
 enum class ETGItemType : uint8
 {
 	Potion UMETA(DisplayName = "환약"),
-	Equipment UMETA(DisplayName = "장비"),
-	Manual UMETA(DisplayName = "비급")
+	Equipment UMETA(DisplayName = "장비")
 };
 
 /** 장비 부위 (환약은 None) */
@@ -88,10 +87,6 @@ struct TAEGEUK_API FTGItemData : public FTableRowBase
 	/** 환약: 이 거리 안에 들어가면 자동으로 주움 (uu, 150 = 1.5m) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Data")
 	float PickupRadius = 0.0f;
-
-	/** 비급: 얻으면 바로 받는 경험치 (상자에서 얻음) */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Data")
-	int32 ExpAmount = 0;
 };
 
 /**
