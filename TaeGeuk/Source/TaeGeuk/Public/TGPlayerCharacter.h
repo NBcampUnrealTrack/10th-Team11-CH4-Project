@@ -423,11 +423,11 @@ public:
 	TObjectPtr<class UInputAction> BasicAttackAction;
 
 	// 기본 공격 쿨타임
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackCooldown = 0.5f;
+	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	//float BasicAttackCooldown = 0.5f;
 
 	// 기본 공격 쿨타임 남은 시간
-	float BasicAttackCooldownRemainingTime = 0.f;
+	//float BasicAttackCooldownRemainingTime = 0.f;
 
 	// 회피 무적 남은 시간
 	float DodgeInvincibleRemainingTime = 0.f;
@@ -555,11 +555,25 @@ public:
 	TObjectPtr<class USoundBase> SuccessParrySound; // 패링 성공 사운드
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
-	int32 BasicAttackComboIndex = 0; // 현재 몇타째인지 체크
+	int32 BasicAttackComboIndex = INDEX_NONE; // 이 전에 몇번째 콤보였는지 체크 (Index_None = 없음)
 	
-	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
+	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = 없음)
 	int32 GetBasicAttackIndex() const; // 위 변수 Getter
 	FName GetBasicAttackSection() const; // 현재 재생중인 공격 몽타주 색션 getter
+
+	// 콤보 이어질 시간 초
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
+	float ComboResetTime = 1.0f;
+
+	// 마지막으로 기본 공격한 시간 체크
+	float LastBasicAttackInputTime = -1000.f;
+
+	// 지정한 타부터 기본 공격 몽타주 재생
+	void StartBasicAttack(int32 Index);
+
+	// 콤보 섹션의 복귀 섹션 이름 (Attack1 → Attack1_Recovery)
+	FName GetRecoverySectionName(int32 Index) const;
+
 	// 기본 공격 3타 끝나면 콤보 초기화
 	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
 	//몽타주랑 사운드 재생
