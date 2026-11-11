@@ -365,6 +365,14 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 
+	APawn* InstigatorPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+	AActor* Attacker = InstigatorPawn ? InstigatorPawn : DamageCauser;
+	AEnemyAIController* EnemyController = Cast<AEnemyAIController>(GetController());
+	if (EnemyController)
+	{
+		EnemyController->NotifyDamagedBy(Attacker);
+	}
+
 	bool bPoiseBroken = true;
 	if (MaxPoise > 0.f)
 	{
@@ -383,7 +391,7 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 	if (bStaggered)
 	{
 		// 같은 프레임의 BT 요청은 우선순위가 높은 경직 브랜치가 이기므로 순서는 관례로만 지킨다.
-		if (AEnemyAIController* EnemyController = Cast<AEnemyAIController>(GetController()))
+		if (EnemyController)
 		{
 			EnemyController->NotifyHitStun(StaggerDuration);
 		}
@@ -392,14 +400,9 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 		// 넉백을 꺼 둔 경우에도 경직 중에 백스텝이 계속 미끄러지지 않게 먼저 멈춘다. 넉백이 새 대시를 걸 수 있는 것도 이 덕분이다.
 		StopDash();
 
-		if (KnockbackDistance > 0.f)
+		if (KnockbackDistance > 0.f && Attacker)
 		{
-			const APawn* InstigatorPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr;
-			const AActor* Attacker = InstigatorPawn ? InstigatorPawn : DamageCauser;
-			if (Attacker)
-			{
-				StartDash(GetActorLocation() - Attacker->GetActorLocation(), KnockbackDistance, KnockbackDuration, EEnemyDashKind::Knockback, 0.f);
-			}
+			StartDash(GetActorLocation() - Attacker->GetActorLocation(), KnockbackDistance, KnockbackDuration, EEnemyDashKind::Knockback, 0.f);
 		}
 
 		NextStaggerTime = Now + StaggerDuration + StaggerCooldown;
