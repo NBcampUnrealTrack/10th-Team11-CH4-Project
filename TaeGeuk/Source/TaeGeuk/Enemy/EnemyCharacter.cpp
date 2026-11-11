@@ -103,7 +103,7 @@ bool AEnemyCharacter::TryAttack(AActor* Target)
 
 	WindupTime = FMath::Max(WindupTime, KINDA_SMALL_NUMBER);
 
-	Multicast_PlayAttackMontage();
+	Multicast_PlayAttackMontage(AttackMontage);
 	Multicast_SetTelegraph(true, WindupTime);
 
 	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &AEnemyCharacter::DoAttackHit, WindupTime, false);
@@ -133,7 +133,7 @@ void AEnemyCharacter::CancelAttack()
 		Multicast_SetTelegraph(false, 0.f);
 	}
 
-	Multicast_StopAttackMontage();
+	Multicast_StopAttackMontage(AttackMontage);
 	FinishAttack(true);
 }
 
@@ -150,19 +150,26 @@ void AEnemyCharacter::DoAttackHit()
 {
 	Multicast_SetTelegraph(false, 0.f);
 
+	ApplyAttackHit(AttackHitRadius, AttackHitHalfAngle, AttackDamage);
+
+	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AEnemyCharacter::FinishAttack, false), FMath::Max(AttackRecoveryTime, KINDA_SMALL_NUMBER), false);
+}
+
+int32 AEnemyCharacter::ApplyAttackHit(float Radius, float HalfAngle, float Damage)
+{
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		return;
+		return 0;
 	}
 
 	const FVector Origin = GetActorLocation();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AttackHitHalfAngle));
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(HalfAngle));
 
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EnemyAttack), false, this);
-	World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), Params);
+	World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
 
 	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(World);
 
@@ -177,7 +184,7 @@ void AEnemyCharacter::DoAttackHit()
 			continue;
 		}
 
-		if (AttackHitHalfAngle < 180.f)
+		if (HalfAngle < 180.f)
 		{
 			const FVector ToVictim = (Victim->GetActorLocation() - Origin).GetSafeNormal2D();
 			if (FVector::DotProduct(Forward, ToVictim) < MinDot)
@@ -186,17 +193,17 @@ void AEnemyCharacter::DoAttackHit()
 			}
 		}
 
-		UGameplayStatics::ApplyDamage(Victim, AttackDamage, GetController(), this, AttackDamageTypeClass);
+		UGameplayStatics::ApplyDamage(Victim, Damage, GetController(), this, AttackDamageTypeClass);
 		HitActors.Add(Victim);
 	}
 
 	if (bDrawDebug)
 	{
 		const FColor Color = HitActors.Num() > 0 ? FColor::Red : FColor::Yellow;
-		DrawDebugCone(World, Origin, Forward, AttackHitRadius, FMath::DegreesToRadians(AttackHitHalfAngle), FMath::DegreesToRadians(5.f), 16, Color, false, 1.f, 0, 2.f);
+		DrawDebugCone(World, Origin, Forward, Radius, FMath::DegreesToRadians(HalfAngle), FMath::DegreesToRadians(5.f), 16, Color, false, 1.f, 0, 2.f);
 	}
 
-	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AEnemyCharacter::FinishAttack, false), FMath::Max(AttackRecoveryTime, KINDA_SMALL_NUMBER), false);
+	return HitActors.Num();
 }
 
 void AEnemyCharacter::FinishAttack(bool bInterrupted)
@@ -433,7 +440,7 @@ void AEnemyCharacter::RestoreOverlay()
 	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
-void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation()
+void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation(UAnimMontage* Montage)
 {
 	// Unreliable이라 Reliable인 Multicast_Die보다 늦게 도착하면 죽음 몽타주를 덮는다.
 	if (bDead)
@@ -441,17 +448,17 @@ void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation()
 		return;
 	}
 
-	if (AttackMontage)
+	if (Montage)
 	{
-		PlayAnimMontage(AttackMontage);
+		PlayAnimMontage(Montage);
 	}
 }
 
-void AEnemyCharacter::Multicast_StopAttackMontage_Implementation()
+void AEnemyCharacter::Multicast_StopAttackMontage_Implementation(UAnimMontage* Montage)
 {
-	if (AttackMontage)
+	if (Montage)
 	{
-		StopAnimMontage(AttackMontage);
+		StopAnimMontage(Montage);
 	}
 }
 
