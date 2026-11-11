@@ -33,6 +33,7 @@ public class TaeGeuk : ModuleRules
 			"UMG",
 			"Slate",
 			"SlateCore",
+			"Foliage",
 		});
 	}
 }
