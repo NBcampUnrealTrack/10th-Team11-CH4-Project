@@ -71,7 +71,12 @@ void ATGPlayerCharacter::BeginPlay()
 
 	// 게임 시작 위치 저장
 	StartTransform = GetActorTransform();
-
+	//호리병 시작할때 안보이게 바꾸기
+	GourdMesh = FindComponentByTag<USceneComponent>(GourdComponentTag);
+	if (GourdMesh)
+	{
+		GourdMesh->SetVisibility(false);
+	}
 	// 플레이어 컨트롤러 가져오기
 	APlayerController* PlayerController = Cast<APlayerController>(Controller);
 
@@ -141,8 +146,10 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
-	const bool bShouldFaceCamera = bIsAttacking || IsParrying();
 
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const bool bIsThrowingKunai = AnimInstance && KunaiMontage && AnimInstance->Montage_IsActive(KunaiMontage);
+	const bool bShouldFaceCamera = bIsAttacking || IsParrying() || bIsThrowingKunai;
 	const bool bShouldLockRotation =
 		bShouldFaceCamera || bIsDodging ||
 		bIsDrawingSword || bIsDrawSwordCameraTurning;
@@ -216,15 +223,15 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 		}
 	}
 	// 기본 공격 쿨타임 관리
-	if (BasicAttackCooldownRemainingTime > 0.f)
-	{
-		BasicAttackCooldownRemainingTime -= DeltaTime;
-
-		if (BasicAttackCooldownRemainingTime <= 0.f)
-		{
-			BasicAttackCooldownRemainingTime = 0.f;
-		}
-	}
+	//if (BasicAttackCooldownRemainingTime > 0.f)
+	//{
+	//	BasicAttackCooldownRemainingTime -= DeltaTime;
+	//
+	//	if (BasicAttackCooldownRemainingTime <= 0.f)
+	//	{
+	//		BasicAttackCooldownRemainingTime = 0.f;
+	//	}
+	//}
 
 	// 발도 쿨타임 관리
 	if (DrawSwordCooldownRemainingTime > 0.f)
@@ -375,7 +382,7 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			HealElapsedTime = 0.f;
 
 			// 이동 속도 원복
-			GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
+			//GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
 		}
 	}
 }
@@ -567,9 +574,6 @@ void ATGPlayerCharacter::Dodge()
 
 	// 회피 시작 시 무적 시간 설정
 	DodgeInvincibleRemainingTime = DodgeInvincibleDuration;
-
-	// 저스트 회피 추가 이동 초기화
-	bJustDodgeBonusMovement = false;
 
 	// 회피 시작 속도 적용
 	LaunchCharacter(
@@ -1165,21 +1169,60 @@ void ATGPlayerCharacter::UseHealingPotion()
 		return;
 	}
 
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (HealDuration <= 0.f || !GetCharacterMovement() || !HealMontage || !AnimInstance)
+	{
+		return;
+	}
+	if (PlayAnimMontage(HealMontage) <= 0.f)
+	{
+		return;
+	}
+	if (GourdMesh)
+	{
+		GourdMesh->SetVisibility(true);
+	}
 	// 회복 시작
-	bIsHealing = true;
-	HealElapsedTime = 0.f;
+	//bIsHealing = true;
+	//HealElapsedTime = 0.f;
 
 	// 최대 체력의 30%를 회복 목표량으로 설정
-	HealTotalAmount = MaxHealth * HealAmountRatio;
+	//HealTotalAmount = MaxHealth * HealAmountRatio;
 
 	// 쿨타임 시작
 	HealCooldownRemainingTime = HealCooldown;
-
 	// 기존 이동 속도 저장 후 50%로 감소
 	HealOriginalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
 	GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed * 0.5f;
+	// 몽타주가 끝나거나 끊기면 속도 복구
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnHealMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, HealMontage);
 }
+//실제 회복 처리
+void ATGPlayerCharacter::BeginHealing()
+{
+	if (bIsDead || bIsHealing)
+	{
+		return;
+	}
 
+	bIsHealing = true;
+	HealElapsedTime = 0.f;
+	HealTotalAmount = MaxHealth * HealAmountRatio;
+}
+//속도 복구용
+void ATGPlayerCharacter::OnHealMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
+	}
+	if (GourdMesh)
+	{
+		GourdMesh->SetVisibility(false);
+	}
+}
 // 플레이어 피해 처리
 float ATGPlayerCharacter::TakeDamage(
 	float DamageAmount,
@@ -1200,18 +1243,6 @@ float ATGPlayerCharacter::TakeDamage(
 		if (!bJustDodgeHandled)
 		{
 			bJustDodgeHandled = true;
-
-			// 저스트 회피 성공 시 기존 회피 거리만큼 추가 이동
-			if (!bJustDodgeBonusMovement)
-			{
-				bJustDodgeBonusMovement = true;
-
-				LaunchCharacter(
-					DodgeDirection * (DodgeDistance / DodgeDuration),
-					true,
-					false
-				);
-			}
 
 			// 회피 및 패링 성공 횟수 누적
 			AddDodgeParrySuccess();
@@ -1246,7 +1277,7 @@ float ATGPlayerCharacter::TakeDamage(
 
 	// 사망 시 진행 중인 전투 동작 정리
 	bIsAttacking = false;
-	BasicAttackComboIndex = 0;
+	BasicAttackComboIndex = INDEX_NONE;
 	QueuedComboIndex = INDEX_NONE;
 
 	bIsDrawingSword = false;
@@ -1378,7 +1409,7 @@ void ATGPlayerCharacter::RespawnPlayer()
 	bIsAttacking = false;
 	bIsDrawingSword = false;
 	bIsFinalAttacking = false;
-	BasicAttackComboIndex = 0;
+	BasicAttackComboIndex = INDEX_NONE;
 	QueuedComboIndex = INDEX_NONE;
 
 	// 전투 관련 시간 초기화
@@ -1599,64 +1630,107 @@ void ATGPlayerCharacter::EndFinalAttack()
 void ATGPlayerCharacter::TryBasicAttack()
 {
 	// 사망, 파이널 어택 또는 피격 경직 중에는 공격 불가
-	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f)
-	{
-		return;
-	}
+	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f) return;
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
 
 	// 회피/패링 중에는 공격 불가
-	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f)
-	{
-		return;
-	}
+	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f) return;
 
-	// 공격 중 입력들어오면 다음 몽타주 색션 예약
-	if (bIsAttacking)
-	{
-		const int32 CurrentIndex = GetBasicAttackIndex();
-		const bool bHasNextSection =
-			CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
+	// 콤보가 이어질지 아닐지 판단하기 위한 시간초 체크
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bDoCombo = (Now - LastBasicAttackInputTime) <= ComboResetTime;
+	LastBasicAttackInputTime = Now;
 
-		// 같은 섹션에서 중복 예약 방지
-		if (bHasNextSection && QueuedComboIndex != CurrentIndex)
+	const int32 TotalIndex = BasicAttackMontages.Num();
+	const int32 CurrentIndex = GetBasicAttackIndex(); // 0타째 = Index None
+
+	if (CurrentIndex != INDEX_NONE)
+	{
+		if (QueuedComboIndex != CurrentIndex)
 		{
-			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
+			const int32 NextIndex = (CurrentIndex + 1) % TotalIndex; // 마지막 타 → 1타로 복귀
+
+			// 이전 예약 남아있는거 안정적으로 제거 후 복귀하도록
+			AnimInstance->Montage_SetNextSection(BasicAttackMontages[NextIndex], GetRecoverySectionName(NextIndex), BasicAttackMontage);
+			AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex], BasicAttackMontages[NextIndex], BasicAttackMontage);
 			QueuedComboIndex = CurrentIndex;
 		}
 		return;
 	}
+	const bool bHasLastAttack = BasicAttackComboIndex != INDEX_NONE;
+	const int32 NextIndex = (bDoCombo && bHasLastAttack) ? (BasicAttackComboIndex + 1) % TotalIndex : 0;
 
+	StartBasicAttack(NextIndex);
+
+	// 공격 중 입력들어오면 다음 몽타주 색션 예약
+	//if (bIsAttacking)
+	//{
+	//	const int32 CurrentIndex = GetBasicAttackIndex();
+	//	const bool bHasNextSection =
+	//		CurrentIndex != INDEX_NONE && BasicAttackMontages.IsValidIndex(CurrentIndex + 1);
+	//
+	//	// 같은 섹션에서 중복 예약 방지
+	//	if (bHasNextSection && QueuedComboIndex != CurrentIndex)
+	//	{
+	//		AnimInstance->Montage_SetNextSection(BasicAttackMontages[CurrentIndex],	BasicAttackMontages[CurrentIndex + 1], BasicAttackMontage);
+	//		QueuedComboIndex = CurrentIndex;
+	//	}
+	//	return;
+	//}
 	// 공격 쿨타임 있으면 반려
-	if (BasicAttackCooldownRemainingTime > 0.f) return;
-
-	// 1타부터 콤보 시작
-	bIsAttacking = true;
-	BasicAttackComboIndex = 0;
-	QueuedComboIndex = INDEX_NONE;
-	if (BasicAttackSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
-	}
-	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
-
-	if (MontageLength <= 0.f)
-	{
-		bIsAttacking = false;
-		return;
-	}
-
+	//if (BasicAttackCooldownRemainingTime > 0.f) return;
+	//
+	//// 1타부터 콤보 시작
+	//bIsAttacking = true;
+	//BasicAttackComboIndex = 0;
+	//QueuedComboIndex = INDEX_NONE;
+	//if (BasicAttackSound)
+	//{
+	//	UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	//}
+	//const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[0]);
+	//
+	//if (MontageLength <= 0.f)
+	//{
+	//	bIsAttacking = false;
+	//	return;
+	//}
 	// 몽타주가 끝나거나 끊기면 콤보 초기화
+	//FOnMontageEnded EndDelegate;
+	//EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
+	//AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
+	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
+	//bIsAttacking = false;
+}
+void ATGPlayerCharacter::StartBasicAttack(int32 Index)
+{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !BasicAttackMontages.IsValidIndex(Index)) return;
+
+	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[Index]);
+	if (MontageLength <= 0.f) return;
+
+	bIsAttacking = true;
+	BasicAttackComboIndex = Index;
+	QueuedComboIndex = INDEX_NONE;
+
+	// 몽타주가 끝나거나 끊기면 공격 상태 해제
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnBasicAttackEnd);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, BasicAttackMontage);
 
-	// 공격 판정 종료는 몽타주 노티파이에서 같이 처리
-	//bIsAttacking = false;
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
 }
 
+FName ATGPlayerCharacter::GetRecoverySectionName(int32 Index) const
+{
+	return FName(*(BasicAttackMontages[Index].ToString() + RecoverySectionSuffix));
+}
 float ATGPlayerCharacter::GetCurrentAttackPower() const
 {
 	const UTGGameInstance* GameInstance = Cast<UTGGameInstance>(GetGameInstance());
@@ -1791,7 +1865,7 @@ void ATGPlayerCharacter::BuildBasicAttackSections()
 			BasicAttackMontages.Add(SectionName);
 		}
 	}
-}\
+}
 bool ATGPlayerCharacter::IsRecoverySection(FName SectionName) const
 {
 	return SectionName != NAME_None && SectionName.ToString().EndsWith(RecoverySectionSuffix);
@@ -1825,13 +1899,16 @@ FName ATGPlayerCharacter::GetBasicAttackSection() const
 // 기본 공격 몽타주 종료 처리
 void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
 {
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && AnimInstance->Montage_IsActive(BasicAttackMontage)) return;
+
 	// 회피/패링 시 콤보 초기화
 	bIsAttacking = false;
-	BasicAttackComboIndex = 0;
+	//BasicAttackComboIndex = 0;
 	QueuedComboIndex = INDEX_NONE;
 
 	// 콤보가 끝난 뒤부터 쿨타임 시작
-	BasicAttackCooldownRemainingTime = BasicAttackCooldown;
+	//BasicAttackCooldownRemainingTime = BasicAttackCooldown;
 }
 // 몽타주 노티파이 수신
 void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
@@ -1858,7 +1935,11 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		SpawnKunai();
 		return;
 	}
-
+	if (NotifyName == HealNotify && BranchingPointPayload.SequenceAsset == HealMontage)
+	{
+		BeginHealing();
+		return;
+	}
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
 	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
 
@@ -1888,7 +1969,7 @@ bool ATGPlayerCharacter::CanMove() const
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 
-	return !ActiveMontage;
+	return !ActiveMontage || ActiveMontage == HealMontage;
 }
 #pragma endregion
 #pragma region Equipment
