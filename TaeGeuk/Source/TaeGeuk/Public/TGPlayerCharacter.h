@@ -517,6 +517,11 @@ public:
 	UFUNCTION()
 	void OnPlayerLevelUp(int32 NewLevel);
 
+	//회복하는 동안에만 표시할 호리병
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Item")
+	FName GourdComponentTag = TEXT("Gourd");
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> GourdMesh;
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
@@ -526,6 +531,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
 	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
+	void BeginHealing();
+	void OnHealMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	// 회복 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Animation")
+	TObjectPtr<UAnimMontage> HealMontage;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Sound")
+	TObjectPtr<USoundBase> HealSound;
+
+	// 회복할 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Animation")
+	FName HealNotify = TEXT("HealStart");
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간
