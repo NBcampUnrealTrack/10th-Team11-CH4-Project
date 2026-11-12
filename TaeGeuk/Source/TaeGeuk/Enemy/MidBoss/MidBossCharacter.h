@@ -82,7 +82,9 @@ struct FMidBossPattern
 // 공격 패턴을 여러 개 가진 중간보스. 일반 적의 공격 흐름(예비동작, 신호, 판정, 경직)을 그대로 쓰고
 // TryAttack에서 지금 쓸 수 있는 패턴 하나를 골라 그 수치로 공격한다.
 // BT는 일반 적과 같은 Enemy Attack 태스크를 쓴다.
-UCLASS()
+// 숨긴 묶음은 중간보스에서 쓰이지 않는다. 공격 수치는 패턴이 대신하고,
+// 공격권, 거리 유지, 백스텝은 BT_MidBoss에 그 노드가 없다.
+UCLASS(HideCategories = ("Enemy|Attack", "Enemy|Engage", "Enemy|Spacing", "Enemy|Disengage"))
 class TAEGEUK_API AMidBossCharacter : public AEnemyCharacter
 {
 	GENERATED_BODY()

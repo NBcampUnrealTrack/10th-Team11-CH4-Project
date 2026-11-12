@@ -134,6 +134,8 @@ public:
 	float GetEngageMaxDistance() const { return EngageMaxDistance; }
 	float GetInterruptedSlotHoldTime() const { return InterruptedSlotHoldTime; }
 	float GetApproachTimeout() const { return ApproachTimeout; }
+	float GetDetectRadius() const { return DetectRadius; }
+	float GetLoseRadius() const { return LoseRadius; }
 	const FEnemySpacingSettings& GetSpacing() const { return Spacing; }
 	bool ShouldDrawDebug() const { return bDrawDebug; }
 
@@ -214,11 +216,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
 	float AttackDamage = 10.f;
 
-	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
+	// 패턴으로 공격하는 자식 클래스도 쓰는 값이라 Attack 묶음과 따로 둔다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Damage")
 	TSubclassOf<UDamageType> AttackDamageTypeClass;
 
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
 	TObjectPtr<UAnimMontage> AttackMontage;
+
+	// 이 거리 안의 플레이어를 새로 발견한다. Find Nearest Player 서비스가 읽는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Detect")
+	float DetectRadius = 1500.f;
+
+	// 이미 쫓는 타깃은 이 거리를 벗어나야 놓친다. DetectRadius보다 크게 둔다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Detect")
+	float LoseRadius = 2500.f;
 
 	// 플레이어 한 명의 공격권 상한(BP_EnemyAIController) 중 이 적이 차지하는 양. 거한은 2로 두면 혼자 들어온다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")

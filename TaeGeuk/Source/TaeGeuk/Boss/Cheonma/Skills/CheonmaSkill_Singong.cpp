@@ -45,12 +45,17 @@ void UCheonmaSkill_Singong::OnActivated()
 void UCheonmaSkill_Singong::DoHit(int32 HitIndex)
 {
 	const bool bIsFinalHit = HitIndex == HitIntervals.Num() - 1;
-	ApplyHitInCone(HitRadius, HitHalfAngle, DamagePerHit, bIsFinalHit ? FinalHitDamageType : nullptr);
+	const TArray<AActor*> HitActors = ApplyHitInCone(HitRadius, HitHalfAngle, DamagePerHit, bIsFinalHit ? FinalHitDamageType : nullptr);
 
 	// 이번 타격이 패링당했으면 남은 연타는 나가지 않는다.
 	if (IsDeflected())
 	{
 		return;
+	}
+
+	for (AActor* HitActor : HitActors)
+	{
+		Knockback(HitActor, bIsFinalHit ? FinalKnockbackStrength : KnockbackStrength);
 	}
 
 	if (bIsFinalHit)
