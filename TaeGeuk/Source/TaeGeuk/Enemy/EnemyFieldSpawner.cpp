@@ -16,49 +16,45 @@ AEnemyFieldSpawner::AEnemyFieldSpawner()
 	SpawnArea->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SpawnArea->SetGenerateOverlapEvents(false);
 	SpawnArea->SetCanEverAffectNavigation(false);
+
+#if WITH_EDITORONLY_DATA
+	// 스테이지 매니저가 참조하므로 월드 파티션 스트리밍으로 내려가면 안 된다.
+	bIsSpatiallyLoaded = false;
+#endif
 }
 
-void AEnemyFieldSpawner::BeginPlay()
+AEnemyCharacter* AEnemyFieldSpawner::SpawnEnemy(TSubclassOf<AEnemyCharacter> EnemyClass)
 {
-	Super::BeginPlay();
-
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
-	if (!HasAuthority() || !Nav || EnemyClasses.IsEmpty())
+	if (!HasAuthority() || !Nav || !EnemyClass)
 	{
-		return;
+		return nullptr;
 	}
 
 	const FTransform Area = SpawnArea->GetComponentTransform();
 	const FVector Extent = SpawnArea->GetUnscaledBoxExtent();
 	// 박스 높이 안에서 바닥을 찾는다.
 	const FVector QueryExtent(50.f, 50.f, SpawnArea->GetScaledBoxExtent().Z);
+	const float HalfHeight = EnemyClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
 
-	for (int32 Index = 0; Index < SpawnCount; ++Index)
+	// 고른 자리가 내비메시 밖이거나 막혀 있으면 다른 자리를 고른다.
+	for (int32 Attempt = 0; Attempt < 10; ++Attempt)
 	{
-		const TSubclassOf<AEnemyCharacter> EnemyClass = EnemyClasses[FMath::RandHelper(EnemyClasses.Num())];
-		if (!EnemyClass)
+		const FVector Point = Area.TransformPosition(FVector(FMath::FRandRange(-Extent.X, Extent.X), FMath::FRandRange(-Extent.Y, Extent.Y), 0.f));
+		FNavLocation Ground;
+		if (!Nav->ProjectPointToNavigation(Point, Ground, QueryExtent))
 		{
 			continue;
 		}
-		const float HalfHeight = EnemyClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 
-		// 고른 자리가 내비메시 밖이거나 막혀 있으면 다른 자리를 고른다.
-		for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+		const FRotator Facing(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
+		if (AEnemyCharacter* Enemy = GetWorld()->SpawnActor<AEnemyCharacter>(EnemyClass, Ground.Location + FVector::UpVector * HalfHeight, Facing, Params))
 		{
-			const FVector Point = Area.TransformPosition(FVector(FMath::FRandRange(-Extent.X, Extent.X), FMath::FRandRange(-Extent.Y, Extent.Y), 0.f));
-			FNavLocation Ground;
-			if (!Nav->ProjectPointToNavigation(Point, Ground, QueryExtent))
-			{
-				continue;
-			}
-
-			const FRotator Facing(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
-			if (GetWorld()->SpawnActor<AEnemyCharacter>(EnemyClass, Ground.Location + FVector::UpVector * HalfHeight, Facing, Params))
-			{
-				break;
-			}
+			return Enemy;
 		}
 	}
+
+	return nullptr;
 }
