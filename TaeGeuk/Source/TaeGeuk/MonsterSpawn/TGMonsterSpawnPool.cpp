@@ -68,9 +68,12 @@ void ATGMonsterSpawnPool::BeginPlay()
 	UTGSpawnHistory* History = GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
 	if (const UDataTable* Definitions = QuestTable.LoadSynchronous())
 	{
-		History->RegisterQuests(*Definitions);
+		History->RegisterQuests(*Definitions, Table);
 	}
-	History->RegisterQuests(*Table);
+	else
+	{
+		History->RegisterQuests(*Table);
+	}
 	for (const FName RowId : Table->GetRowNames())
 	{
 		const FTGMonsterSpawnRow* Row = Table->FindRow<FTGMonsterSpawnRow>(RowId, TEXT("BeginPlay"));
@@ -91,7 +94,7 @@ void ATGMonsterSpawnPool::BeginPlay()
 
 void ATGMonsterSpawnPool::OnRoundQuestChanged(FName QuestId, FTGHuntQuestProgress Progress)
 {
-	if (Progress.State == ETGHuntQuestState::Completed)
+	if (Progress.State == ETGHuntQuestState::Completed || Progress.State == ETGHuntQuestState::Active)
 	{
 		CheckRoundStarts();
 	}
@@ -112,6 +115,11 @@ void ATGMonsterSpawnPool::CheckRoundStarts()
 		{
 			continue;
 		}
+		FTGHuntQuestProgress Current;
+		if (History->GetQuestProgress(RowId, Current) && Current.State != ETGHuntQuestState::Active)
+		{
+			continue;
+		}
 		FTGHuntQuestProgress Previous;
 		if (!Row->PrerequisiteQuest.IsNone() && (!History->GetQuestProgress(Row->PrerequisiteQuest, Previous)
 			|| Previous.State != ETGHuntQuestState::Completed))
@@ -119,14 +127,16 @@ void ATGMonsterSpawnPool::CheckRoundStarts()
 			continue;
 		}
 		WaitingRows.Remove(RowId);
-		if (Row->PrerequisiteQuest.IsNone())
+		const UDataTable* Definitions = QuestTable.Get();
+		const FTGHuntQuestRow* Quest = Definitions ? Definitions->FindRow<FTGHuntQuestRow>(RowId, TEXT("RoundDelay"), false) : nullptr;
+		if (Row->PrerequisiteQuest.IsNone() && (!Quest || Quest->PrerequisiteQuest.IsNone()))
 		{
 			StartRow(RowId);
 		}
 		else
 		{
 			FTimerHandle Timer;
-			GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &ATGMonsterSpawnPool::StartRow, RowId), 2.5f, false);
+			GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &ATGMonsterSpawnPool::StartRow, RowId), 5.0f, false);
 		}
 	}
 }
@@ -136,9 +146,14 @@ void ATGMonsterSpawnPool::StartRow(FName RowId)
 	const UDataTable* Table = SpawnTable.Get();
 	const FTGMonsterSpawnRow* Row = Table ? Table->FindRow<FTGMonsterSpawnRow>(RowId, TEXT("StartRow")) : nullptr;
 	UTGSpawnHistory* History = GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
+	FTGHuntQuestProgress Progress;
+	if (History && History->GetQuestProgress(RowId, Progress) && Progress.State != ETGHuntQuestState::Active)
+	{
+		return;
+	}
 	if (Row && History && History->Consume(*this, RowId))
 	{
-		SpawnGroup(RowId, *Row, *History);
+		SpawnGroup(RowId, *Row);
 	}
 }
 
@@ -163,7 +178,7 @@ bool ATGMonsterSpawnPool::ContainsCapsule(const FVector& Center, float Radius, f
 	return true;
 }
 
-void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row, UTGSpawnHistory& History)
+void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row)
 {
 	TArray<UClass*> Classes;
 	for (const auto& Reference : Row.MonsterClasses)
@@ -182,7 +197,6 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row,
 	const FBox Bounds = SpawnBox->CalcBounds(SpawnBox->GetComponentTransform()).GetBox();
 
 	const FRotator Facing(0.f, GetActorRotation().Yaw, 0.f);
-	const FName ObjectiveId = Row.ObjectiveId.IsNone() ? RowId : Row.ObjectiveId;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterSpawnGround), false, this);
 	FActorSpawnParameters Params;
 	Params.bDeferConstruction = true;
@@ -229,7 +243,6 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row,
 			return;
 		}
 
-		History.TrackEnemy(*Enemy, ObjectiveId);
 		Spawned.Add(Enemy);
 		Query.AddIgnoredActor(Enemy);
 		if (!Enemy->GetController())
@@ -240,7 +253,7 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row,
 
 	for (int32 Index = 0; Index < Row.SpawnCount; ++Index)
 	{
-		UClass* EnemyClass = Classes[FMath::RandHelper(Classes.Num())];
+		UClass* EnemyClass = Classes[Index % Classes.Num()];
 		const UCapsuleComponent* Capsule = EnemyClass->GetDefaultObject<AEnemyCharacter>()->GetCapsuleComponent();
 		const int32 PreviousCount = Spawned.Num();
 		for (int32 Attempt = 0; Attempt < 96 && Spawned.Num() == PreviousCount; ++Attempt)

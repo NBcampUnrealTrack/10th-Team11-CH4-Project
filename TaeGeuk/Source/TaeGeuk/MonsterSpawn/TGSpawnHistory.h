@@ -5,7 +5,6 @@
 #include "Engine/DataTable.h"
 #include "TGSpawnHistory.generated.h"
 
-class AEnemyCharacter;
 class UDataTable;
 
 USTRUCT(BlueprintType)
@@ -78,22 +77,15 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Quest")
 	FTGHuntQuestChanged OnQuestChanged;
 
-	void RegisterQuests(const UDataTable& Table);
+	void RegisterQuests(const UDataTable& Table, const UDataTable* SpawnDefinitions = nullptr);
 	bool RecordPracticeAction(FName QuestId);
 	void SkipPractice();
 	bool WasPracticeSkipped() const { return bPracticeSkipped; }
 	bool Consume(const AActor& Pool, FName RowId);
-	void TrackEnemy(AEnemyCharacter& Enemy, FName ObjectiveId);
+	void RecordHuntKill();
 
 private:
-	UFUNCTION()
-	void HandleEnemyDied(AEnemyCharacter* Enemy);
-
-	UFUNCTION()
-	void HandleEnemyDestroyed(AActor* Actor);
-
-	TMap<FSoftObjectPath, TSet<FName>> FiredRows;
-	TMap<TWeakObjectPtr<AActor>, FName> TrackedEnemies;
+	TMap<FString, TSet<FName>> FiredRows;
 	TMap<FName, int32> KillCounts;
 
 	struct FQuestDefinition
