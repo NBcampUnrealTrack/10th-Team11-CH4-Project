@@ -3,8 +3,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "TGHUD.h"
-#include "TGHUDWidget.h"
+#include "UI/TGHUD.h"
+#include "UI/TGHUDWidget.h"
 #include "TimerManager.h"
 
 void UTGQuestHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)

@@ -1,4 +1,4 @@
-﻿#include "TGHUDWidget.h"
+﻿#include "UI/TGHUDWidget.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -10,10 +10,10 @@
 
 #define LOCTEXT_NAMESPACE "TGHUDWidget"
 
-// 이 파일 전용 도우미 함수 (유니티 빌드에서 다른 파일과 이름 충돌 방지)
+// 이 파일 전용 도우미 함수
 namespace TGHUD
 {
-	// 16진 색 코드를 선형 색으로 변환 (sRGB 기준)
+	// 16진 색 코드를 선형 색으로
 	FLinearColor Hex(const TCHAR* Code, float Alpha = 1.f)
 	{
 		FLinearColor Color(FColor::FromHex(Code));
@@ -21,17 +21,17 @@ namespace TGHUD
 		return Color;
 	}
 
-	// 평소 글자색 (진한 먹, 옅은 먹)
+	// 평소 글자색
 	const TCHAR* InkHex = TEXT("15120F");
 	const TCHAR* Ink2Hex = TEXT("3B352D");
 
-	// 평소 글자의 밝은 테두리색 (종이빛 번짐처럼 옅게)
+	// 평소 글자의 밝은 테두리색
 	FLinearColor EdgeLight()
 	{
 		return Hex(TEXT("F1EADB"), 0.35f);
 	}
 
-	// 각성 중 글자의 어두운 테두리색 (얇은 테두리 + 옅은 그림자)
+	// 각성 중 글자의 어두운 테두리색
 	FLinearColor EdgeDark()
 	{
 		return Hex(TEXT("000000"), 0.4f);
@@ -43,7 +43,7 @@ namespace TGHUD
 		return Hex(TEXT("000000"), 0.4f);
 	}
 
-	// 위젯 표시·숨김 (보일 때도 마우스 입력은 받지 않음)
+	// 위젯 표시·숨김
 	void Show(UWidget* Widget, bool bShow)
 	{
 		if (Widget)
@@ -52,7 +52,7 @@ namespace TGHUD
 		}
 	}
 
-	// 머티리얼 스칼라 값 설정 (머티리얼이 없으면 무시)
+	// 머티리얼 스칼라 값 설정
 	void SetParam(UMaterialInstanceDynamic* Mid, FName Name, float Value)
 	{
 		if (Mid)
@@ -61,7 +61,7 @@ namespace TGHUD
 		}
 	}
 
-	// 글자색과 테두리색·두께, 그림자색 변경 (그림자는 오른쪽 아래 2px, 투명이면 없음)
+	// 글자색과 테두리색·두께, 그림자색 변경
 	void Tone(UTextBlock* Text, const FLinearColor& Fill, const FLinearColor& Edge, int32 OutlineSize, const FLinearColor& Shadow = FLinearColor::Transparent)
 	{
 		if (!Text)
@@ -77,7 +77,7 @@ namespace TGHUD
 		Text->SetShadowColorAndOpacity(Shadow);
 	}
 
-	// 소수 첫째 자리 숫자 (쿨타임·각성 남은 시간)
+	// 소수 첫째 자리 숫자
 	FText OneDecimal(float Value)
 	{
 		FNumberFormattingOptions Options;
@@ -129,7 +129,7 @@ void UTGHUDWidget::NativeConstruct()
 
 	EnsureInit();
 
-	// 위젯 편집용 예시 글자 비우기 (획득 기록, 쿨타임)
+	// 위젯 편집용 예시 글자 비우기
 	Log0->SetText(FText::GetEmpty());
 	Log1->SetText(FText::GetEmpty());
 	Log2->SetText(FText::GetEmpty());
@@ -150,7 +150,7 @@ void UTGHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TGHUD::TickGhost(GhostFrac, GhostHold, HPFrac, 0.5f, MidHP, InDeltaTime);
 	TGHUD::TickGhost(BossGhost, BossHold, BossFrac, 0.35f, MidBoss, InDeltaTime);
 
-	// 기 가득 참 번쩍임 (연출이 끝나면 끔)
+	// 기 가득 참 번쩍임
 	if (BurstTime >= 0.f)
 	{
 		BurstTime += InDeltaTime;
@@ -269,7 +269,7 @@ void UTGHUDWidget::SetAwakening(bool bActive, float Remaining, float Total)
 	TGHUD::Show(FadeT, bActive);
 	TGHUD::Show(FadeB, bActive);
 
-	// Total이 0 이하면 시간 제한 없는 각성 (게이지를 채우고 남은 초는 숨김)
+	// Total이 0 이하면 시간 제한 없는 각성
 	bAwakeTimed = Total > 0.f;
 	if (bActive && !bAwakeTimed)
 	{
@@ -360,7 +360,7 @@ void UTGHUDWidget::SetMinimapHeading(float ViewAngle, float NorthAngle)
 {
 	EnsureInit();
 
-	// 화살표·시야 방향만 반영 (북쪽 표시는 없앰, NorthAngle은 호출 호환용으로 남김)
+	// 화살표·시야 방향만 반영 (NorthAngle은 쓰지 않음)
 	TGHUD::SetParam(MidMinimap, TEXT("ViewAng"), ViewAngle);
 }
 
@@ -394,6 +394,16 @@ void UTGHUDWidget::SetQuest(const FText& Title, const FText& Progress)
 	QuestProgress->SetText(Progress);
 }
 
+FText UTGHUDWidget::GetQuestTitle() const
+{
+	return QuestTitle ? QuestTitle->GetText() : FText::GetEmpty();
+}
+
+FText UTGHUDWidget::GetQuestProgress() const
+{
+	return QuestProgress ? QuestProgress->GetText() : FText::GetEmpty();
+}
+
 void UTGHUDWidget::SetBoss(bool bVisible, const FText& Name, const FText& Phase, float Fraction)
 {
 	EnsureInit();
@@ -406,7 +416,7 @@ void UTGHUDWidget::SetBoss(bool bVisible, const FText& Name, const FText& Phase,
 	BossPhase->SetText(Phase);
 
 	const float Frac = FMath::Clamp(Fraction, 0.f, 1.f);
-	// 보이는 동안 줄어들면 잔상을 잠시 머물게 함 (숨길 때는 잔상 초기화)
+	// 보이는 동안 줄어들면 잔상을 잠시 머물게 함
 	if (bVisible)
 	{
 		if (Frac < BossFrac)
@@ -439,29 +449,29 @@ void UTGHUDWidget::ApplyQi()
 	const bool bFull = bUnlocked && QiFrac >= 0.999f;
 	const bool bReady = bFull && !bAwake;
 
-	// 해금 전에는 각성 게이지 숨김 (R 슬롯에 봉인 사슬 표시)
+	// 해금 전에는 각성 게이지 숨김
 	TGHUD::Show(Taeguk, bUnlocked);
 	TGHUD::Show(QiGauge, bUnlocked);
 	TGHUD::Show(OrbChains, !bUnlocked);
 
-	// 각성 가능할 때 R 사용 가능 빛과 게이지 끝 R 표시 (각성 중엔 그 자리에 남은 초와 검기 옥이 옴)
+	// 각성 가능할 때 R 사용 가능 빛과 게이지 끝 R 표시
 	for (UWidget* Widget : TArray<UWidget*>{ UltReady.Get(), KeyRGauge.Get(), KeyRGaugeText.Get() })
 	{
 		TGHUD::Show(Widget, bReady);
 	}
-	// 구슬 옆 R 키는 각성 중에도 표시 (각성 중 R을 다시 누르면 검기 칸 수와 상관없이 파이널 어택)
+	// 구슬 옆 R 키는 각성 중에도 표시
 	for (UWidget* Widget : TArray<UWidget*>{ KeyR.Get(), KeyRText.Get() })
 	{
 		TGHUD::Show(Widget, bReady || bAwake);
 	}
-	// 각성 중에는 검기 옥과 남은 시간 표시 (시간 제한 없는 각성은 남은 시간을 숨김)
+	// 각성 중에는 검기 옥과 남은 시간 표시
 	for (UWidget* Widget : TArray<UWidget*>{ Gem1.Get(), Gem2.Get(), Gem3.Get() })
 	{
 		TGHUD::Show(Widget, bAwake);
 	}
 	TGHUD::Show(GaugeSecs, bAwake && bAwakeTimed);
 
-	// 게이지 모드 설정 (0 충전 중, 1 가득 참, 2 각성 중, 각성 중 채움 값은 SetAwakening에서 설정)
+	// 게이지 모드 (0 충전 중, 1 가득 참, 2 각성 중)
 	TGHUD::SetParam(MidGauge, TEXT("Mode"), bAwake ? 2.f : (bFull ? 1.f : 0.f));
 	if (!bAwake)
 	{
@@ -471,7 +481,7 @@ void UTGHUDWidget::ApplyQi()
 	TGHUD::SetParam(MidOrb, TEXT("Ready"), bReady ? 1.f : 0.f);
 	TGHUD::SetParam(MidTaeguk, TEXT("Glow"), (bFull || bAwake) ? 1.f : 0.f);
 
-	// 구슬 아래 문구 (각성 중, 각성 가능, 해금 전)
+	// 구슬 아래 문구
 	TGHUD::Show(OrbText, bAwake || bReady || !bUnlocked);
 	if (bAwake)
 	{
@@ -500,7 +510,7 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		const TCHAR* Awake;
 		float Alpha;
 	};
-	// 글자별 평소색과 각성색 (진한 먹은 흰색, 옅은 먹은 회백색으로)
+	// 글자별 평소색과 각성색
 	const FTextTone Tones[] = {
 		{ ZoneText.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
 		{ QuestTitle.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
@@ -527,7 +537,7 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		}
 	}
 
-	// 체력 수치는 흰 체력바 위에 있어 반대로 반전 (쿨타임 숫자와 구역 밑줄은 색만 조정)
+	// 체력 수치는 흰 체력바 위에 있어 반대로 반전
 	TGHUD::Tone(HPValue, TGHUD::Hex(bAwakeTone ? TGHUD::InkHex : TEXT("FBF7EE")), TGHUD::Hex(bAwakeTone ? TEXT("FBF7EE") : TGHUD::InkHex), 2);
 	TGHUD::Tone(QCoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);
 	TGHUD::Tone(ECoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);

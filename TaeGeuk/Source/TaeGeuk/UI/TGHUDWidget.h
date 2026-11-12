@@ -76,6 +76,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetQuest(const FText& Title, const FText& Progress);
 
+	/** 지금 띄운 퀘스트 제목 (일시정지의 지금 상황) */
+	UFUNCTION(BlueprintPure, Category = "UI|HUD")
+	FText GetQuestTitle() const;
+
+	/** 지금 띄운 퀘스트 진행도 */
+	UFUNCTION(BlueprintPure, Category = "UI|HUD")
+	FText GetQuestProgress() const;
+
 	/** 보스 체력바 표시 (줄어들면 잔상이 따라 내려감) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetBoss(bool bVisible, const FText& Name, const FText& Phase, float Fraction);
@@ -278,7 +286,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> MarkerMids;
 
-	/** 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 각성 남은 시간 있음, 레벨, 기 비율) */
+	/** 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 각성 남은 시간, 레벨, 기 비율) */
 	bool bInited = false;
 	bool bQiFull = false;
 	bool bAwake = false;

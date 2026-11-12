@@ -1,5 +1,5 @@
 ﻿// 맵 최적화용으로 추가한 코드
-#include "TGTimelineCullSubsystem.h"
+#include "UI/TGTimelineCullSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/LocalLightComponent.h"
 #include "Components/TimelineComponent.h"

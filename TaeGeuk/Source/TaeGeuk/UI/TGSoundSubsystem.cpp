@@ -1,4 +1,4 @@
-﻿#include "TGSoundSubsystem.h"
+﻿#include "UI/TGSoundSubsystem.h"
 #include "CheonmaHealthComponent.h"
 #include "Enemy/EnemyCharacter.h"
 #include "Components/AudioComponent.h"
@@ -17,7 +17,7 @@ namespace TGSound
 	// 사운드 주소
 	const TCHAR* AudioRoot = TEXT("/Game/Taegeuk/Audio");
 
-	// 서브시스템이 트는 소리 , Count 0은 한 개짜리, 무시 시간은 이벤트 규칙 값
+	// 서브시스템이 트는 소리 (Count 0은 한 개짜리)
 	struct FCueDef
 	{
 		const TCHAR* Folder;
@@ -73,7 +73,7 @@ namespace TGSound
 	};
 	static_assert(UE_ARRAY_COUNT(RegionDefs) == static_cast<int32>(ETGSoundRegion::Gyoju2) + 1, "RegionDefs와 ETGSoundRegion 순서를 맞출 것");
 
-	// 배경음 낮춤 : BGM dB, 환경음 dB, 낮아지는 시간, 돌아오기 시작(시작부터, 음수는 끌 때까지), 돌아오는 시간
+	// 배경음 낮춤: BGM dB, 환경음 dB, 낮아지는 시간, 돌아오기 시작(음수는 끌 때까지), 돌아오는 시간
 	struct FDuckDef
 	{
 		float MusicDb;
@@ -94,6 +94,8 @@ namespace TGSound
 		{ -3.f, -5.f, 0.3f, -1.f, 2.f },
 		// 사망 화면 동안
 		{ -18.f, -10.f, 1.f, -1.f, 2.f },
+		// 대화 동안
+		{ -5.f, -3.f, 0.5f, -1.f, 1.2f },
 	};
 	static_assert(UE_ARRAY_COUNT(DuckDefs) == static_cast<int32>(ETGDuckEvent::Count), "DuckDefs와 ETGDuckEvent 순서를 맞출 것");
 
@@ -106,9 +108,8 @@ namespace TGSound
 	// 전투 중 배경음을 낮추는 거리
 	constexpr float FieldCombatRange = 1500.f;
 	constexpr float BossCombatRange = 5000.f;
-	// 천마 사망 뒤 BGM 끄는 시간과 클리어 소리까지 시간 (클리어 화면이 생기면 그 시점으로 바꿈)
+	// 천마 사망 뒤 BGM 끄는 시간
 	constexpr float BossMusicFadeSeconds = 2.2f;
-	constexpr float ClearDelaySeconds = 3.f;
 	// 레벨 업과 해금이 같이 오면 해금을 늦추는 시간
 	constexpr float UnlockAfterLevelUpSeconds = 0.6f;
 
@@ -138,7 +139,7 @@ void UTGSoundSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	// 소리 변형을 미리 불러 둠 (BGM·환경음은 지역을 정할 때 불러옴)
+	// 소리 변형을 미리 불러 둠
 	Cues.SetNum(static_cast<int32>(ETGSoundCue::Count));
 	for (int32 Index = 0; Index < Cues.Num(); ++Index)
 	{
@@ -206,7 +207,7 @@ void UTGSoundSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		return;
 	}
-	// 레벨 이름으로 지역을 정함 (필드·호법은 구역 트리거가 생기면 SetRegion으로 바꿈)
+	// 레벨 이름으로 지역을 정함
 	const FString MapName = InWorld.GetMapName();
 	if (MapName.Contains(TEXT("VillageWorld")))
 	{
@@ -265,7 +266,7 @@ void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack
 	const double Time = Now();
 	UpdateTrack(Current, Time);
 
-	// 같은 곡이면 끊지 않고 음량만 옮김 (필드 → 호법의 바람, 교주 1 → 2단계의 보스방 바람)
+	// 같은 곡이면 끊지 않고 음량만 옮김
 	if (Sound && Current.Component && Current.Sound == Sound)
 	{
 		Current.FromDb = Current.BaseDb;
@@ -312,6 +313,8 @@ void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack
 	Current.ChangeStart = Time;
 	Current.ChangeSeconds = Seconds;
 	ApplyTrackVolume(Current, 0.f);
+	// 게임을 멈춰도 배경음은 계속
+	Component->bIsUISound = true;
 	Component->Play();
 	UE_LOG(LogTGSound, Log, TEXT("곡 시작: %s (%.2fdB)"), *Sound->GetName(), BaseDb);
 }
@@ -455,7 +458,7 @@ UAudioComponent* UTGSoundSubsystem::PlayCueInternal(ETGSoundCue Cue, const FVect
 		return nullptr;
 	}
 
-	// 레벨 업과 해금이 같이 오면 해금을 조금 늦춤 (레벨 5·10)
+	// 레벨 업과 해금이 같이 오면 해금을 조금 늦춤
 	if (Cue == ETGSoundCue::Unlock && Time - LevelUpTime < TGSound::UnlockAfterLevelUpSeconds)
 	{
 		const float Delay = TGSound::UnlockAfterLevelUpSeconds - static_cast<float>(Time - LevelUpTime) + 0.01f;
@@ -475,6 +478,15 @@ UAudioComponent* UTGSoundSubsystem::PlayCueInternal(ETGSoundCue Cue, const FVect
 	if (Cue == ETGSoundCue::LevelUp)
 	{
 		LevelUpTime = Time;
+	}
+
+	// 창 소리는 일시정지 중에도 나도록 UI 소리로
+	const bool bWindowCue = Cue == ETGSoundCue::Hover || Cue == ETGSoundCue::Select
+		|| Cue == ETGSoundCue::WindowOpen || Cue == ETGSoundCue::WindowClose;
+	if (bWindowCue && !Location)
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		return nullptr;
 	}
 
 	UAudioComponent* Component = Location
@@ -572,14 +584,6 @@ void UTGSoundSubsystem::ScanWorld()
 			{
 				PlayCueAtLocation(ETGSoundCue::BossDie, Pawn->GetActorLocation());
 				StopMusic(TGSound::BossMusicFadeSeconds);
-				if (!bClearPlayed)
-				{
-					bClearPlayed = true;
-					World->GetTimerManager().SetTimer(ClearTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-					{
-						PlayCue(ETGSoundCue::Clear);
-					}), TGSound::ClearDelaySeconds, false);
-				}
 			}
 			else if (WasPhase && *WasPhase < 2 && Phase >= 2 && !bDead)
 			{
@@ -599,7 +603,7 @@ void UTGSoundSubsystem::ScanWorld()
 			continue;
 		}
 
-		// 일반 적: 사망 (OnDied는 서버에서만 알려서 상태를 직접 봄)
+		// 일반 적: 사망 (OnDied가 서버 전용이라 상태를 직접 봄)
 		if (AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(Pawn))
 		{
 			const bool bDead = Enemy->IsDead();
@@ -641,7 +645,7 @@ void UTGSoundSubsystem::ScanWorld()
 		}
 	}
 
-	// 전투 중 배경음 낮춤 (보스가 가까우면 보스 전투만, 마을에서는 연습 값)
+	// 전투 중 배경음 낮춤
 	const bool bAlive = PlayerPawn && !bPlayerDead;
 	const bool bVillage = Region == ETGSoundRegion::Village;
 	SetDuckState(ETGDuckEvent::BossCombat, bAlive && bNearBoss);
