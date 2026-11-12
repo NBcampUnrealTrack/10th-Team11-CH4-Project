@@ -2,6 +2,7 @@
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/TGHUD.h"
 #include "UI/TGHUDWidget.h"
@@ -54,11 +55,12 @@ void UTGQuestHUDSubsystem::Refresh()
 	// 연습과 사냥이 동시에 활성화되면 연습을 먼저 표시한다.
 	const FTGHuntQuestRow* Selected = nullptr;
 	FTGHuntQuestProgress Active;
+	const bool bMonsterField = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_VillageWorldone");
 	for (const FName Id : Table->GetRowNames())
 	{
 		const FTGHuntQuestRow* Row = Table->FindRow<FTGHuntQuestRow>(Id, TEXT("QuestHUD"));
 		FTGHuntQuestProgress Progress;
-		if (Row && History->GetQuestProgress(Id, Progress) && Progress.State == ETGHuntQuestState::Active
+		if (Row && !(bMonsterField && Row->bPracticeAction) && History->GetQuestProgress(Id, Progress) && Progress.State == ETGHuntQuestState::Active
 			&& (!Selected || (Row->bPracticeAction && !Selected->bPracticeAction)))
 		{
 			Selected = Row;
