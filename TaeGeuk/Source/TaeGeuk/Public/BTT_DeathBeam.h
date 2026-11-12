@@ -14,17 +14,13 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 
 /**
- * 천마 데스빔 공격
+ * 천마 데스빔 BT Task
  *
- * 차징 시작 → 손 들기 → 자세 고정
- * → 플레이어 몸통 방향 확정 → 레이저 발사
- * → 레이저 유지 → 공격 종료
- *
- * 레이저는 BeamSocket에서 시작한다.
- *
- * 추가 기능:
- * 데스빔 발사 중 IsDeathBeamFiring을 true로 설정하여
- * 자동 시선 추적을 일시적으로 중지한다.
+ * - 시작 순간 플레이어 방향으로 1회 즉시 회전
+ * - 차징 중 제한된 회전 속도로 플레이어 추적
+ * - 발사 순간 현재 바라보는 방향 고정
+ * - 발사 순간 플레이어에게 1회 피해
+ * - 레이저 유지 후 공격 종료
  */
 UCLASS()
 class TAEGEUK_API UBTT_DeathBeam : public UBTTaskNode
@@ -58,7 +54,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "DeathBeam|Animation")
 	TObjectPtr<UAnimMontage> AttackMontage = nullptr;
 
-	// 손을 들어 올리는 데 걸리는 시간
 	UPROPERTY(
 		EditAnywhere,
 		Category = "DeathBeam|Animation",
@@ -66,7 +61,6 @@ protected:
 	)
 	float PoseRaiseDuration = 1.0f;
 
-	// 자세를 고정할 몽타주 위치
 	UPROPERTY(
 		EditAnywhere,
 		Category = "DeathBeam|Animation",
@@ -85,15 +79,14 @@ protected:
 	)
 	float AimDuration = 3.0f;
 
-	// 초당 회전 속도
+	// 초당 회전 각도
 	UPROPERTY(
 		EditAnywhere,
 		Category = "DeathBeam|Aiming",
-		meta = (ClampMin = "0.0")
+		meta = (ClampMin = "0.0", ClampMax = "90.0")
 	)
-	float RotationSpeed = 360.0f;
+	float RotationSpeed = 10.0f;
 
-	// 플레이어 몸통 중심 높이 보정
 	UPROPERTY(EditAnywhere, Category = "DeathBeam|Aiming")
 	float TargetAimHeightOffset = 0.0f;
 
@@ -142,11 +135,16 @@ protected:
 	)
 	float LaserDamage = 50.0f;
 
-	// 손끝 소켓
+	UPROPERTY(
+		EditAnywhere,
+		Category = "DeathBeam|Laser",
+		meta = (ClampMin = "1.0")
+	)
+	float LaserHitRadius = 35.0f;
+
 	UPROPERTY(EditAnywhere, Category = "DeathBeam|Laser")
 	FName MuzzleSocketName = TEXT("BeamSocket");
 
-	// 소켓을 찾지 못한 경우 예비 높이
 	UPROPERTY(EditAnywhere, Category = "DeathBeam|Laser")
 	float FallbackMuzzleHeight = 100.0f;
 
@@ -170,13 +168,12 @@ private:
 	bool bFiring = false;
 	bool bPoseHeld = false;
 
-	// 발사 순간 고정 좌표
 	FVector LockedStart = FVector::ZeroVector;
 	FVector LockedTargetPoint = FVector::ZeroVector;
 	FVector LockedDirection = FVector::ZeroVector;
 
 	// =========================================
-	// 객체 참조
+	// 실행 중 객체 참조
 	// =========================================
 
 	TWeakObjectPtr<ACharacter> BossRef;
@@ -196,7 +193,9 @@ private:
 	bool UpdateChargeMontage();
 	bool HoldChargePose();
 
+	void FaceTargetImmediately();
 	void UpdateAimRotation(float DeltaSeconds);
+
 	bool BeginFiring();
 
 	FVector GetLaserStartLocation() const;
