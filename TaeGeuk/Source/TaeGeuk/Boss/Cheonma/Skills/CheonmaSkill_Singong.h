@@ -26,7 +26,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	TObjectPtr<UAnimMontage> SwordMontage;
 
-	// 각 타격이 이전 타격(첫 타는 시전 시작)으로부터 몇 초 뒤에 나가는지. 표: 1초, 1초, 1.5초.
+	// 각 타격이 이전 타격(첫 타는 시전 시작)으로부터 몇 초 뒤에 나가는지.
+	// 0.8초 박자의 엇박(치고-쉬고-치고-치고): 0.8, 2.4, 3.2초에 타격. 권/검 몽타주가 이 박자에 맞춰져 있다.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	TArray<float> HitIntervals;
 
@@ -39,6 +40,15 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	float DamagePerHit = 15.f;
+
+	// 타격마다 보스에게서 멀어지는 쪽으로 밀친다. 0이면 밀치지 않는다.
+	// 약하게 둬야 다음 타격의 범위 밖으로 밀려나지 않는다. 300이면 두 번 맞고 250 밖으로 나가 막타가 빗나갔다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	float KnockbackStrength = 150.f;
+
+	// 마지막 타격은 크게 밀친다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	float FinalKnockbackStrength = 800.f;
 
 	// 마지막 타격의 피해 타입. 기본은 넘어짐.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")

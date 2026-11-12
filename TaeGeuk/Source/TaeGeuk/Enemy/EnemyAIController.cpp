@@ -100,3 +100,34 @@ void AEnemyAIController::ClearHitStun()
 		BlackboardComponent->SetValueAsBool(HitStunnedKeyName, false);
 	}
 }
+
+void AEnemyAIController::NotifyDamagedBy(AActor* Attacker)
+{
+	UBlackboardComponent* BlackboardComponent = GetBlackboardComponent();
+	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(GetWorld());
+	if (!BlackboardComponent || !CombatSubsystem || !CombatSubsystem->IsEnemyTarget(Attacker))
+	{
+		return;
+	}
+
+	if (BlackboardComponent->GetKeyID(TargetKeyName) == FBlackboard::InvalidKey)
+	{
+		return;
+	}
+
+	const UObject* CurrentTarget = BlackboardComponent->GetValueAsObject(TargetKeyName);
+	if (CurrentTarget == Attacker)
+	{
+		return;
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (CurrentTarget && Now < NextAggroSwitchTime)
+	{
+		return;
+	}
+
+	// 너무 먼 공격자는 Find Nearest Player 서비스가 LoseRadius로 다시 걸러낸다.
+	BlackboardComponent->SetValueAsObject(TargetKeyName, Attacker);
+	NextAggroSwitchTime = Now + AggroSwitchCooldown;
+}

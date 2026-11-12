@@ -1,0 +1,105 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Engine/DataTable.h"
+#include "TGSpawnHistory.generated.h"
+
+class UDataTable;
+
+USTRUCT(BlueprintType)
+struct TAEGEUK_API FTGHuntQuestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	FName ObjectiveId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (ClampMin = "1"))
+	int32 RequiredKills = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	FName PrerequisiteQuest;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	bool bPracticeAction = false;
+};
+
+UENUM(BlueprintType)
+enum class ETGHuntQuestState : uint8
+{
+	Locked,
+	Active,
+	Completed,
+	Skipped
+};
+
+USTRUCT(BlueprintType)
+struct TAEGEUK_API FTGHuntQuestProgress
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Quest")
+	FText Title;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Quest")
+	ETGHuntQuestState State = ETGHuntQuestState::Locked;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Quest")
+	int32 CurrentKills = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Quest")
+	int32 RequiredKills = 0;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGHuntQuestChanged, FName, QuestId, FTGHuntQuestProgress, Progress);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGObjectiveKillCountChanged, FName, ObjectiveId, int32, TotalKills);
+
+UCLASS()
+class TAEGEUK_API UTGSpawnHistory : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Quest|Kills")
+	int32 GetKillCount(FName ObjectiveId) const;
+
+	UPROPERTY(BlueprintAssignable, Category = "Quest|Kills")
+	FTGObjectiveKillCountChanged OnKillCountChanged;
+
+	UFUNCTION(BlueprintPure, Category = "Quest")
+	bool GetQuestProgress(FName QuestId, FTGHuntQuestProgress& Progress) const;
+
+	UPROPERTY(BlueprintAssignable, Category = "Quest")
+	FTGHuntQuestChanged OnQuestChanged;
+
+	void RegisterQuests(const UDataTable& Table, const UDataTable* SpawnDefinitions = nullptr);
+	bool RecordPracticeAction(FName QuestId);
+	void SkipPractice();
+	bool WasPracticeSkipped() const { return bPracticeSkipped; }
+	bool Consume(const AActor& Pool, FName RowId);
+	void RecordHuntKill();
+
+private:
+	TMap<FString, TSet<FName>> FiredRows;
+	TMap<FName, int32> KillCounts;
+
+	struct FQuestDefinition
+	{
+		FName Objective;
+		FName Prerequisite;
+		bool bPractice = false;
+	};
+
+	TMap<FName, FQuestDefinition> Quests;
+	UPROPERTY(Transient)
+	TMap<FName, FTGHuntQuestProgress> QuestProgress;
+
+	bool bPracticeSkipped = false;
+	TMap<FName, int32> PracticeCounts;
+	void RefreshQuests();
+};
