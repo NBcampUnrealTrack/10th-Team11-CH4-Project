@@ -1,4 +1,4 @@
-#include "MonsterSpawn/TGSpawnHistory.h"
+﻿#include "MonsterSpawn/TGSpawnHistory.h"
 
 #include "Enemy/EnemyCharacter.h"
 #include "MonsterSpawn/TGMonsterSpawnPool.h"
@@ -65,7 +65,6 @@ void UTGSpawnHistory::RegisterQuests(const UDataTable& Table)
 	}
 	else if (Table.GetRowStruct() == FTGMonsterSpawnRow::StaticStruct())
 	{
-		// 이전 스폰 테이블만 사용하는 레벨도 기존 퀘스트를 읽을 수 있다.
 		Table.ForeachRow<FTGMonsterSpawnRow>(TEXT("RegisterQuests"), [&](FName Id, const FTGMonsterSpawnRow& Row)
 		{
 			if (Row.bEnabled)
@@ -86,7 +85,6 @@ bool UTGSpawnHistory::GetQuestProgress(FName QuestId, FTGHuntQuestProgress& Prog
 
 void UTGSpawnHistory::RefreshQuests()
 {
-	// 먼저 잡은 몬스터도 선행 퀘스트가 끝나는 순간 반영한다.
 	TSet<FName> Changed;
 	bool bCompleted;
 	do

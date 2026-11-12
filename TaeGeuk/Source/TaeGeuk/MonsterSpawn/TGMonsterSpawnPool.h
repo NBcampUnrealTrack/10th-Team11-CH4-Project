@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
+#include "MonsterSpawn/TGSpawnHistory.h"
 #include "TGMonsterSpawnPool.generated.h"
 
 class AEnemyCharacter;
@@ -24,7 +25,7 @@ struct TAEGEUK_API FTGMonsterSpawnRow : public FTableRowBase
 	FName PoolId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn")
-	TSoftClassPtr<AEnemyCharacter> MonsterClass;
+	TArray<TSoftClassPtr<AEnemyCharacter>> MonsterClasses;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = "0"))
 	int32 SpawnCount = 1;
@@ -45,6 +46,21 @@ struct TAEGEUK_API FTGMonsterSpawnRow : public FTableRowBase
 	// 여러 구역의 처치를 하나의 퀘스트 목표로 합산할 때 같은 ID를 사용한다. 비워두면 행 이름을 사용한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
 	FName ObjectiveId;
+
+	void PostSerialize(const FArchive& Ar);
+
+private:
+	UPROPERTY()
+	TSoftClassPtr<AEnemyCharacter> MonsterClass_DEPRECATED;
+
+	UPROPERTY()
+	TArray<TSoftClassPtr<AEnemyCharacter>> AdditionalMonsterClasses_DEPRECATED;
+};
+
+template<>
+struct TStructOpsTypeTraits<FTGMonsterSpawnRow> : public TStructOpsTypeTraitsBase2<FTGMonsterSpawnRow>
+{
+	enum { WithPostSerialize = true };
 };
 
 UCLASS(Blueprintable)
@@ -74,6 +90,12 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UFUNCTION()
+	void OnRoundQuestChanged(FName QuestId, FTGHuntQuestProgress Progress);
+	void CheckRoundStarts();
+	void StartRow(FName RowId);
+	TSet<FName> WaitingRows;
+
 	bool ContainsCapsule(const FVector& Center, float Radius, float HalfHeight) const;
 	void SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row, UTGSpawnHistory& History);
 };
