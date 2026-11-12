@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -8,7 +8,6 @@
 class AEnemyCharacter;
 class UDataTable;
 
-// 행 이름은 퀘스트 ID, ObjectiveId는 스폰 테이블에서 기록하는 처치 목표다.
 USTRUCT(BlueprintType)
 struct TAEGEUK_API FTGHuntQuestRow : public FTableRowBase
 {
@@ -26,7 +25,6 @@ struct TAEGEUK_API FTGHuntQuestRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
 	FName PrerequisiteQuest;
 
-	// 연습 목표는 허수아비의 성공 판정으로만 진행한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
 	bool bPracticeAction = false;
 };
@@ -62,7 +60,6 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGHuntQuestChanged, FName, QuestId
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGObjectiveKillCountChanged, FName, ObjectiveId, int32, TotalKills);
 
-// 퀘스트가 늦게 시작되거나 레벨이 바뀌어도 이번 플레이의 처치 수를 조회할 수 있다.
 UCLASS()
 class TAEGEUK_API UTGSpawnHistory : public UGameInstanceSubsystem
 {

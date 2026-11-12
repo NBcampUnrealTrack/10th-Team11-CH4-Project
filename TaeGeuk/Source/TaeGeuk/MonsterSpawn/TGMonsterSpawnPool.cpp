@@ -5,8 +5,30 @@
 #include "Enemy/EnemyCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "MonsterSpawn/TGSpawnHistory.h"
 #include "MonsterSpawn/TGMonsterLevelComponent.h"
+
+void FTGMonsterSpawnRow::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+	if (!MonsterClass_DEPRECATED.IsNull())
+	{
+		MonsterClasses.AddUnique(MonsterClass_DEPRECATED);
+		MonsterClass_DEPRECATED.Reset();
+	}
+	for (const auto& Reference : AdditionalMonsterClasses_DEPRECATED)
+	{
+		if (!Reference.IsNull())
+		{
+			MonsterClasses.AddUnique(Reference);
+		}
+	}
+	AdditionalMonsterClasses_DEPRECATED.Reset();
+}
 
 ATGMonsterSpawnPool::ATGMonsterSpawnPool()
 {
@@ -52,16 +74,71 @@ void ATGMonsterSpawnPool::BeginPlay()
 	for (const FName RowId : Table->GetRowNames())
 	{
 		const FTGMonsterSpawnRow* Row = Table->FindRow<FTGMonsterSpawnRow>(RowId, TEXT("BeginPlay"));
-		if (!Row || !Row->bEnabled || Row->PoolId.IsNone() || Row->SpawnCount <= 0 || Row->MonsterClass.IsNull())
+		if (!Row || !Row->bEnabled || Row->PoolId.IsNone() || Row->SpawnCount <= 0 || Row->MonsterClasses.IsEmpty())
 		{
 			continue;
 		}
 
 		const bool bMatchesPool = PoolId.IsNone() ? ActorHasTag(Row->PoolId) : PoolId == Row->PoolId;
-		if (bMatchesPool && History->Consume(*this, RowId))
+		if (bMatchesPool)
 		{
-			SpawnGroup(RowId, *Row, *History);
+			WaitingRows.Add(RowId);
 		}
+	}
+	History->OnQuestChanged.AddUniqueDynamic(this, &ATGMonsterSpawnPool::OnRoundQuestChanged);
+	CheckRoundStarts();
+}
+
+void ATGMonsterSpawnPool::OnRoundQuestChanged(FName QuestId, FTGHuntQuestProgress Progress)
+{
+	if (Progress.State == ETGHuntQuestState::Completed)
+	{
+		CheckRoundStarts();
+	}
+}
+
+void ATGMonsterSpawnPool::CheckRoundStarts()
+{
+	const UDataTable* Table = SpawnTable.Get();
+	UTGSpawnHistory* History = GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
+	if (!Table || !History)
+	{
+		return;
+	}
+	for (const FName RowId : WaitingRows.Array())
+	{
+		const FTGMonsterSpawnRow* Row = Table->FindRow<FTGMonsterSpawnRow>(RowId, TEXT("CheckRoundStarts"));
+		if (!Row || !WaitingRows.Contains(RowId))
+		{
+			continue;
+		}
+		FTGHuntQuestProgress Previous;
+		if (!Row->PrerequisiteQuest.IsNone() && (!History->GetQuestProgress(Row->PrerequisiteQuest, Previous)
+			|| Previous.State != ETGHuntQuestState::Completed))
+		{
+			continue;
+		}
+		WaitingRows.Remove(RowId);
+		if (Row->PrerequisiteQuest.IsNone())
+		{
+			StartRow(RowId);
+		}
+		else
+		{
+			FTimerHandle Timer;
+			GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &ATGMonsterSpawnPool::StartRow, RowId), 2.5f, false);
+		}
+	}
+}
+
+void ATGMonsterSpawnPool::StartRow(FName RowId)
+{
+	const UDataTable* Table = SpawnTable.Get();
+	const FTGMonsterSpawnRow* Row = Table ? Table->FindRow<FTGMonsterSpawnRow>(RowId, TEXT("StartRow")) : nullptr;
+	UTGSpawnHistory* History = GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
+	if (Row && History && History->Consume(*this, RowId))
+	{
+		SpawnGroup(RowId, *Row, *History);
 	}
 }
 
@@ -88,19 +165,22 @@ bool ATGMonsterSpawnPool::ContainsCapsule(const FVector& Center, float Radius, f
 
 void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row, UTGSpawnHistory& History)
 {
-	UClass* EnemyClass = Row.MonsterClass.LoadSynchronous();
-	if (!EnemyClass || EnemyClass->HasAnyClassFlags(CLASS_Abstract))
+	TArray<UClass*> Classes;
+	for (const auto& Reference : Row.MonsterClasses)
+	{
+		UClass* Class = Reference.LoadSynchronous();
+		if (Class && !Class->HasAnyClassFlags(CLASS_Abstract))
+		{
+			Classes.AddUnique(Class);
+		}
+	}
+	if (Classes.IsEmpty())
 	{
 		return;
 	}
 
-	const UCapsuleComponent* Capsule = EnemyClass->GetDefaultObject<AEnemyCharacter>()->GetCapsuleComponent();
-	const float Radius = Capsule->GetScaledCapsuleRadius();
-	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
-	const float Spacing = 2.f * Radius + 12.f;
 	const FBox Bounds = SpawnBox->CalcBounds(SpawnBox->GetComponentTransform()).GetBox();
-	const FVector Center = Bounds.GetCenter();
-	const FVector Extent = Bounds.GetExtent();
+
 	const FRotator Facing(0.f, GetActorRotation().Yaw, 0.f);
 	const FName ObjectiveId = Row.ObjectiveId.IsNone() ? RowId : Row.ObjectiveId;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterSpawnGround), false, this);
@@ -109,7 +189,7 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row,
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
 	TArray<AEnemyCharacter*> Spawned;
 
-	auto TrySpawn = [&](double X, double Y)
+	auto TrySpawn = [&](UClass* EnemyClass, double X, double Y, float Radius, float HalfHeight)
 	{
 		FHitResult Ground;
 		if (!GetWorld()->LineTraceSingleByChannel(Ground, FVector(X, Y, Bounds.Max.Z), FVector(X, Y, Bounds.Min.Z), ECC_Pawn, Query)
@@ -158,15 +238,16 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row,
 		}
 	};
 
-	TrySpawn(Center.X, Center.Y);
-	const double MaxDistance = FVector2D(Extent.X, Extent.Y).Size();
-	for (double Distance = Spacing; Distance <= MaxDistance && Spawned.Num() < Row.SpawnCount; Distance += Spacing)
+	for (int32 Index = 0; Index < Row.SpawnCount; ++Index)
 	{
-		const int32 Slots = FMath::FloorToInt(PI / FMath::Asin(Spacing / (2.0 * Distance)));
-		for (int32 Index = 0; Index < Slots && Spawned.Num() < Row.SpawnCount; ++Index)
+		UClass* EnemyClass = Classes[FMath::RandHelper(Classes.Num())];
+		const UCapsuleComponent* Capsule = EnemyClass->GetDefaultObject<AEnemyCharacter>()->GetCapsuleComponent();
+		const int32 PreviousCount = Spawned.Num();
+		for (int32 Attempt = 0; Attempt < 96 && Spawned.Num() == PreviousCount; ++Attempt)
 		{
-			const double Angle = 2.0 * PI * Index / Slots;
-			TrySpawn(Center.X + Distance * FMath::Cos(Angle), Center.Y + Distance * FMath::Sin(Angle));
+			const double X = FMath::FRandRange(Bounds.Min.X, Bounds.Max.X);
+			const double Y = FMath::FRandRange(Bounds.Min.Y, Bounds.Max.Y);
+			TrySpawn(EnemyClass, X, Y, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
 		}
 	}
 

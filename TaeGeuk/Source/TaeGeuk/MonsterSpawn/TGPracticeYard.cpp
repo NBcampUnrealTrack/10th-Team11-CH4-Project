@@ -1,10 +1,11 @@
-#include "MonsterSpawn/TGPracticeYard.h"
+﻿#include "MonsterSpawn/TGPracticeYard.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
+#include "EngineUtils.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -56,6 +57,12 @@ void ATGPracticeYard::BeginPlay()
 	if (GetGameInstance() && GetNetMode() != NM_Client)
 	{
 		History = GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
+		if (ActorHasTag(TEXT("PracticeTargetOnly")))
+		{
+			Elder->SetVisibility(false);
+			SetActorTickEnabled(false);
+			return;
+		}
 		if (const UDataTable* Table = QuestTable.LoadSynchronous())
 		{
 			History->RegisterQuests(*Table);
@@ -69,38 +76,28 @@ bool ATGPracticeYard::IsActive(FName Id) const
 	return History && History->GetQuestProgress(Id, P) && P.State == ETGHuntQuestState::Active;
 }
 
-void ATGPracticeYard::ShowBoard(const FString& Text)
+void ATGPracticeYard::ShowBoard(const FString&)
 {
+	if (!bCue)
+	{
+		HideBoard();
+		return;
+	}
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (!Viewport || (Board && LastText == Text))
+	if (!Viewport || Board)
 	{
 		return;
 	}
-	if (!Board)
-	{
-		Board = SNew(SVerticalBox)
-			.Visibility(EVisibility::HitTestInvisible)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-			[
-				SNew(SBorder).Padding(FMargin(12.f, 2.f))
-				.Visibility_Lambda([this]() { return bCue ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black)
-				[SNew(STextBlock).Text(FText::FromString(TEXT("┄  ┄  ┄  ┄  ┄"))).ColorAndOpacity(FLinearColor::White)]
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 42.f)
-			[
-				SNew(SBorder).Padding(FMargin(22.f, 12.f))
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(FLinearColor(0.93f, 0.84f, 0.64f))
-				[
-					SAssignNew(BoardText, STextBlock).ColorAndOpacity(FLinearColor(0.09f, 0.06f, 0.035f))
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 18))
-				]
-			];
-		Viewport->AddViewportWidgetContent(Board.ToSharedRef(), 12);
-	}
-	BoardText->SetText(FText::FromString(Text));
-	LastText = Text;
+	Board = SNew(SVerticalBox)
+		.Visibility(EVisibility::HitTestInvisible)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor::White)
+			.Padding(FMargin(12.f, 2.f))
+		];
+	Viewport->AddViewportWidgetContent(Board.ToSharedRef(), 12);
 }
 
 void ATGPracticeYard::HideBoard()
@@ -135,8 +132,8 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 			HideBoard();
 			return;
 		}
-		ShowBoard(bTalking ? TEXT("촌장  “저 연습목에서 세 번 이어 베어 보게.”   [E] 대화 마치기") : TEXT("연습 마당  ·  [E] 촌장과 대화"));
-		if (PC->WasInputKeyJustPressed(EKeys::E))
+		ShowBoard(bTalking ? TEXT("촌장  “저 연습목에서 세 번 이어 베어 보게.”   [F] 대화 마치기") : TEXT("연습 마당  ·  [F] 촌장과 대화"));
+		if (PC->WasInputKeyJustPressed(EKeys::F))
 		{
 			if (bTalking)
 			{
@@ -186,10 +183,20 @@ void ATGPracticeYard::TrainDefense(ATGPlayerCharacter& Player, FName Id, float D
 	FTGHuntQuestProgress P;
 	History->GetQuestProgress(Id, P);
 	const bool bParry = Id == Practice::Parry;
-	if (FVector::DistSquared2D(Player.GetActorLocation(), GetActorLocation()) > FMath::Square(400.f) && !bCue)
+	bool bNearTarget = false;
+	for (TActorIterator<ATGPracticeYard> Target(GetWorld()); Target; ++Target)
+	{
+		if (FVector::DistSquared2D(Player.GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(400.f))
+		{
+			bNearTarget = true;
+			break;
+		}
+	}
+	if (!bNearTarget)
 	{
 		StrikeTimer = 0.f;
-		ShowBoard(TEXT("연습목 가까이 다가가세요."));
+		bCue = false;
+		HideBoard();
 		return;
 	}
 
