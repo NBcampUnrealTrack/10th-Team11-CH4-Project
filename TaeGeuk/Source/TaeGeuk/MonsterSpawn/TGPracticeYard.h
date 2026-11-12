@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Enemy/EnemyCharacter.h"
@@ -10,7 +10,6 @@ class USkeletalMeshComponent;
 class SWidget;
 class STextBlock;
 
-// 기존 연습목의 중심에 배치하는 적중 판정. 일반 적의 사망·보상 처리에 들어가지 않는다.
 UCLASS()
 class TAEGEUK_API ATGPracticeYard : public AEnemyCharacter
 {

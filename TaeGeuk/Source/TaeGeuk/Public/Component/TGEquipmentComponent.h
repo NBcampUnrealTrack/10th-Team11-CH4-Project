@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "TGItemData.h"
+#include "UI/TGItemData.h"
 #include "TGEquipmentComponent.generated.h"
 
 class UDataTable;

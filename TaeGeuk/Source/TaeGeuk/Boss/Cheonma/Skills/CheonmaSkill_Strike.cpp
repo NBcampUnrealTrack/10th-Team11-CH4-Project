@@ -38,13 +38,5 @@ UCheonmaSkill_Jang::UCheonmaSkill_Jang()
 	HitRadius = 600.f;
 	HitHalfAngle = 35.f;
 	Damage = 30.f;
-}
-
-UCheonmaSkill_Geom::UCheonmaSkill_Geom()
-{
-	SkillType = ECheonmaSkill::Geom;
-	WindupTime = 1.f;
-	HitRadius = 1500.f;
-	HitHalfAngle = 90.f;
-	Damage = 30.f;
+	KnockbackStrength = 900.f;
 }
