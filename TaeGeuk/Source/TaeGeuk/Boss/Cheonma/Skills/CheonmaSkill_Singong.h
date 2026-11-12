@@ -26,7 +26,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	TObjectPtr<UAnimMontage> SwordMontage;
 
-	// 각 타격이 이전 타격(첫 타는 시전 시작)으로부터 몇 초 뒤에 나가는지. 표: 1초, 1초, 1.5초.
+	// 각 타격이 이전 타격(첫 타는 시전 시작)으로부터 몇 초 뒤에 나가는지.
+	// 0.8초 박자의 엇박(치고-쉬고-치고-치고): 0.8, 2.4, 3.2초에 타격. 권/검 몽타주가 이 박자에 맞춰져 있다.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	TArray<float> HitIntervals;
 

@@ -15,7 +15,9 @@ enum class EEnemyDashKind : uint8
 {
 	None,
 	Backstep,
-	Knockback
+	Knockback,
+	// 공격 중에 타깃 쪽으로 파고드는 돌진.
+	Lunge
 };
 
 UENUM(BlueprintType)
@@ -80,12 +82,13 @@ public:
 	AEnemyCharacter();
 
 	// 공격을 시작한다. 시작했으면 true. 끝나는 시점은 OnAttackFinished로 알린다. 서버 전용.
+	// 공격이 여러 종류인 적(중간보스)은 여기서 어떤 공격을 할지 고른다.
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
-	bool TryAttack(AActor* Target);
+	virtual bool TryAttack(AActor* Target);
 
 	// 사거리, 공격 중 여부, 사망 여부를 확인한다.
 	UFUNCTION(BlueprintPure, Category = "Enemy")
-	bool CanAttack(const AActor* Target) const;
+	virtual bool CanAttack(const AActor* Target) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void CancelAttack();
@@ -157,6 +160,23 @@ protected:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Stagger")
 	void BP_OnHitReact(bool bStaggered);
+
+	// 아래는 공격 흐름을 바꾸는 자식 클래스용이다. 서버 전용.
+	// 예비동작이 끝나면 불린다. 판정을 내고 FinishAttack을 예약한다.
+	virtual void DoAttackHit();
+	void FinishAttack(bool bInterrupted);
+
+	// 정면 부채꼴 안의 플레이어(와 등록된 테스트 더미)에게 피해를 준다. 맞은 수를 돌려준다.
+	int32 ApplyAttackHit(float Radius, float HalfAngle, float Damage);
+
+	bool StartDash(const FVector& Direction, float Distance, float Duration, EEnemyDashKind Kind, float MinDistance);
+
+	// 신호가 유실되면 맞는 게 억울해지므로 Reliable로 보낸다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_SetTelegraph(bool bActive, float WindupTime);
+
+	FTimerHandle AttackHitTimer;
+	FTimerHandle AttackEndTimer;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Health")
 	float MaxHealth = 100.f;
@@ -304,27 +324,21 @@ protected:
 	bool bDrawDebug = false;
 
 private:
-	void DoAttackHit();
-	void FinishAttack(bool bInterrupted);
 	void Die();
 	void LockAttackFacing();
-	bool StartDash(const FVector& Direction, float Distance, float Duration, EEnemyDashKind Kind, float MinDistance);
 	void HandleDashEnd();
 	void ApplyHitReaction(AController* EventInstigator, AActor* DamageCauser, float Damage);
 	void RestoreOverlay();
 
+	// 공격마다 몽타주가 다른 적이 있어서 몽타주를 같이 보낸다.
 	UFUNCTION(NetMulticast, Unreliable)
-	void Multicast_PlayAttackMontage();
+	void Multicast_PlayAttackMontage(UAnimMontage* Montage);
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void Multicast_StopAttackMontage();
+	void Multicast_StopAttackMontage(UAnimMontage* Montage);
 
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_Die();
-
-	// 신호가 유실되면 맞는 게 억울해지므로 Reliable로 보낸다.
-	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_SetTelegraph(bool bActive, float WindupTime);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayDash(EEnemyDashKind Kind, FVector_NetQuantizeNormal Direction);
@@ -332,8 +346,6 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayHitReact(bool bStaggered);
 
-	FTimerHandle AttackHitTimer;
-	FTimerHandle AttackEndTimer;
 	FTimerHandle AttackLockTimer;
 	FTimerHandle DashEndTimer;
 	FTimerHandle HitFlashTimer;

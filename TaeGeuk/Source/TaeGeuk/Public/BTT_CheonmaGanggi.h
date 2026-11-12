@@ -12,17 +12,17 @@ class UNiagaraSystem;
 class UCheonmaHealthComponent;
 
 /**
- * 천마강기 페이즈 전환 BT Task
+ * 천마 강기 - 2페이즈 전환 BT Task
  *
- * 실행 조건:
- * HealthComponent의 Phase == 1
- * 그리고 IsTransitionPending() == true
+ * BT의 ShouldPhaseTransition 조건으로 실행을 제어한다.
  *
  * 동작:
- * - 천마 이동 중지
- * - 5초 동안 준비 애니메이션
- * - 주변 플레이어에게 파동과 넉백
- * - 체력 컴포넌트에 페이즈 전환 완료 요청
+ * 1. 천마 이동 중지
+ * 2. 강기 몽타주 재생
+ * 3. 5초 차징
+ * 4. 충격파 및 플레이어 넉백
+ * 5. HP 컴포넌트에 페이즈 전환 완료 요청
+ * 6. 성공 시 2페이즈 무기 표시 및 유지
  */
 UCLASS()
 class TAEGEUK_API UBTT_CheonmaGanggi : public UBTTaskNode
@@ -53,44 +53,46 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Animation")
 	TObjectPtr<UAnimMontage> GanggiMontage = nullptr;
 
-	// 5초 준비
+	// 강기 차징 시간
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Timing",
 		meta = (ClampMin = "0.1"))
 	float ChargeDuration = 5.0f;
 
-	// 파동 반경(cm)
+	// 충격파 범위
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
 		meta = (ClampMin = "0.0"))
 	float ShockwaveRadius = 750.0f;
 
-	// 수평 밀치기 세기
+	// 수평 넉백
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
 		meta = (ClampMin = "0.0"))
 	float KnockbackStrength = 1100.0f;
 
-	// 수직 밀치기 세기
+	// 수직 넉백
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
 		meta = (ClampMin = "0.0"))
 	float KnockbackUpward = 250.0f;
 
-	// 강기 파동 Niagara
+	// 충격파 Niagara
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Effects")
 	TObjectPtr<UNiagaraSystem> ShockwaveEffect = nullptr;
 
-	// 테스트용 충돌 범위 표시
+	// BP_Cheonma에 추가한 무기 컴포넌트 태그
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Weapon")
+	FName Phase2WeaponTag = TEXT("Phase2Weapon");
+
+	// 디버그 범위 표시
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Debug")
 	bool bShowDebugRadius = true;
 
 private:
-	// 진행 시간
 	float ElapsedTime = 0.0f;
 
-	// 실행 중 참조
 	TWeakObjectPtr<ACharacter> BossRef;
 	TWeakObjectPtr<UAnimInstance> AnimRef;
 	TWeakObjectPtr<UCheonmaHealthComponent> HealthRef;
 
 	void ExecuteShockwave();
-
+	void ShowPhase2Weapon();
 	void Cleanup();
 };
