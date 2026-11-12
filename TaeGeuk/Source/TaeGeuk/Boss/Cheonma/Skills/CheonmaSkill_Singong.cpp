@@ -1,4 +1,4 @@
-#include "Boss/Cheonma/Skills/CheonmaSkill_Singong.h"
+﻿#include "Boss/Cheonma/Skills/CheonmaSkill_Singong.h"
 
 #include "Boss/Cheonma/CheonmaSkillComponent.h"
 
@@ -12,7 +12,22 @@ UCheonmaSkill_Singong::UCheonmaSkill_Singong()
 
 UAnimMontage* UCheonmaSkill_Singong::GetMontage() const
 {
-	return bUseSword && SwordMontage ? SwordMontage.Get() : Montage.Get();
+	const UCheonmaSkillComponent* SkillComponent =
+		GetOwnerComponent();
+
+	// 실제 검 장착 상태 확인
+	const bool bSwordEquipped =
+		IsValid(SkillComponent) &&
+		SkillComponent->IsSwordDrawn();
+
+	// 검을 장착했다면 2페이즈 몽타주 사용
+	if (bSwordEquipped && SwordMontage)
+	{
+		return SwordMontage.Get();
+	}
+
+	// 검을 장착하지 않았다면 1페이즈 몽타주 사용
+	return Montage.Get();
 }
 
 void UCheonmaSkill_Singong::InitializeSkill()
