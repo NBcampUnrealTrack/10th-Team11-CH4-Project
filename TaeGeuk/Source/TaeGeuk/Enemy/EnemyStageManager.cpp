@@ -2,6 +2,7 @@
 
 #include "Enemy/EnemyCharacter.h"
 #include "Enemy/EnemyFieldSpawner.h"
+#include "Enemy/EnemyStageData.h"
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEnemyStage, Log, All);
@@ -29,13 +30,13 @@ void AEnemyStageManager::BeginPlay()
 
 void AEnemyStageManager::StartStage(int32 StageIndex)
 {
-	if (!Stages.IsValidIndex(StageIndex) || SpawnAreas.IsEmpty())
+	if (!StageData || !StageData->Stages.IsValidIndex(StageIndex) || SpawnAreas.IsEmpty())
 	{
 		return;
 	}
 
 	CurrentStageIndex = StageIndex;
-	for (const FEnemyStageGroup& Group : Stages[StageIndex].Groups)
+	for (const FEnemyStageGroup& Group : StageData->Stages[StageIndex].Groups)
 	{
 		for (int32 Index = 0; Index < Group.Count; ++Index)
 		{
@@ -63,9 +64,9 @@ void AEnemyStageManager::StartStage(int32 StageIndex)
 
 void AEnemyStageManager::CheckStageCleared()
 {
-	if (AliveEnemies.IsEmpty() && Stages.IsValidIndex(CurrentStageIndex + 1))
+	if (AliveEnemies.IsEmpty() && StageData && StageData->Stages.IsValidIndex(CurrentStageIndex + 1))
 	{
-		GetWorldTimerManager().SetTimer(NextStageTimer, FTimerDelegate::CreateUObject(this, &AEnemyStageManager::StartStage, CurrentStageIndex + 1), NextStageDelay, false);
+		GetWorldTimerManager().SetTimer(NextStageTimer, FTimerDelegate::CreateUObject(this, &AEnemyStageManager::StartStage, CurrentStageIndex + 1), StageData->NextStageDelay, false);
 	}
 }
 
