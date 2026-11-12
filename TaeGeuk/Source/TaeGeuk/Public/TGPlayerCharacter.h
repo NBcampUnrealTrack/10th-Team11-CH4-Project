@@ -173,6 +173,9 @@ protected:
 	float DrawSwordCameraTurnDuration = 0.4f;
 	float DrawSwordCameraStartYaw = 0.f;
 
+	// 발도 공격 적중 여부
+	bool bDrawSwordHit = false;
+
 	// 발도 중 적 충돌 무시 설정
 	void SetDrawSwordEnemyCollisionIgnored(bool bIgnore);
 
