@@ -1,40 +1,31 @@
 ﻿#include "MonsterSpawn/TGSpawnHistory.h"
 
-#include "Enemy/EnemyCharacter.h"
+#include "Kismet/GameplayStatics.h"
 #include "MonsterSpawn/TGMonsterSpawnPool.h"
 
 bool UTGSpawnHistory::Consume(const AActor& Pool, FName RowId)
 {
 	bool bAlreadyFired = false;
-	FiredRows.FindOrAdd(FSoftObjectPath(&Pool)).Add(RowId, &bAlreadyFired);
+	const FString PoolKey = UGameplayStatics::GetCurrentLevelName(&Pool) + TEXT(":") + Pool.GetName();
+	FiredRows.FindOrAdd(PoolKey).Add(RowId, &bAlreadyFired);
 	return !bAlreadyFired;
 }
 
-void UTGSpawnHistory::TrackEnemy(AEnemyCharacter& Enemy, FName ObjectiveId)
+void UTGSpawnHistory::RecordHuntKill()
 {
-	TrackedEnemies.Add(&Enemy, ObjectiveId);
-	Enemy.OnDied.AddUniqueDynamic(this, &UTGSpawnHistory::HandleEnemyDied);
-	Enemy.OnDestroyed.AddUniqueDynamic(this, &UTGSpawnHistory::HandleEnemyDestroyed);
-	if (Enemy.IsDead())
+	for (const auto& Entry : Quests)
 	{
-		HandleEnemyDied(&Enemy);
-	}
-}
+		if (Entry.Value.bPractice || QuestProgress.FindChecked(Entry.Key).State != ETGHuntQuestState::Active)
+		{
+			continue;
+		}
 
-void UTGSpawnHistory::HandleEnemyDied(AEnemyCharacter* Enemy)
-{
-	FName ObjectiveId;
-	if (TrackedEnemies.RemoveAndCopyValue(Enemy, ObjectiveId))
-	{
+		const FName ObjectiveId = Entry.Value.Objective;
 		const int32 TotalKills = ++KillCounts.FindOrAdd(ObjectiveId);
 		RefreshQuests();
 		OnKillCountChanged.Broadcast(ObjectiveId, TotalKills);
+		return;
 	}
-}
-
-void UTGSpawnHistory::HandleEnemyDestroyed(AActor* Actor)
-{
-	TrackedEnemies.Remove(Actor);
 }
 
 int32 UTGSpawnHistory::GetKillCount(FName ObjectiveId) const
@@ -42,20 +33,43 @@ int32 UTGSpawnHistory::GetKillCount(FName ObjectiveId) const
 	return KillCounts.FindRef(ObjectiveId);
 }
 
-void UTGSpawnHistory::RegisterQuests(const UDataTable& Table)
+void UTGSpawnHistory::RegisterQuests(const UDataTable& Table, const UDataTable* SpawnDefinitions)
 {
-	auto Register = [this](FName Id, const auto& Row, bool bPractice)
+	TMap<FName, int32> Counts;
+	if (SpawnDefinitions && SpawnDefinitions->GetRowStruct() == FTGMonsterSpawnRow::StaticStruct())
 	{
-		if (Row.RequiredKills <= 0 || Quests.Contains(Id))
+		SpawnDefinitions->ForeachRow<FTGMonsterSpawnRow>(TEXT("SpawnCounts"), [&](FName Id, const FTGMonsterSpawnRow& Spawn)
+		{
+			if (Spawn.bEnabled && !Spawn.PoolId.IsNone() && !Spawn.MonsterClasses.IsEmpty() && Spawn.SpawnCount > 0)
+			{
+				Counts.FindOrAdd(Spawn.ObjectiveId.IsNone() ? Id : Spawn.ObjectiveId) += Spawn.SpawnCount;
+			}
+		});
+	}
+	TArray<FName> UpdatedTargets;
+	auto Register = [&](FName Id, const auto& Row, bool bPractice)
+	{
+		const FName Objective = Row.ObjectiveId.IsNone() ? Id : Row.ObjectiveId;
+		const int32* PoolCount = bPractice ? nullptr : Counts.Find(Objective);
+		const int32 Target = PoolCount ? *PoolCount : Row.RequiredKills;
+		if (Target <= 0)
 		{
 			return;
 		}
-		Quests.Add(Id, {Row.ObjectiveId.IsNone() ? Id : Row.ObjectiveId, Row.PrerequisiteQuest, bPractice});
+		if (FTGHuntQuestProgress* Existing = QuestProgress.Find(Id))
+		{
+			if (PoolCount && Existing->State != ETGHuntQuestState::Completed && Existing->RequiredKills != Target)
+			{
+				Existing->RequiredKills = Target;
+				UpdatedTargets.Add(Id);
+			}
+			return;
+		}
+		Quests.Add(Id, {Objective, Row.PrerequisiteQuest, bPractice});
 		FTGHuntQuestProgress& Progress = QuestProgress.Add(Id);
 		Progress.Title = Row.DisplayName;
-		Progress.RequiredKills = Row.RequiredKills;
+		Progress.RequiredKills = Target;
 	};
-
 	if (Table.GetRowStruct() == FTGHuntQuestRow::StaticStruct())
 	{
 		Table.ForeachRow<FTGHuntQuestRow>(TEXT("RegisterQuests"), [&](FName Id, const FTGHuntQuestRow& Row)
@@ -74,6 +88,10 @@ void UTGSpawnHistory::RegisterQuests(const UDataTable& Table)
 		});
 	}
 	RefreshQuests();
+	for (const FName Id : UpdatedTargets)
+	{
+		OnQuestChanged.Broadcast(Id, QuestProgress.FindChecked(Id));
+	}
 }
 
 bool UTGSpawnHistory::GetQuestProgress(FName QuestId, FTGHuntQuestProgress& Progress) const

@@ -97,5 +97,5 @@ private:
 	TSet<FName> WaitingRows;
 
 	bool ContainsCapsule(const FVector& Center, float Radius, float HalfHeight) const;
-	void SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row, UTGSpawnHistory& History);
+	void SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row);
 };
