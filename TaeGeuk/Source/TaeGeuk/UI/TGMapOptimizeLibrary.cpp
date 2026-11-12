@@ -1,5 +1,5 @@
 ﻿// 맵 최적화용으로 추가한 코드
-#include "TGMapOptimizeLibrary.h"
+#include "UI/TGMapOptimizeLibrary.h"
 
 #if WITH_EDITOR
 #include "Engine/Engine.h"

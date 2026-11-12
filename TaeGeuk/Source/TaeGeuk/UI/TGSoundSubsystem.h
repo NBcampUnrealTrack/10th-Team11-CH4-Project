@@ -10,7 +10,7 @@ class USoundBase;
 class AEnemyCharacter;
 class UCheonmaHealthComponent;
 
-/** 지역 (지역마다 BGM과 전역 환경음이 정해져 있음) */
+/** 지역  */
 UENUM(BlueprintType)
 enum class ETGSoundRegion : uint8
 {
@@ -22,7 +22,7 @@ enum class ETGSoundRegion : uint8
 	Gyoju2
 };
 
-/** 서브시스템이 직접 트는 소리 (플레이어 동작·적 공격 소리는 팀 캐릭터·몽타주에서 틂) */
+/** 서브시스템이 직접 트는 소리  */
 UENUM(BlueprintType)
 enum class ETGSoundCue : uint8
 {
@@ -69,6 +69,7 @@ enum class ETGDuckEvent : uint8
 	FieldCombat,
 	BossCombat,
 	Death,
+	Dialogue,
 	Count UMETA(Hidden)
 };
 
@@ -226,8 +227,6 @@ private:
 
 	float ScanTimer = 0.f;
 	double LevelUpTime = -1000.0;
-	bool bClearPlayed = false;
 	bool bPlayerDead = false;
-	FTimerHandle ClearTimer;
 	FTimerHandle UnlockTimer;
 };
