@@ -1,23 +1,23 @@
 ﻿
 #include "BTT_CheonmaGanggi.h"
 
-// 신규 HP 컴포넌트
-// 현재 프로젝트의 Public 폴더 기준 경로
+// 천마 체력 및 페이즈
 #include "CheonmaHealthComponent.h"
 
 // AI / BT
 #include "AIController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 
-// 캐릭터
+// 캐릭터 및 컴포넌트
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 
 // 애니메이션
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 
-// 월드 및 캐릭터 검색
+// 월드 및 액터 검색
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -36,10 +36,10 @@ UBTT_CheonmaGanggi::UBTT_CheonmaGanggi()
 {
 	NodeName = TEXT("Cheonma Ganggi");
 
-	// 보스별 실행 상태를 분리한다.
+	// 보스별 실행 상태 분리
 	bCreateNodeInstance = true;
 
-	// 충전 시간 확인을 위해 Tick 사용
+	// 차징 시간 확인
 	bNotifyTick = true;
 }
 
@@ -51,7 +51,7 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
-	// 이전 실행의 남은 참조 정리
+	// 이전 실행 상태 정리
 	Cleanup();
 
 	AAIController* AI = OwnerComp.GetAIOwner();
@@ -61,34 +61,40 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 		return EBTNodeResult::Failed;
 	}
 
-	ACharacter* Boss =
-		Cast<ACharacter>(AI->GetPawn());
+	ACharacter* Boss = Cast<ACharacter>(AI->GetPawn());
 
 	if (!IsValid(Boss))
 	{
 		return EBTNodeResult::Failed;
 	}
 
-	// HealthComponent에서 전환 가능 상태 검사
+	// 천마 체력 컴포넌트 확인
 	UCheonmaHealthComponent* Health =
 		Boss->FindComponentByClass<UCheonmaHealthComponent>();
 
 	if (!IsValid(Health))
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("[Ganggi] CheonmaHealthComponent Missing"));
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[Ganggi] CheonmaHealthComponent Missing")
+		);
 
 		return EBTNodeResult::Failed;
 	}
 
+	// 1페이즈에서 전환 대기 중일 때만 실행
 	if (Health->GetCurrentPhase() != 1 ||
 		!Health->IsTransitionPending() ||
 		Health->IsDead())
 	{
-		UE_LOG(LogTemp, Warning,
+		UE_LOG(
+			LogTemp,
+			Warning,
 			TEXT("[Ganggi] Invalid State Phase=%d Pending=%d"),
 			Health->GetCurrentPhase(),
-			Health->IsTransitionPending() ? 1 : 0);
+			Health->IsTransitionPending() ? 1 : 0
+		);
 
 		return EBTNodeResult::Failed;
 	}
@@ -97,11 +103,11 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 	HealthRef = Health;
 	ElapsedTime = 0.0f;
 
-	// 추격 중단
+	// 강기 중 이동 중단
 	AI->StopMovement();
 
 	// =========================================
-	// 몽타주 재생
+	// 강기 몽타주 재생
 	// =========================================
 
 	if (UAnimMontage* Montage = GanggiMontage.Get())
@@ -119,12 +125,16 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 
 				if (MontageLength > KINDA_SMALL_NUMBER)
 				{
-					// 몽타주 길이를 준비 시간에 맞춘다.
+					// 몽타주를 차징 시간에 맞춰 재생
 					const float PlayRate =
-						MontageLength / ChargeDuration;
+						MontageLength /
+						FMath::Max(ChargeDuration, 0.1f);
 
 					const float Result =
-						Anim->Montage_Play(Montage, PlayRate);
+						Anim->Montage_Play(
+							Montage,
+							PlayRate
+						);
 
 					if (Result > 0.0f)
 					{
@@ -132,16 +142,22 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 					}
 					else
 					{
-						UE_LOG(LogTemp, Warning,
-							TEXT("[Ganggi] Montage Play Failed"));
+						UE_LOG(
+							LogTemp,
+							Warning,
+							TEXT("[Ganggi] Montage Play Failed")
+						);
 					}
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Phase Transition Started"));
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Ganggi] Phase Transition Started")
+	);
 
 	return EBTNodeResult::InProgress;
 }
@@ -169,20 +185,20 @@ void UBTT_CheonmaGanggi::TickTask(
 
 	ElapsedTime += DeltaSeconds;
 
-	// 아직 충전 중이면 기다린다.
+	// 아직 차징 중
 	if (ElapsedTime < ChargeDuration)
 	{
 		return;
 	}
 
 	// =========================================
-	// 파동 및 넉백
+	// 1. 충격파 및 넉백
 	// =========================================
 
 	ExecuteShockwave();
 
 	// =========================================
-	// HP 컴포넌트에 전환 완료 요청
+	// 2. 페이즈 전환 확정
 	// =========================================
 
 	UCheonmaHealthComponent* Health = HealthRef.Get();
@@ -193,8 +209,11 @@ void UBTT_CheonmaGanggi::TickTask(
 
 	if (!bSucceeded)
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("[Ganggi] CompletePhaseTransition Failed"));
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[Ganggi] CompletePhaseTransition Failed")
+		);
 
 		Cleanup();
 
@@ -206,8 +225,26 @@ void UBTT_CheonmaGanggi::TickTask(
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Phase 2 Activated"));
+	// =========================================
+	// 3. 2페이즈 무기 표시
+	// =========================================
+
+	// HP 컴포넌트가 페이즈 전환에 성공한 후
+	// 오른손 검을 표시한다.
+	//
+	// 한 번 표시한 무기는 Cleanup이나
+	// AbortTask에서 다시 숨기지 않는다.
+	ShowPhase2Weapon();
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Ganggi] Phase 2 Activated")
+	);
+
+	// =========================================
+	// 4. 태스크 종료
+	// =========================================
 
 	Cleanup();
 
@@ -218,7 +255,7 @@ void UBTT_CheonmaGanggi::TickTask(
 }
 
 // =====================================================
-// 파동과 밀치기
+// 충격파 생성 및 플레이어 넉백
 // =====================================================
 
 void UBTT_CheonmaGanggi::ExecuteShockwave()
@@ -239,7 +276,10 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 
 	const FVector Origin = Boss->GetActorLocation();
 
-	// 파동 Niagara 출력
+	// =========================================
+	// Niagara 충격파
+	// =========================================
+
 	if (ShockwaveEffect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -255,7 +295,10 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 		);
 	}
 
-	// 월드의 캐릭터 탐색
+	// =========================================
+	// 플레이어 검색
+	// =========================================
+
 	TArray<AActor*> Characters;
 
 	UGameplayStatics::GetAllActorsOfClass(
@@ -275,7 +318,7 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 			continue;
 		}
 
-		// 플레이어만 파동 대상
+		// 플레이어만 충격파 적용
 		if (!Target->IsPlayerControlled())
 		{
 			continue;
@@ -284,7 +327,7 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 		FVector Direction =
 			Target->GetActorLocation() - Origin;
 
-		// 수평 방향만 계산
+		// 수평 방향 계산
 		Direction.Z = 0.0f;
 
 		const float Distance = Direction.Size();
@@ -294,7 +337,7 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 			continue;
 		}
 
-		// 같은 위치에 있다면 전방으로 밀어냄
+		// 같은 위치에 있으면 보스 전방으로 밀침
 		if (Distance <= KINDA_SMALL_NUMBER)
 		{
 			Direction = Boss->GetActorForwardVector();
@@ -305,9 +348,12 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 
 		const FVector LaunchVelocity =
 			Direction * KnockbackStrength +
-			FVector(0.0f, 0.0f, KnockbackUpward);
+			FVector(
+				0.0f,
+				0.0f,
+				KnockbackUpward
+			);
 
-		// 수평/수직 기존 속도를 덮어쓴다.
 		Target->LaunchCharacter(
 			LaunchVelocity,
 			true,
@@ -317,7 +363,10 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 		++KnockbackCount;
 	}
 
-	// 디버그 파동 범위
+	// =========================================
+	// 디버그 범위 표시
+	// =========================================
+
 	if (bShowDebugRadius)
 	{
 		DrawDebugSphere(
@@ -333,31 +382,106 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 		);
 	}
 
-	UE_LOG(LogTemp, Warning,
+	UE_LOG(
+		LogTemp,
+		Warning,
 		TEXT("[Ganggi] Shockwave KnockbackCount=%d"),
-		KnockbackCount);
+		KnockbackCount
+	);
 }
 
 // =====================================================
-// BT 중단
+// 2페이즈 무기 표시
+// =====================================================
+
+void UBTT_CheonmaGanggi::ShowPhase2Weapon()
+{
+	ACharacter* Boss = BossRef.Get();
+
+	if (!IsValid(Boss))
+	{
+		return;
+	}
+
+	// BP_Cheonma의 Component Tags에서
+	// Phase2Weapon으로 지정한 컴포넌트를 검색
+	const TArray<UActorComponent*> Weapons =
+		Boss->GetComponentsByTag(
+			UPrimitiveComponent::StaticClass(),
+			Phase2WeaponTag
+		);
+
+	if (Weapons.IsEmpty())
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Ganggi] Weapon Component Not Found | Tag=%s"),
+			*Phase2WeaponTag.ToString()
+		);
+
+		return;
+	}
+
+	int32 VisibleCount = 0;
+
+	for (UActorComponent* Component : Weapons)
+	{
+		UPrimitiveComponent* Weapon =
+			Cast<UPrimitiveComponent>(Component);
+
+		if (!IsValid(Weapon))
+		{
+			continue;
+		}
+
+		// 컴포넌트 자체의 표시 상태 활성화
+		Weapon->SetVisibility(true, true);
+
+		// Hidden In Game이 설정되어 있어도 표시
+		Weapon->SetHiddenInGame(false, true);
+
+		++VisibleCount;
+
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Ganggi] Phase2 Weapon Equipped: %s"),
+			*GetNameSafe(Weapon)
+		);
+	}
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Ganggi] Visible Weapon Components=%d"),
+		VisibleCount
+	);
+}
+
+// =====================================================
+// BT 태스크 중단
 // =====================================================
 
 EBTNodeResult::Type UBTT_CheonmaGanggi::AbortTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Task Aborted"));
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Ganggi] Task Aborted")
+	);
 
-	// 중단되더라도 HealthComponent의 전환 요청은
-	// 유지하므로 BT가 재진입하면 다시 시도할 수 있다.
+	// 강기가 중단되면 실행 상태만 정리
+	// 기존 전환 요청은 HealthComponent에서 유지
 	Cleanup();
 
 	return EBTNodeResult::Aborted;
 }
 
 // =====================================================
-// 정리
+// 태스크 정리
 // =====================================================
 
 void UBTT_CheonmaGanggi::Cleanup()
@@ -374,6 +498,9 @@ void UBTT_CheonmaGanggi::Cleanup()
 			Montage
 		);
 	}
+
+	// 무기는 여기서 숨기지 않는다.
+	// 강기 완료 후 2페이즈 동안 계속 유지.
 
 	ElapsedTime = 0.0f;
 
