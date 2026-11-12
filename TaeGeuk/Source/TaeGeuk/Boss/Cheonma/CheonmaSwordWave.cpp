@@ -1,6 +1,7 @@
 #include "Boss/Cheonma/CheonmaSwordWave.h"
 
 #include "Components/BoxComponent.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -27,9 +28,10 @@ ACheonmaSwordWave::ACheonmaSwordWave()
 	Movement->ProjectileGravityScale = 0.f;
 }
 
-void ACheonmaSwordWave::InitWave(float InDamage, TSubclassOf<UDamageType> InDamageTypeClass, float Range)
+void ACheonmaSwordWave::InitWave(float InDamage, TSubclassOf<UDamageType> InDamageTypeClass, float Range, float InKnockbackStrength)
 {
 	Damage = InDamage;
+	KnockbackStrength = InKnockbackStrength;
 	DamageTypeClass = InDamageTypeClass;
 
 	// 서버가 없애면 클라이언트에서도 같이 사라진다.
@@ -64,7 +66,7 @@ void ACheonmaSwordWave::HandleOverlap(UPrimitiveComponent* OverlappedComponent, 
 void ACheonmaSwordWave::HitActor(AActor* OtherActor)
 {
 	// 플레이어만 맞는다. 보스 자신과 주변의 다른 적은 지나간다.
-	const APawn* Victim = Cast<APawn>(OtherActor);
+	APawn* Victim = Cast<APawn>(OtherActor);
 	if (!Victim || !Victim->IsPlayerControlled() || HitActors.Contains(OtherActor))
 	{
 		return;
@@ -72,4 +74,11 @@ void ACheonmaSwordWave::HitActor(AActor* OtherActor)
 
 	HitActors.Add(OtherActor);
 	UGameplayStatics::ApplyDamage(OtherActor, Damage, GetInstigatorController(), GetInstigator(), DamageTypeClass);
+
+	// 보스 쪽이 아니라 검기가 날아가는 방향으로 민다. 살짝 띄워야 바닥 마찰에 바로 멈추지 않는다.
+	ACharacter* VictimCharacter = Cast<ACharacter>(Victim);
+	if (VictimCharacter && KnockbackStrength > 0.f)
+	{
+		VictimCharacter->LaunchCharacter(GetActorForwardVector() * KnockbackStrength + FVector(0.f, 0.f, KnockbackStrength * 0.25f), true, true);
+	}
 }

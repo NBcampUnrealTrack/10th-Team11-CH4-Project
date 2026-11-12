@@ -84,7 +84,7 @@ void UCheonmaSkill_Geom::FireWave(int32 WaveIndex)
 	ACheonmaSwordWave* Wave = World->SpawnActorDeferred<ACheonmaSwordWave>(WaveClass, SpawnTransform, Owner, Cast<APawn>(Owner), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Wave)
 	{
-		Wave->InitWave(WaveDamage, DamageTypeClass, WaveRange);
+		Wave->InitWave(WaveDamage, DamageTypeClass, WaveRange, WaveKnockback);
 		Wave->FinishSpawning(SpawnTransform);
 	}
 }

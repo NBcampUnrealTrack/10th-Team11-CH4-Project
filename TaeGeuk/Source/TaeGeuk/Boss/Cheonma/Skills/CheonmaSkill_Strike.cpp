@@ -38,4 +38,5 @@ UCheonmaSkill_Jang::UCheonmaSkill_Jang()
 	HitRadius = 600.f;
 	HitHalfAngle = 35.f;
 	Damage = 30.f;
+	KnockbackStrength = 900.f;
 }

@@ -41,6 +41,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	float DamagePerHit = 15.f;
 
+	// 타격마다 보스에게서 멀어지는 쪽으로 밀친다. 0이면 밀치지 않는다.
+	// 약하게 둬야 다음 타격의 범위 밖으로 밀려나지 않는다. 300이면 두 번 맞고 250 밖으로 나가 막타가 빗나갔다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	float KnockbackStrength = 150.f;
+
+	// 마지막 타격은 크게 밀친다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	float FinalKnockbackStrength = 800.f;
+
 	// 마지막 타격의 피해 타입. 기본은 넘어짐.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
 	TSubclassOf<UDamageType> FinalHitDamageType;

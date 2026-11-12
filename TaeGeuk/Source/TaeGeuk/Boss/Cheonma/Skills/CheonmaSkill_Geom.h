@@ -46,6 +46,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Geom")
 	float WaveDamage = 10.f;
 
+	// 검기에 맞으면 검기가 날아가는 방향으로 밀려난다. 0이면 밀치지 않는다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Geom")
+	float WaveKnockback = 400.f;
+
 	// 검기가 날아가는 거리.
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Geom")
 	float WaveRange = 1500.f;

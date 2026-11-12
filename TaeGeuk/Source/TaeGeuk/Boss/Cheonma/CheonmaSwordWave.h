@@ -20,7 +20,7 @@ public:
 	ACheonmaSwordWave();
 
 	// 쏜 스킬이 스폰을 끝내기 전에 부른다. 서버 전용.
-	void InitWave(float InDamage, TSubclassOf<UDamageType> InDamageTypeClass, float Range);
+	void InitWave(float InDamage, TSubclassOf<UDamageType> InDamageTypeClass, float Range, float InKnockbackStrength);
 
 protected:
 	virtual void BeginPlay() override;
@@ -39,6 +39,7 @@ private:
 	void HitActor(AActor* OtherActor);
 
 	float Damage = 0.f;
+	float KnockbackStrength = 0.f;
 	TSubclassOf<UDamageType> DamageTypeClass;
 
 	// 한 검기가 같은 플레이어를 두 번 때리지 않게 한다.
