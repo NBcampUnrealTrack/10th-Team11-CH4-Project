@@ -73,9 +73,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> AwakeningAction;
 
+	// V 호리병 입력 액션
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<class UInputAction> HealAction;
+
 	// 발도 돌진 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float DrawSwordDistance = 800.f;
+	float DrawSwordDistance = 1000.f;
 
 	// 발도 돌진 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
@@ -163,6 +167,15 @@ protected:
 	// 발도 실행 함수
 	void DrawSword();
 
+	// 발도 종료 후 카메라 회전
+	bool bIsDrawSwordCameraTurning = false;
+	float DrawSwordCameraTurnElapsed = 0.f;
+	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraStartYaw = 0.f;
+
+	// 발도 중 적 충돌 무시 설정
+	void SetDrawSwordEnemyCollisionIgnored(bool bIgnore);
+
 	// 발도 쿨타임 남은 시간
 	float DrawSwordCooldownRemainingTime = 0.f;
 
@@ -201,6 +214,26 @@ protected:
 	void ThrowKunai();
 	void SpawnKunai();
 
+	// 호리병 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealAmountRatio = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealDuration = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
+	float HealCooldown = 15.f;
+
+	// 호리병 사용 상태
+	bool bIsHealing = false;
+	float HealElapsedTime = 0.f;
+	float HealCooldownRemainingTime = 0.f;
+	float HealTotalAmount = 0.f;
+	float HealOriginalWalkSpeed = 0.f;
+
+	// 호리병 사용 함수
+	void UseHealingPotion();
+
 	// 카메라 시점 회전 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<class UInputAction> LookAction;
@@ -210,7 +243,7 @@ public:
 
 
 	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInput	) override;
 
 	// 피해 처리
 	virtual float TakeDamage(
@@ -390,11 +423,11 @@ public:
 	TObjectPtr<class UInputAction> BasicAttackAction;
 
 	// 기본 공격 쿨타임
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackCooldown = 0.5f;
+	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	//float BasicAttackCooldown = 0.5f;
 
 	// 기본 공격 쿨타임 남은 시간
-	float BasicAttackCooldownRemainingTime = 0.f;
+	//float BasicAttackCooldownRemainingTime = 0.f;
 
 	// 회피 무적 남은 시간
 	float DodgeInvincibleRemainingTime = 0.f;
@@ -484,6 +517,11 @@ public:
 	UFUNCTION()
 	void OnPlayerLevelUp(int32 NewLevel);
 
+	//회복하는 동안에만 표시할 호리병
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Item")
+	FName GourdComponentTag = TEXT("Gourd");
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> GourdMesh;
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
@@ -493,6 +531,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
 	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
+	void BeginHealing();
+	void OnHealMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	// 회복 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Animation")
+	TObjectPtr<UAnimMontage> HealMontage;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Sound")
+	TObjectPtr<USoundBase> HealSound;
+
+	// 회복할 노티파이 이름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Item|Animation")
+	FName HealNotify = TEXT("HealStart");
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	float RecoveryCancelBlendTime = 0.2f; // Recovery -> 이동 전환 시 블랜드 아웃 시간
@@ -522,11 +571,25 @@ public:
 	TObjectPtr<class USoundBase> SuccessParrySound; // 패링 성공 사운드
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
-	int32 BasicAttackComboIndex = 0; // 현재 몇타째인지 체크
+	int32 BasicAttackComboIndex = INDEX_NONE; // 이 전에 몇번째 콤보였는지 체크 (Index_None = 없음)
 	
-	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = -1)
+	int32 QueuedComboIndex = INDEX_NONE; // 다음 콤보 공격 예약을 한 콤보공격 색션의 번호 (IndexNone = 없음)
 	int32 GetBasicAttackIndex() const; // 위 변수 Getter
 	FName GetBasicAttackSection() const; // 현재 재생중인 공격 몽타주 색션 getter
+
+	// 콤보 이어질 시간 초
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
+	float ComboResetTime = 1.0f;
+
+	// 마지막으로 기본 공격한 시간 체크
+	float LastBasicAttackInputTime = -1000.f;
+
+	// 지정한 타부터 기본 공격 몽타주 재생
+	void StartBasicAttack(int32 Index);
+
+	// 콤보 섹션의 복귀 섹션 이름 (Attack1 → Attack1_Recovery)
+	FName GetRecoverySectionName(int32 Index) const;
+
 	// 기본 공격 3타 끝나면 콤보 초기화
 	void OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted);
 	//몽타주랑 사운드 재생
