@@ -276,13 +276,6 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			// 적과의 이동 충돌 복구
 			SetDrawSwordEnemyCollisionIgnored(false);
 
-			// 카메라 180도 회전 시작
-			if (Controller)
-			{
-				DrawSwordCameraStartYaw = Controller->GetControlRotation().Yaw;
-				DrawSwordCameraTurnElapsed = 0.f;
-				bIsDrawSwordCameraTurning = true;
-			}
 
 			// 돌진 종료 후 공격 대기 시작
 			DrawSwordAttackDelayRemainingTime = 0.2f;
@@ -304,6 +297,14 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 
 			// 발도 공격 판정 실행
 			ApplyDrawSwordDamage();
+
+			// 적중했을 때만 카메라 180도 회전
+			if (bDrawSwordHit && Controller)
+			{
+				DrawSwordCameraStartYaw = Controller->GetControlRotation().Yaw;
+				DrawSwordCameraTurnElapsed = 0.f;
+				bIsDrawSwordCameraTurning = true;
+			}
 		}
 	}
 
@@ -773,6 +774,7 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 돌진 시간 초기화 및 시작
 	DrawSwordElapsedTime = 0.f;
+	bDrawSwordHit = false;
 
 	// 발도 중 적과의 이동 충돌 무시
 	SetDrawSwordEnemyCollisionIgnored(true);
@@ -893,6 +895,8 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 				nullptr
 			);
 
+			bDrawSwordHit = true;
+
 			UE_LOG(LogTemp, Warning,
 				TEXT("[DrawSword] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
 				*Enemy->GetName(),
@@ -923,6 +927,8 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 			this,
 			nullptr
 		);
+
+		bDrawSwordHit = true;
 
 		UE_LOG(LogTemp, Warning,
 			TEXT("[DrawSword] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
@@ -1094,6 +1100,9 @@ void ATGPlayerCharacter::ThrowKunai()
 		KunaiCooldownRemainingTime,
 		KunaiCooldown
 	);
+
+	// 쿠나이 시전 중 실제 점프
+	LaunchCharacter(FVector(0.f, 0.f, 500.f), false, true);
 
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
