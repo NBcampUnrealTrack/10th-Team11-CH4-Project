@@ -5,6 +5,7 @@
 #include "Engine/DataTable.h"
 #include "TGSpawnHistory.generated.h"
 
+class AEnemyCharacter;
 class UDataTable;
 
 USTRUCT(BlueprintType)
@@ -82,7 +83,7 @@ public:
 	void SkipPractice();
 	bool WasPracticeSkipped() const { return bPracticeSkipped; }
 	bool Consume(const AActor& Pool, FName RowId);
-	void RecordHuntKill();
+	void RecordHuntKill(const AEnemyCharacter& Enemy);
 
 private:
 	TMap<FString, TSet<FName>> FiredRows;

@@ -1,5 +1,7 @@
 ﻿#include "MonsterSpawn/TGSpawnHistory.h"
 
+#include "Enemy/MidBoss/MidBossCharacter.h"
+
 #include "Kismet/GameplayStatics.h"
 #include "MonsterSpawn/TGMonsterSpawnPool.h"
 
@@ -11,7 +13,12 @@ bool UTGSpawnHistory::Consume(const AActor& Pool, FName RowId)
 	return !bAlreadyFired;
 }
 
-void UTGSpawnHistory::RecordHuntKill()
+namespace
+{
+	const FName MidBossObjective(TEXT("VillageQuest03"));
+}
+
+void UTGSpawnHistory::RecordHuntKill(const AEnemyCharacter& Enemy)
 {
 	for (const auto& Entry : Quests)
 	{
@@ -21,6 +28,10 @@ void UTGSpawnHistory::RecordHuntKill()
 		}
 
 		const FName ObjectiveId = Entry.Value.Objective;
+		if (ObjectiveId == MidBossObjective && !Enemy.IsA<AMidBossCharacter>())
+		{
+			continue;
+		}
 		const int32 TotalKills = ++KillCounts.FindOrAdd(ObjectiveId);
 		RefreshQuests();
 		OnKillCountChanged.Broadcast(ObjectiveId, TotalKills);
@@ -51,7 +62,7 @@ void UTGSpawnHistory::RegisterQuests(const UDataTable& Table, const UDataTable* 
 	{
 		const FName Objective = Row.ObjectiveId.IsNone() ? Id : Row.ObjectiveId;
 		const int32* PoolCount = bPractice ? nullptr : Counts.Find(Objective);
-		const int32 Target = PoolCount ? *PoolCount : Row.RequiredKills;
+		const int32 Target = Objective == MidBossObjective ? 1 : (PoolCount ? *PoolCount : Row.RequiredKills);
 		if (Target <= 0)
 		{
 			return;
