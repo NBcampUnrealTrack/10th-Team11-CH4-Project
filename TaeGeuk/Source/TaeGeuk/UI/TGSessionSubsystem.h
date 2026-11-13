@@ -71,6 +71,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	TArray<FName> TakeCarriedGear();
 
+	/** 맵을 옮길 때 기 게이지 값을 맡김 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Session")
+	void SetCarriedQi(float Qi);
+
+	/** 맡긴 기가 있는지 */
+	UFUNCTION(BlueprintPure, Category = "UI|Session")
+	bool HasCarriedQi() const;
+
+	/** 맡긴 기를 꺼냄 (꺼내면 비움, 없으면 -1) */
+	UFUNCTION(BlueprintCallable, Category = "UI|Session")
+	float TakeCarriedQi();
+
 	/** 기록(시간·처치·각성·사망)과 받은 장비를 처음으로 (설정은 그대로) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void ResetRecord();
@@ -98,6 +110,7 @@ private:
 	int32 Deaths = 0;
 	TSet<FName> OwnedItems;
 	TArray<FName> CarriedGear;
+	float CarriedQi = -1.f;
 	float MasterVolume = 1.f;
 	bool bShowDamageNumbers = true;
 };
