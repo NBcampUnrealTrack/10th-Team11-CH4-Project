@@ -1,237 +1,190 @@
 ﻿
 #include "BTT_CheonmaGanggi.h"
 
-// 신규 HP 컴포넌트
-// 현재 프로젝트의 Public 폴더 기준 경로
-#include "CheonmaHealthComponent.h"
-
-// AI / BT
 #include "AIController.h"
-#include "BehaviorTree/BehaviorTreeComponent.h"
-
-// 캐릭터
-#include "GameFramework/Character.h"
-#include "Components/SkeletalMeshComponent.h"
-
-// 애니메이션
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-
-// 월드 및 캐릭터 검색
+#include "BehaviorTree/BehaviorTreeComponent.h"
+#include "CheonmaHealthComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
-#include "Kismet/GameplayStatics.h"
-
-// 디버그
-#include "DrawDebugHelpers.h"
-
-// Niagara
-#include "NiagaraSystem.h"
+#include "GameFramework/Character.h"
 #include "NiagaraFunctionLibrary.h"
-
-// =====================================================
-// 생성자
-// =====================================================
+#include "NiagaraSystem.h"
 
 UBTT_CheonmaGanggi::UBTT_CheonmaGanggi()
 {
 	NodeName = TEXT("Cheonma Ganggi");
 
-	// 보스별 실행 상태를 분리한다.
+	// 각 AI가 독립적으로 실행 상태를 관리한다.
 	bCreateNodeInstance = true;
-
-	// 충전 시간 확인을 위해 Tick 사용
 	bNotifyTick = true;
+	bNotifyTaskFinished = true;
 }
-
-// =====================================================
-// 강기 시작
-// =====================================================
 
 EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
-	// 이전 실행의 남은 참조 정리
-	Cleanup();
-
 	AAIController* AI = OwnerComp.GetAIOwner();
+	ACharacter* Boss = AI
+		? Cast<ACharacter>(AI->GetPawn())
+		: nullptr;
 
-	if (!IsValid(AI))
+	if (!IsValid(Boss) || !Boss->HasAuthority())
 	{
 		return EBTNodeResult::Failed;
 	}
 
-	ACharacter* Boss =
-		Cast<ACharacter>(AI->GetPawn());
-
-	if (!IsValid(Boss))
-	{
-		return EBTNodeResult::Failed;
-	}
-
-	// HealthComponent에서 전환 가능 상태 검사
 	UCheonmaHealthComponent* Health =
 		Boss->FindComponentByClass<UCheonmaHealthComponent>();
 
-	if (!IsValid(Health))
+	if (!Health || Health->IsDead() ||
+		Health->GetCurrentPhase() != 1)
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("[Ganggi] CheonmaHealthComponent Missing"));
-
 		return EBTNodeResult::Failed;
 	}
 
-	if (Health->GetCurrentPhase() != 1 ||
-		!Health->IsTransitionPending() ||
-		Health->IsDead())
+	if (!GanggiMontage || MontagePlayRate <= 0.0f ||
+		TotalDuration <= 0.0f ||
+		ChargeStartTime < 0.0f ||
+		ExplosionTime <= ChargeStartTime ||
+		ExplosionTime >= TotalDuration)
 	{
 		UE_LOG(LogTemp, Warning,
-			TEXT("[Ganggi] Invalid State Phase=%d Pending=%d"),
-			Health->GetCurrentPhase(),
-			Health->IsTransitionPending() ? 1 : 0);
-
+			TEXT("[Ganggi] Invalid montage or timing settings"));
 		return EBTNodeResult::Failed;
 	}
 
-	BossRef = Boss;
-	HealthRef = Health;
-	ElapsedTime = 0.0f;
+	BossCharacter = Boss;
+	StartWorldTime = Boss->GetWorld()->GetTimeSeconds();
 
-	// 추격 중단
-	AI->StopMovement();
+	bChargeStarted = false;
+	bExplosionTriggered = false;
 
-	// =========================================
-	// 몽타주 재생
-	// =========================================
+	// 원본 애니메이션 속도로 재생
+	const float PlayedDuration =
+		Boss->PlayAnimMontage(
+			GanggiMontage.Get(),
+			MontagePlayRate
+		);
 
-	if (UAnimMontage* Montage = GanggiMontage.Get())
+	if (PlayedDuration <= 0.0f)
 	{
-		USkeletalMeshComponent* Mesh = Boss->GetMesh();
-
-		if (IsValid(Mesh))
-		{
-			UAnimInstance* Anim = Mesh->GetAnimInstance();
-
-			if (IsValid(Anim))
-			{
-				const float MontageLength =
-					Montage->GetPlayLength();
-
-				if (MontageLength > KINDA_SMALL_NUMBER)
-				{
-					// 몽타주 길이를 준비 시간에 맞춘다.
-					const float PlayRate =
-						MontageLength / ChargeDuration;
-
-					const float Result =
-						Anim->Montage_Play(Montage, PlayRate);
-
-					if (Result > 0.0f)
-					{
-						AnimRef = Anim;
-					}
-					else
-					{
-						UE_LOG(LogTemp, Warning,
-							TEXT("[Ganggi] Montage Play Failed"));
-					}
-				}
-			}
-		}
+		BossCharacter.Reset();
+		return EBTNodeResult::Failed;
 	}
 
 	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Phase Transition Started"));
+		TEXT("[Ganggi] Started. Explosion=%.2f, End=%.2f"),
+		ExplosionTime, TotalDuration);
 
 	return EBTNodeResult::InProgress;
 }
-
-// =====================================================
-// 강기 진행
-// =====================================================
 
 void UBTT_CheonmaGanggi::TickTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory,
 	float DeltaSeconds)
 {
-	if (!BossRef.IsValid() || !HealthRef.IsValid())
+	ACharacter* Boss = BossCharacter.Get();
+
+	if (!IsValid(Boss) || !Boss->GetWorld())
 	{
-		Cleanup();
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Failed
-		);
-
+		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
-	ElapsedTime += DeltaSeconds;
+	UWorld* World = Boss->GetWorld();
 
-	// 아직 충전 중이면 기다린다.
-	if (ElapsedTime < ChargeDuration)
+	const float ElapsedTime =
+		World->GetTimeSeconds() - StartWorldTime;
+
+	// 7.30초: 충전 이펙트
+	if (!bChargeStarted &&
+		ElapsedTime >= ChargeStartTime)
 	{
-		return;
+		bChargeStarted = true;
+		StartCharging();
 	}
 
-	// =========================================
-	// 파동 및 넉백
-	// =========================================
+	// 8.90초: 충격파 발동 (한 번만)
+	if (!bExplosionTriggered &&
+		ElapsedTime >= ExplosionTime)
+	{
+		bExplosionTriggered = true;
+		ExecuteShockwave();
+	}
 
-	ExecuteShockwave();
+	// 10.33초: 페이즈 전환 완료
+	if (ElapsedTime >= TotalDuration)
+	{
+		UCheonmaHealthComponent* Health =
+			Boss->FindComponentByClass<
+			UCheonmaHealthComponent>();
 
-	// =========================================
-	// HP 컴포넌트에 전환 완료 요청
-	// =========================================
+		if (!Health || Health->IsDead())
+		{
+			FinishLatentTask(
+				OwnerComp, EBTNodeResult::Failed);
+			return;
+		}
 
-	UCheonmaHealthComponent* Health = HealthRef.Get();
-
-	const bool bSucceeded =
-		IsValid(Health) &&
 		Health->CompletePhaseTransition();
 
-	if (!bSucceeded)
-	{
-		UE_LOG(LogTemp, Error,
-			TEXT("[Ganggi] CompletePhaseTransition Failed"));
+		UE_LOG(LogTemp, Warning,
+			TEXT("[Ganggi] Finished. CurrentPhase=%d"),
+			Health->GetCurrentPhase());
 
-		Cleanup();
+		const bool bSuccess =
+			Health->GetCurrentPhase() >= 2;
 
 		FinishLatentTask(
 			OwnerComp,
-			EBTNodeResult::Failed
+			bSuccess
+			? EBTNodeResult::Succeeded
+			: EBTNodeResult::Failed
 		);
-
-		return;
 	}
-
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Phase 2 Activated"));
-
-	Cleanup();
-
-	FinishLatentTask(
-		OwnerComp,
-		EBTNodeResult::Succeeded
-	);
 }
 
-// =====================================================
-// 파동과 밀치기
-// =====================================================
-
-void UBTT_CheonmaGanggi::ExecuteShockwave()
+void UBTT_CheonmaGanggi::StartCharging()
 {
-	ACharacter* Boss = BossRef.Get();
+	ACharacter* Boss = BossCharacter.Get();
 
 	if (!IsValid(Boss))
 	{
 		return;
 	}
 
-	UWorld* World = Boss->GetWorld();
+	if (ChargeEffect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(
+			ChargeEffect.Get(),
+			Boss->GetMesh(),
+			NAME_None,
+			FVector::ZeroVector,
+			FRotator::ZeroRotator,
+			EAttachLocation::KeepRelativeOffset,
+			true
+		);
+	}
 
+	UE_LOG(LogTemp, Log,
+		TEXT("[Ganggi] Charging started at %.2fs"),
+		ChargeStartTime);
+}
+
+void UBTT_CheonmaGanggi::ExecuteShockwave()
+{
+	ACharacter* Boss = BossCharacter.Get();
+
+	if (!IsValid(Boss) || !Boss->HasAuthority())
+	{
+		return;
+	}
+
+	UWorld* World = Boss->GetWorld();
 	if (!World)
 	{
 		return;
@@ -239,145 +192,124 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 
 	const FVector Origin = Boss->GetActorLocation();
 
-	// 파동 Niagara 출력
-	if (ShockwaveEffect)
+	// 폭발 파티클
+	if (ExplosionEffect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 			World,
-			ShockwaveEffect.Get(),
-			Origin,
-			FRotator::ZeroRotator,
-			FVector(1.0f),
-			true,
-			true,
-			ENCPoolMethod::None,
-			false
+			ExplosionEffect.Get(),
+			Origin
 		);
 	}
 
-	// 월드의 캐릭터 탐색
-	TArray<AActor*> Characters;
+	// Pawn 타입을 반경 내에서 탐색
+	TArray<FOverlapResult> Overlaps;
 
-	UGameplayStatics::GetAllActorsOfClass(
-		World,
-		ACharacter::StaticClass(),
-		Characters
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(Boss);
+
+	const FCollisionShape Sphere =
+		FCollisionShape::MakeSphere(KnockbackRadius);
+
+	World->OverlapMultiByObjectType(
+		Overlaps,
+		Origin,
+		FQuat::Identity,
+		ObjectParams,
+		Sphere,
+		QueryParams
 	);
 
-	int32 KnockbackCount = 0;
+	TSet<AActor*> ProcessedActors;
 
-	for (AActor* Actor : Characters)
+	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		ACharacter* Target = Cast<ACharacter>(Actor);
+		AActor* Victim = Overlap.GetActor();
 
-		if (!IsValid(Target) || Target == Boss)
+		if (!IsValid(Victim) ||
+			Victim == Boss ||
+			ProcessedActors.Contains(Victim))
 		{
 			continue;
 		}
 
-		// 플레이어만 파동 대상
-		if (!Target->IsPlayerControlled())
+		ProcessedActors.Add(Victim);
+
+		ACharacter* TargetCharacter =
+			Cast<ACharacter>(Victim);
+
+		if (!TargetCharacter)
 		{
 			continue;
 		}
 
+		// 보스에게서 멀어지는 방향
 		FVector Direction =
-			Target->GetActorLocation() - Origin;
+			TargetCharacter->GetActorLocation() - Origin;
 
-		// 수평 방향만 계산
 		Direction.Z = 0.0f;
+		Direction = Direction.GetSafeNormal();
 
-		const float Distance = Direction.Size();
-
-		if (Distance > ShockwaveRadius)
-		{
-			continue;
-		}
-
-		// 같은 위치에 있다면 전방으로 밀어냄
-		if (Distance <= KINDA_SMALL_NUMBER)
+		if (Direction.IsNearlyZero())
 		{
 			Direction = Boss->GetActorForwardVector();
 			Direction.Z = 0.0f;
+			Direction.Normalize();
 		}
-
-		Direction = Direction.GetSafeNormal();
 
 		const FVector LaunchVelocity =
 			Direction * KnockbackStrength +
-			FVector(0.0f, 0.0f, KnockbackUpward);
+			FVector::UpVector * UpwardStrength;
 
-		// 수평/수직 기존 속도를 덮어쓴다.
-		Target->LaunchCharacter(
+		TargetCharacter->LaunchCharacter(
 			LaunchVelocity,
 			true,
 			true
 		);
-
-		++KnockbackCount;
-	}
-
-	// 디버그 파동 범위
-	if (bShowDebugRadius)
-	{
-		DrawDebugSphere(
-			World,
-			Origin,
-			ShockwaveRadius,
-			32,
-			FColor(160, 50, 200),
-			false,
-			2.0f,
-			0,
-			3.0f
-		);
 	}
 
 	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Shockwave KnockbackCount=%d"),
-		KnockbackCount);
+		TEXT("[Ganggi] Shockwave at %.2fs"),
+		ExplosionTime);
 }
-
-// =====================================================
-// BT 중단
-// =====================================================
 
 EBTNodeResult::Type UBTT_CheonmaGanggi::AbortTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Task Aborted"));
-
-	// 중단되더라도 HealthComponent의 전환 요청은
-	// 유지하므로 BT가 재진입하면 다시 시도할 수 있다.
-	Cleanup();
+	StopGanggiMontage();
+	BossCharacter.Reset();
 
 	return EBTNodeResult::Aborted;
 }
 
-// =====================================================
-// 정리
-// =====================================================
-
-void UBTT_CheonmaGanggi::Cleanup()
+void UBTT_CheonmaGanggi::OnTaskFinished(
+	UBehaviorTreeComponent& OwnerComp,
+	uint8* NodeMemory,
+	EBTNodeResult::Type TaskResult)
 {
-	UAnimInstance* Anim = AnimRef.Get();
-	UAnimMontage* Montage = GanggiMontage.Get();
-
-	if (IsValid(Anim) &&
-		IsValid(Montage) &&
-		Anim->Montage_IsActive(Montage))
+	if (TaskResult != EBTNodeResult::Succeeded)
 	{
-		Anim->Montage_Stop(
-			0.2f,
-			Montage
-		);
+		StopGanggiMontage();
 	}
 
-	ElapsedTime = 0.0f;
+	BossCharacter.Reset();
 
-	BossRef.Reset();
-	AnimRef.Reset();
-	HealthRef.Reset();
+	Super::OnTaskFinished(
+		OwnerComp, NodeMemory, TaskResult);
+}
+
+void UBTT_CheonmaGanggi::StopGanggiMontage()
+{
+	ACharacter* Boss = BossCharacter.Get();
+
+	if (!IsValid(Boss) || !GanggiMontage)
+	{
+		return;
+	}
+
+	Boss->StopAnimMontage(GanggiMontage.Get());
 }

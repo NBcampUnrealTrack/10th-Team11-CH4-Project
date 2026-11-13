@@ -34,6 +34,10 @@ AEnemyCharacter::AEnemyCharacter()
 	GetCharacterMovement()->bUseControllerDesiredRotation = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
 	GetCharacterMovement()->MaxWalkSpeed = 400.f;
+
+	// 적이 플레이어 뒤에 붙어도 카메라 암이 막혀서 당겨지지 않게 한다.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 }
 
 void AEnemyCharacter::BeginPlay()
@@ -103,7 +107,7 @@ bool AEnemyCharacter::TryAttack(AActor* Target)
 
 	WindupTime = FMath::Max(WindupTime, KINDA_SMALL_NUMBER);
 
-	Multicast_PlayAttackMontage();
+	Multicast_PlayAttackMontage(AttackMontage);
 	Multicast_SetTelegraph(true, WindupTime);
 
 	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &AEnemyCharacter::DoAttackHit, WindupTime, false);
@@ -133,7 +137,7 @@ void AEnemyCharacter::CancelAttack()
 		Multicast_SetTelegraph(false, 0.f);
 	}
 
-	Multicast_StopAttackMontage();
+	Multicast_StopAttackMontage(AttackMontage);
 	FinishAttack(true);
 }
 
@@ -150,19 +154,26 @@ void AEnemyCharacter::DoAttackHit()
 {
 	Multicast_SetTelegraph(false, 0.f);
 
+	ApplyAttackHit(AttackHitRadius, AttackHitHalfAngle, AttackDamage);
+
+	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AEnemyCharacter::FinishAttack, false), FMath::Max(AttackRecoveryTime, KINDA_SMALL_NUMBER), false);
+}
+
+int32 AEnemyCharacter::ApplyAttackHit(float Radius, float HalfAngle, float Damage)
+{
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		return;
+		return 0;
 	}
 
 	const FVector Origin = GetActorLocation();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AttackHitHalfAngle));
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(HalfAngle));
 
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EnemyAttack), false, this);
-	World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), Params);
+	World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
 
 	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(World);
 
@@ -177,7 +188,7 @@ void AEnemyCharacter::DoAttackHit()
 			continue;
 		}
 
-		if (AttackHitHalfAngle < 180.f)
+		if (HalfAngle < 180.f)
 		{
 			const FVector ToVictim = (Victim->GetActorLocation() - Origin).GetSafeNormal2D();
 			if (FVector::DotProduct(Forward, ToVictim) < MinDot)
@@ -186,17 +197,17 @@ void AEnemyCharacter::DoAttackHit()
 			}
 		}
 
-		UGameplayStatics::ApplyDamage(Victim, AttackDamage, GetController(), this, AttackDamageTypeClass);
+		UGameplayStatics::ApplyDamage(Victim, Damage, GetController(), this, AttackDamageTypeClass);
 		HitActors.Add(Victim);
 	}
 
 	if (bDrawDebug)
 	{
 		const FColor Color = HitActors.Num() > 0 ? FColor::Red : FColor::Yellow;
-		DrawDebugCone(World, Origin, Forward, AttackHitRadius, FMath::DegreesToRadians(AttackHitHalfAngle), FMath::DegreesToRadians(5.f), 16, Color, false, 1.f, 0, 2.f);
+		DrawDebugCone(World, Origin, Forward, Radius, FMath::DegreesToRadians(HalfAngle), FMath::DegreesToRadians(5.f), 16, Color, false, 1.f, 0, 2.f);
 	}
 
-	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AEnemyCharacter::FinishAttack, false), FMath::Max(AttackRecoveryTime, KINDA_SMALL_NUMBER), false);
+	return HitActors.Num();
 }
 
 void AEnemyCharacter::FinishAttack(bool bInterrupted)
@@ -358,6 +369,14 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 
+	APawn* InstigatorPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+	AActor* Attacker = InstigatorPawn ? InstigatorPawn : DamageCauser;
+	AEnemyAIController* EnemyController = Cast<AEnemyAIController>(GetController());
+	if (EnemyController)
+	{
+		EnemyController->NotifyDamagedBy(Attacker);
+	}
+
 	bool bPoiseBroken = true;
 	if (MaxPoise > 0.f)
 	{
@@ -376,7 +395,7 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 	if (bStaggered)
 	{
 		// 같은 프레임의 BT 요청은 우선순위가 높은 경직 브랜치가 이기므로 순서는 관례로만 지킨다.
-		if (AEnemyAIController* EnemyController = Cast<AEnemyAIController>(GetController()))
+		if (EnemyController)
 		{
 			EnemyController->NotifyHitStun(StaggerDuration);
 		}
@@ -385,14 +404,9 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 		// 넉백을 꺼 둔 경우에도 경직 중에 백스텝이 계속 미끄러지지 않게 먼저 멈춘다. 넉백이 새 대시를 걸 수 있는 것도 이 덕분이다.
 		StopDash();
 
-		if (KnockbackDistance > 0.f)
+		if (KnockbackDistance > 0.f && Attacker)
 		{
-			const APawn* InstigatorPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr;
-			const AActor* Attacker = InstigatorPawn ? InstigatorPawn : DamageCauser;
-			if (Attacker)
-			{
-				StartDash(GetActorLocation() - Attacker->GetActorLocation(), KnockbackDistance, KnockbackDuration, EEnemyDashKind::Knockback, 0.f);
-			}
+			StartDash(GetActorLocation() - Attacker->GetActorLocation(), KnockbackDistance, KnockbackDuration, EEnemyDashKind::Knockback, 0.f);
 		}
 
 		NextStaggerTime = Now + StaggerDuration + StaggerCooldown;
@@ -433,7 +447,7 @@ void AEnemyCharacter::RestoreOverlay()
 	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
-void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation()
+void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation(UAnimMontage* Montage)
 {
 	// Unreliable이라 Reliable인 Multicast_Die보다 늦게 도착하면 죽음 몽타주를 덮는다.
 	if (bDead)
@@ -441,17 +455,17 @@ void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation()
 		return;
 	}
 
-	if (AttackMontage)
+	if (Montage)
 	{
-		PlayAnimMontage(AttackMontage);
+		PlayAnimMontage(Montage);
 	}
 }
 
-void AEnemyCharacter::Multicast_StopAttackMontage_Implementation()
+void AEnemyCharacter::Multicast_StopAttackMontage_Implementation(UAnimMontage* Montage)
 {
-	if (AttackMontage)
+	if (Montage)
 	{
-		StopAnimMontage(AttackMontage);
+		StopAnimMontage(Montage);
 	}
 }
 

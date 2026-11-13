@@ -4,7 +4,7 @@
 #include "Boss/Cheonma/CheonmaSkill.h"
 #include "CheonmaSkill_Strike.generated.h"
 
-// 준비시간 뒤 한 번 크게 치는 스킬. 군림보, 천마장, 천마검이 이 형태다.
+// 준비시간 뒤 한 번 크게 치는 스킬. 군림보, 천마장이 이 형태다.
 // 기본값은 기획 표 기준이고, 피해량(+ 15, ++ 30, +++ 50)은 임시값이다.
 UCLASS(Abstract)
 class TAEGEUK_API UCheonmaSkill_Strike : public UCheonmaSkill
@@ -60,16 +60,4 @@ class TAEGEUK_API UCheonmaSkill_Jang : public UCheonmaSkill_Strike
 
 public:
 	UCheonmaSkill_Jang();
-};
-
-// 천마검: 준비 1초, 넓은 범위로 검기.
-// BT 조건: 2페이즈, 쿨 12초, DistanceToTarget 1500 이하.
-// 지금은 넓은 부채꼴 즉시 판정이다. 날아가는 검기가 필요하면 투사체로 바꾼다.
-UCLASS()
-class TAEGEUK_API UCheonmaSkill_Geom : public UCheonmaSkill_Strike
-{
-	GENERATED_BODY()
-
-public:
-	UCheonmaSkill_Geom();
 };
