@@ -1,4 +1,5 @@
 #include "UI/TGMainMenuWidget.h"
+#include "UI/TGDisplaySettingsWidget.h"
 #include "UI/TGPrologueWidget.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
@@ -414,6 +415,10 @@ void UTGMainMenuWidget::BuildTree()
 	DamageTextSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 	DamageTextSlot->SetVerticalAlignment(VAlign_Center);
 	Settings->AddChildToVerticalBox(DamageRow);
+
+	// 화면 (해상도 · 화면 모드 · 적용)
+	Settings->AddChildToVerticalBox(WidgetTree->ConstructWidget<UTGDisplaySettingsWidget>(UTGDisplaySettingsWidget::StaticClass(), TEXT("DisplaySettings")))
+		->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
 	Settings->AddChildToVerticalBox(MakeText(WidgetTree, BodyFont, 16, InkSoft, LOCTEXT("SettingsClose", "ESC  닫기"), ETextJustify::Right))->SetPadding(FMargin(0.f, 26.f, 0.f, 0.f));
 
 	// 어둠 (처음과 시작할 때)
