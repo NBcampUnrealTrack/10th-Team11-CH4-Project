@@ -1,4 +1,5 @@
 ﻿#include "UI/TGMenuWidget.h"
+#include "UI/TGDisplaySettingsWidget.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -481,6 +482,10 @@ void UTGMenuWidget::BuildPause(UCanvasPanel* Canvas)
 	DamageTextSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 	DamageTextSlot->SetVerticalAlignment(VAlign_Center);
 	Settings->AddChildToVerticalBox(DamageRow);
+
+	// 화면 (해상도 · 화면 모드 · 적용)
+	Settings->AddChildToVerticalBox(WidgetTree->ConstructWidget<UTGDisplaySettingsWidget>(UTGDisplaySettingsWidget::StaticClass(), TEXT("DisplaySettings")))
+		->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
 }
 
 void UTGMenuWidget::BuildDeath(UCanvasPanel* Canvas)
