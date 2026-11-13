@@ -18,6 +18,8 @@
 #include "UI/TGSessionSubsystem.h"
 #include "TGPlayerCharacter.h"
 #include "UI/TGSoundSubsystem.h"
+#include "UI/TGCameraSmoothModifier.h"
+#include "Camera/PlayerCameraManager.h"
 #include "CheonmaHealthComponent.h"
 #include "Component/TGEquipmentComponent.h"
 #include "Enemy/EnemyCharacter.h"
@@ -640,6 +642,17 @@ void ATGHUD::BeginPlay()
 	}
 
 	APlayerController* PlayerController = GetOwningPlayerController();
+
+	// 카메라 충돌 보정 (뒤쪽 지형에 걸렸다 풀릴 때 화면이 튀지 않게)
+	if (bSmoothCameraCollision && PlayerController && PlayerController->PlayerCameraManager)
+	{
+		if (UTGCameraSmoothModifier* Smooth = Cast<UTGCameraSmoothModifier>(PlayerController->PlayerCameraManager->AddNewCameraModifier(UTGCameraSmoothModifier::StaticClass())))
+		{
+			Smooth->PullInSpeed = CameraPullInSpeed;
+			Smooth->PullOutSpeed = CameraPullOutSpeed;
+		}
+	}
+
 	if (!PlayerController || !HUDWidgetClass)
 	{
 		return;

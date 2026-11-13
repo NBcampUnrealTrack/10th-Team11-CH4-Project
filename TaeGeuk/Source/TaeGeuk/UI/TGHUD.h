@@ -220,6 +220,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	float PhaseInkMontageWait = 2.f;
 
+	/** 카메라 충돌 보정 (끄면 엔진 기본 스프링암 그대로) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
+	bool bSmoothCameraCollision = true;
+
+	/** 장애물에 걸릴 때 · 풀릴 때 카메라 거리 빠르기 (0 = 즉시) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
+	float CameraPullInSpeed = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
+	float CameraPullOutSpeed = 4.f;
+
 	/** 알림 띠 위젯 클래스  */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	TSubclassOf<UTGNoticeWidget> NoticeWidgetClass;
