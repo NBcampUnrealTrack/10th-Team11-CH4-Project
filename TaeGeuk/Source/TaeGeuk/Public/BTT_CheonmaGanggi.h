@@ -6,24 +6,9 @@
 #include "BTT_CheonmaGanggi.generated.h"
 
 class ACharacter;
-class UAnimInstance;
-class UAnimMontage;
 class UNiagaraSystem;
-class UCheonmaHealthComponent;
+class UAnimMontage;
 
-/**
- * 천마 강기 - 2페이즈 전환 BT Task
- *
- * BT의 ShouldPhaseTransition 조건으로 실행을 제어한다.
- *
- * 동작:
- * 1. 천마 이동 중지
- * 2. 강기 몽타주 재생
- * 3. 5초 차징
- * 4. 충격파 및 플레이어 넉백
- * 5. HP 컴포넌트에 페이즈 전환 완료 요청
- * 6. 성공 시 2페이즈 무기 표시 및 유지
- */
 UCLASS()
 class TAEGEUK_API UBTT_CheonmaGanggi : public UBTTaskNode
 {
@@ -35,64 +20,71 @@ public:
 protected:
 	virtual EBTNodeResult::Type ExecuteTask(
 		UBehaviorTreeComponent& OwnerComp,
-		uint8* NodeMemory
-	) override;
+		uint8* NodeMemory) override;
 
 	virtual void TickTask(
 		UBehaviorTreeComponent& OwnerComp,
 		uint8* NodeMemory,
-		float DeltaSeconds
-	) override;
+		float DeltaSeconds) override;
 
 	virtual EBTNodeResult::Type AbortTask(
 		UBehaviorTreeComponent& OwnerComp,
-		uint8* NodeMemory
-	) override;
+		uint8* NodeMemory) override;
 
-	// 강기 준비 애니메이션
+	virtual void OnTaskFinished(
+		UBehaviorTreeComponent& OwnerComp,
+		uint8* NodeMemory,
+		EBTNodeResult::Type TaskResult) override;
+
+	// 강기 전체 몽타주
 	UPROPERTY(EditAnywhere, Category = "Ganggi|Animation")
-	TObjectPtr<UAnimMontage> GanggiMontage = nullptr;
+	TObjectPtr<UAnimMontage> GanggiMontage;
 
-	// 강기 차징 시간
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Timing",
-		meta = (ClampMin = "0.1"))
-	float ChargeDuration = 5.0f;
+	// 몽타주 원본 속도 유지
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Animation")
+	float MontagePlayRate = 1.0f;
 
-	// 충격파 범위
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
-		meta = (ClampMin = "0.0"))
-	float ShockwaveRadius = 750.0f;
+	// 전체 실행 시간
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Timing")
+	float TotalDuration = 10.33f;
+
+	// 기 충전 이펙트 시작
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Timing")
+	float ChargeStartTime = 7.30f;
+
+	// 충격파가 터지는 시간
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Timing")
+	float ExplosionTime = 8.90f;
+
+	// 기 충전 이펙트
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Effects")
+	TObjectPtr<UNiagaraSystem> ChargeEffect;
+
+	// 폭발 이펙트
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Effects")
+	TObjectPtr<UNiagaraSystem> ExplosionEffect;
+
+	// 충격파 공격 반경 (cm)
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave")
+	float KnockbackRadius = 750.0f;
 
 	// 수평 넉백
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
-		meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave")
 	float KnockbackStrength = 1100.0f;
 
-	// 수직 넉백
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave",
-		meta = (ClampMin = "0.0"))
-	float KnockbackUpward = 250.0f;
-
-	// 충격파 Niagara
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Effects")
-	TObjectPtr<UNiagaraSystem> ShockwaveEffect = nullptr;
-
-	// BP_Cheonma에 추가한 무기 컴포넌트 태그
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Weapon")
-	FName Phase2WeaponTag = TEXT("Phase2Weapon");
-
-	// 디버그 범위 표시
-	UPROPERTY(EditAnywhere, Category = "Ganggi|Debug")
-	bool bShowDebugRadius = true;
+	// 위쪽 넉백
+	UPROPERTY(EditAnywhere, Category = "Ganggi|Shockwave")
+	float UpwardStrength = 250.0f;
 
 private:
-	float ElapsedTime = 0.0f;
-
-	TWeakObjectPtr<ACharacter> BossRef;
-	TWeakObjectPtr<UAnimInstance> AnimRef;
-	TWeakObjectPtr<UCheonmaHealthComponent> HealthRef;
-
+	void StartCharging();
 	void ExecuteShockwave();
-	void ShowPhase2Weapon();
-	void Cleanup();
+	void StopGanggiMontage();
+
+	TWeakObjectPtr<ACharacter> BossCharacter;
+
+	float StartWorldTime = 0.0f;
+
+	bool bChargeStarted = false;
+	bool bExplosionTriggered = false;
 };

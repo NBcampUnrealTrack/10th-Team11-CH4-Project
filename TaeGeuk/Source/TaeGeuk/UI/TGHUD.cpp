@@ -7,7 +7,12 @@
 #include "UI/TGRewardWidget.h"
 #include "UI/TGPromptWidget.h"
 #include "UI/TGVictoryWidget.h"
+#include "UI/TGScreenInkWidget.h"
 #include "UI/TGItemUI.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Character.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/TGSessionSubsystem.h"
@@ -61,7 +66,19 @@ ATGHUD::ATGHUD()
 	DialogueWidgetClass = UTGDialogueWidget::StaticClass();
 	PromptWidgetClass = UTGPromptWidget::StaticClass();
 	VictoryWidgetClass = UTGVictoryWidget::StaticClass();
+	ScreenInkWidgetClass = UTGScreenInkWidget::StaticClass();
 	ClearBannerText = LOCTEXT("ClearBanner", "교주 토벌");
+
+	// 퀘스트 보상 (필드 1 · 2는 보상 창, 호법은 보스 처치 창)
+	QuestRewardSets = {
+		{ FName(TEXT("VillageStart")), ETGEquipSet::DawnMist },
+		{ FName(TEXT("VillageQuest02")), ETGEquipSet::MoonHalo },
+		{ FName(TEXT("NewRow")), ETGEquipSet::DarkCloud },
+		{ FName(TEXT("VillageQuest03")), ETGEquipSet::DarkCloud }
+	};
+	BossQuests = { FName(TEXT("NewRow")), FName(TEXT("VillageQuest03")) };
+	GuardianDefeatedText = LOCTEXT("GuardianDefeated", "호법 처치");
+	QuestTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(TEXT("/Game/Taegeuk/Quest/DT_HuntQuests.DT_HuntQuests")));
 
 	// 기본 HUD 위젯 지정
 	static ConstructorHelpers::FClassFinder<UTGHUDWidget>
@@ -180,9 +197,25 @@ void ATGHUD::ShowInteractPrompt(AActor* Target, const FText& Name, const FText& 
 	}
 }
 
+void ATGHUD::ShowInteractPromptAt(USceneComponent* Target, const FText& Name, const FText& Action, float HeightOffset)
+{
+	if (PromptWidget && !IsInDialogue())
+	{
+		PromptWidget->ShowPromptAt(Target, Name, Action, HeightOffset);
+	}
+}
+
 void ATGHUD::HideInteractPrompt()
 {
 	if (PromptWidget)
+	{
+		PromptWidget->HidePrompt();
+	}
+}
+
+void ATGHUD::HideInteractPromptFor(const UObject* Target)
+{
+	if (PromptWidget && PromptWidget->IsShowingFor(Target))
 	{
 		PromptWidget->HidePrompt();
 	}
@@ -266,6 +299,11 @@ void ATGHUD::FinishReward(bool bEquipped)
 	PendingNextQuestTitle = FText::GetEmpty();
 	PendingNextQuestProgress = FText::GetEmpty();
 	OnRewardFinished.Broadcast(Set, bEquipped);
+	// 한꺼번에 마친 퀘스트의 다음 보상
+	if (RewardQueue.Num() > 0)
+	{
+		ShowNextQueuedReward();
+	}
 }
 
 void ATGHUD::ToggleEquipment()
@@ -616,6 +654,16 @@ void ATGHUD::BeginPlay()
 	// 레이더는 카메라 기준이라 방향 0
 	HUDWidget->SetMinimapHeading(0.f, 0.f);
 
+	// 천마강기 화면 먹은 HUD 아래
+	if (ScreenInkWidgetClass)
+	{
+		ScreenInkWidget = CreateWidget<UTGScreenInkWidget>(PlayerController, ScreenInkWidgetClass);
+		if (ScreenInkWidget)
+		{
+			ScreenInkWidget->AddToViewport(-1);
+		}
+	}
+
 	// 피해 숫자는 HUD 위, 알림 띠 아래
 	if (DamageNumberClass)
 	{
@@ -720,6 +768,7 @@ void ATGHUD::BeginPlay()
 	MaxQiProperty = FindFProperty<FFloatProperty>(PlayerClass, TEXT("MaxQi"));
 	SwordEnergyProperty = FindFProperty<FFloatProperty>(PlayerClass, TEXT("CurrentSwordEnergy"));
 	AwakenedProperty = FindFProperty<FBoolProperty>(PlayerClass, TEXT("bIsAwakened"));
+	HealCooldownProperty = FindFProperty<FFloatProperty>(PlayerClass, TEXT("HealCooldown"));
 	Phase2HPProperty = FindFProperty<FFloatProperty>(UCheonmaHealthComponent::StaticClass(), TEXT("Phase2HP"));
 
 	// 레벨 업·기술 해금은 게임 인스턴스가 알림
@@ -731,16 +780,30 @@ void ATGHUD::BeginPlay()
 		HUDWidget->SetLevel(GameInstance->GetLevel());
 	}
 
-	// 마을로 오면서 맡긴 장비가 있는지
+	// 퀘스트를 마치면 보상 창, 이어 열린 퀘스트는 알림 띠
+	if (UTGSpawnHistory* History = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSpawnHistory>() : nullptr)
+	{
+		BoundHistory = History;
+		History->OnQuestChanged.AddUniqueDynamic(this, &ATGHUD::HandleQuestChanged);
+	}
+
+	// 앞 맵에서 맡긴 장비 · 기가 있는지
 	if (const UTGSessionSubsystem* Session = GetSession())
 	{
 		bCarriedGearPending = Session->HasCarriedGear();
+		bCarriedQiPending = Session->HasCarriedQi();
 	}
 	BindPlayer(PlayerController->GetPawn());
 }
 
 void ATGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// 다른 맵으로 넘어가면 새 캐릭터가 생기니 입던 장비와 기를 맡김
+	// (맵을 내릴 때 컨트롤러가 먼저 지워져 HUD는 Destroyed로 끝나므로 월드가 내려가는 중인지로 봄)
+	if (EndPlayReason == EEndPlayReason::LevelTransition || (GetWorld() && GetWorld()->bIsTearingDown))
+	{
+		StashForTravel();
+	}
 	UnbindPlayer();
 	GetWorldTimerManager().ClearTimer(ClearTimer);
 	if (UTGGameInstance* GameInstance = BoundGameInstance.Get())
@@ -749,6 +812,11 @@ void ATGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		GameInstance->OnSkillUnlocked.RemoveDynamic(this, &ATGHUD::HandleSkillUnlocked);
 	}
 	BoundGameInstance.Reset();
+	if (UTGSpawnHistory* History = BoundHistory.Get())
+	{
+		History->OnQuestChanged.RemoveDynamic(this, &ATGHUD::HandleQuestChanged);
+	}
+	BoundHistory.Reset();
 	if (UCheonmaHealthComponent* Cheonma = BoundCheonma.Get())
 	{
 		Cheonma->OnCheonmaDied.RemoveDynamic(this, &ATGHUD::HandleCheonmaDied);
@@ -830,6 +898,9 @@ void ATGHUD::BindPlayer(APawn* Pawn)
 	LastStamina = -1.f;
 	LastMaxStamina = -1.f;
 	LastQiFraction = -1.f;
+	LastPotion = -1.f;
+	HealUsedTime = -1.f;
+	bWasHealing = false;
 	LastGems = -1;
 	LastAwake = -1;
 	PollPlayer();
@@ -857,6 +928,21 @@ void ATGHUD::PollPlayer()
 	if (!Player || !HUDWidget)
 	{
 		return;
+	}
+
+	// 맵을 옮길 때 맡길 장비와 기
+	CachedQi = QiProperty ? QiProperty->GetPropertyValue_InContainer(Player) : -1.f;
+	CachedGear.Reset();
+	if (const UTGEquipmentComponent* Equipment = BoundEquipment.Get())
+	{
+		for (const ETGEquipSlot Slot : { ETGEquipSlot::Bracer, ETGEquipSlot::Ring, ETGEquipSlot::Necklace })
+		{
+			const FName ItemID = Equipment->GetEquipGear(Slot);
+			if (!ItemID.IsNone())
+			{
+				CachedGear.Add(ItemID);
+			}
+		}
 	}
 
 	// 스태미나
@@ -914,6 +1000,28 @@ void ATGHUD::PollPlayer()
 			LastQiFraction = Fraction;
 			HUDWidget->SetQi(Fraction);
 		}
+	}
+
+	// 호리병: 팀 쿨타임 값은 이름으로도 못 읽어서, 쿨타임과 같이 시작되는 회복 몽타주로 마신 시각을 잼
+	const float Now = GetWorld()->GetTimeSeconds();
+	const UAnimInstance* Anim = Player->GetMesh() ? Player->GetMesh()->GetAnimInstance() : nullptr;
+	const bool bHealing = Player->HealMontage && Anim && Anim->Montage_IsPlaying(Player->HealMontage);
+	if (bHealing && !bWasHealing)
+	{
+		HealUsedTime = Now;
+	}
+	bWasHealing = bHealing;
+	const float HealCooldown = HealCooldownProperty ? HealCooldownProperty->GetPropertyValue_InContainer(Player) : 15.f;
+	const float Potion = HealUsedTime < 0.f ? 1.f : FMath::Clamp((Now - HealUsedTime) / FMath::Max(HealCooldown, 0.01f), 0.f, 1.f);
+	if (Potion != LastPotion)
+	{
+		// 다시 가득 차는 순간 한 번
+		if (Sound && LastPotion >= 0.f && LastPotion < 1.f && Potion >= 1.f)
+		{
+			Sound->PlayCue(ETGSoundCue::PotionReady);
+		}
+		LastPotion = Potion;
+		HUDWidget->SetPotion(Potion);
 	}
 
 	// 검기 (옥은 다 찬 칸 수)
@@ -1039,7 +1147,7 @@ void ATGHUD::ScanFoes()
 		BoundCheonma = NearestBoss;
 		NearestBoss->OnCheonmaDied.AddUniqueDynamic(this, &ATGHUD::HandleCheonmaDied);
 	}
-	// 2단계는 강기 뒤 Phase2HP로 다시 차므로 그 값을 최대치로 씀
+	// 2단계는 강기 뒤 Phase2 HP로 다시 차므로 그 값을 최대치로 씀
 	const int32 Phase = NearestBoss->GetCurrentPhase();
 	float MaxHP = NearestBoss->GetMaxHP();
 	if (Phase >= 2 && Phase2HPProperty)
@@ -1049,6 +1157,7 @@ void ATGHUD::ScanFoes()
 	const float Fraction = MaxHP > 0.f ? FMath::Clamp(NearestBoss->GetCurrentHP() / MaxHP, 0.f, 1.f) : 0.f;
 	HUDWidget->SetBoss(true, CheonmaName, FText::Format(BossPhaseFormat, FText::AsNumber(Phase)), Fraction);
 	bBossShown = true;
+	UpdatePhaseInk(NearestBoss);
 }
 
 void ATGHUD::HideBoss()
@@ -1062,6 +1171,54 @@ void ATGHUD::HideBoss()
 	if (HUDWidget)
 	{
 		HUDWidget->SetBoss(false, FText::GetEmpty(), FText::GetEmpty(), 0.f);
+	}
+	UpdatePhaseInk(nullptr);
+}
+
+void ATGHUD::UpdatePhaseInk(UCheonmaHealthComponent* Boss)
+{
+	if (!ScreenInkWidget)
+	{
+		return;
+	}
+
+	// 1단계 체력이 다 해 강기를 쓰는 동안만
+	const bool bTransition = Boss && !Boss->IsDead() && Boss->GetCurrentPhase() < 2 && Boss->IsTransitionPending();
+	if (!bTransition)
+	{
+		PhaseInkWaitStart = -1.f;
+		ScreenInkWidget->Release();
+		return;
+	}
+	if (ScreenInkWidget->IsPlaying())
+	{
+		return;
+	}
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (PhaseInkWaitStart < 0.f)
+	{
+		PhaseInkWaitStart = Now;
+	}
+
+	// 강기 몽타주 재생 위치에 맞춰 시작 (AI가 강기를 늦게 시작해도 충격파와 맞음)
+	float Into = -1.f;
+	const ACharacter* BossCharacter = Cast<ACharacter>(Boss->GetOwner());
+	UAnimInstance* Anim = BossCharacter && BossCharacter->GetMesh() ? BossCharacter->GetMesh()->GetAnimInstance() : nullptr;
+	if (UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr)
+	{
+		if (Montage->GetName().Contains(PhaseInkMontageKey))
+		{
+			Into = Anim->Montage_GetPosition(Montage) / FMath::Max(Anim->Montage_GetPlayRate(Montage), 0.01f);
+		}
+	}
+	if (Into < 0.f && Now - PhaseInkWaitStart >= PhaseInkMontageWait)
+	{
+		Into = Now - PhaseInkWaitStart;
+	}
+	if (Into >= 0.f)
+	{
+		ScreenInkWidget->Play(Into, PhaseInkChargeTime, PhaseInkBurstTime);
 	}
 }
 
@@ -1234,6 +1391,172 @@ void ATGHUD::HandleEnemyDied(AEnemyCharacter* Enemy)
 	}
 }
 
+void ATGHUD::HandleQuestChanged(FName QuestId, FTGHuntQuestProgress Progress)
+{
+	// 한 번 바뀔 때 여러 퀘스트가 순서 없이 오니 다음 틱에 모아서 처리
+	if (QuestBatch.Num() == 0)
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &ATGHUD::ProcessQuestChanges);
+	}
+	QuestBatch.AddUnique(QuestId);
+}
+
+void ATGHUD::ProcessQuestChanges()
+{
+	const TArray<FName> Batch = MoveTemp(QuestBatch);
+	QuestBatch.Reset();
+	UTGSpawnHistory* History = BoundHistory.Get();
+	if (!History)
+	{
+		return;
+	}
+
+	TArray<FName> Completed;
+	TArray<FName> Started;
+	for (const FName Id : Batch)
+	{
+		FTGHuntQuestProgress Progress;
+		if (!History->GetQuestProgress(Id, Progress))
+		{
+			continue;
+		}
+		const ETGHuntQuestState* Known = QuestStates.Find(Id);
+		const ETGHuntQuestState Previous = Known ? *Known : ETGHuntQuestState::Locked;
+		QuestStates.Add(Id, Progress.State);
+		if (Previous == Progress.State)
+		{
+			continue;
+		}
+		if (Progress.State == ETGHuntQuestState::Completed)
+		{
+			Completed.Add(Id);
+		}
+		else if (Progress.State == ETGHuntQuestState::Active)
+		{
+			Started.Add(Id);
+		}
+	}
+	// 시작할 때 처음 열리는 퀘스트와 처치 수 변화는 알리지 않음
+	if (Completed.Num() == 0)
+	{
+		return;
+	}
+
+	// 앞 퀘스트 보상부터, 이어 열린 퀘스트는 사냥 퀘스트를 먼저
+	Completed.StableSort([this](FName A, FName B)
+	{
+		return QuestDepth(A) < QuestDepth(B);
+	});
+	Started.StableSort([this](FName A, FName B)
+	{
+		return !IsPracticeQuest(A) && IsPracticeQuest(B);
+	});
+
+	bool bOnlyPractice = true;
+	for (const FName Id : Completed)
+	{
+		bOnlyPractice &= IsPracticeQuest(Id);
+		const ETGEquipSet* Set = QuestRewardSets.Find(Id);
+		if (Set && *Set != ETGEquipSet::None)
+		{
+			RewardQueue.Add(Id);
+		}
+	}
+	if (RewardQueue.Num() > 0)
+	{
+		if (!(RewardWidget && RewardWidget->IsOpen()))
+		{
+			ShowNextQueuedReward();
+		}
+		// 보상 창이 떴으면 다음 퀘스트는 창이 닫힐 때 알림
+		if (RewardWidget && RewardWidget->IsOpen())
+		{
+			return;
+		}
+	}
+	for (const FName Id : Started)
+	{
+		FTGHuntQuestProgress Progress;
+		History->GetQuestProgress(Id, Progress);
+		PushNotice(IsPracticeQuest(Id) ? LOCTEXT("PracticeNotice", "연습 마당") : LOCTEXT("NewQuest", "새 퀘스트"),
+			FText::Format(LOCTEXT("NewQuestDetail", "{0} · {1}"), Progress.Title, QuestProgressText(Id, Progress)), 3.f);
+	}
+	// 연습 마지막 단계를 마침
+	if (Started.Num() == 0 && bOnlyPractice)
+	{
+		PushNotice(LOCTEXT("PracticeNotice", "연습 마당"), LOCTEXT("PracticeDone", "연습을 모두 마쳤습니다"), 3.f);
+	}
+}
+
+void ATGHUD::ShowNextQueuedReward()
+{
+	UTGSpawnHistory* History = BoundHistory.Get();
+	while (History && RewardQueue.Num() > 0)
+	{
+		const FName Id = RewardQueue[0];
+		RewardQueue.RemoveAt(0);
+		const ETGEquipSet Set = QuestRewardSets.FindRef(Id);
+		if (BossQuests.Contains(Id))
+		{
+			ShowBossDefeated(GuardianDefeatedText, Set);
+			continue;
+		}
+		// 마지막 보상이면 지금 열린 퀘스트를 창이 닫힐 때 알림 (사냥 퀘스트를 먼저)
+		FText NextTitle;
+		FText NextProgress;
+		if (RewardQueue.Num() == 0)
+		{
+			FName NextId;
+			for (const TPair<FName, ETGHuntQuestState>& Known : QuestStates)
+			{
+				if (Known.Value == ETGHuntQuestState::Active && (NextId.IsNone() || (IsPracticeQuest(NextId) && !IsPracticeQuest(Known.Key))))
+				{
+					NextId = Known.Key;
+				}
+			}
+			FTGHuntQuestProgress Next;
+			if (!NextId.IsNone() && History->GetQuestProgress(NextId, Next) && Next.State == ETGHuntQuestState::Active)
+			{
+				NextTitle = Next.Title;
+				NextProgress = QuestProgressText(NextId, Next);
+			}
+		}
+		FTGHuntQuestProgress Done;
+		History->GetQuestProgress(Id, Done);
+		ShowQuestReward(Set, Done.Title, NextTitle, NextProgress);
+		if (RewardWidget && RewardWidget->IsOpen())
+		{
+			return;
+		}
+	}
+}
+
+int32 ATGHUD::QuestDepth(FName QuestId) const
+{
+	const UDataTable* Table = QuestTable.LoadSynchronous();
+	int32 Depth = 0;
+	for (const FTGHuntQuestRow* Row = Table ? Table->FindRow<FTGHuntQuestRow>(QuestId, TEXT("HUDQuest"), false) : nullptr;
+		Row && !Row->PrerequisiteQuest.IsNone() && Depth < 16;
+		Row = Table->FindRow<FTGHuntQuestRow>(Row->PrerequisiteQuest, TEXT("HUDQuest"), false))
+	{
+		++Depth;
+	}
+	return Depth;
+}
+
+FText ATGHUD::QuestProgressText(FName QuestId, const FTGHuntQuestProgress& Progress) const
+{
+	const FText Format = IsPracticeQuest(QuestId) ? LOCTEXT("PracticeProgress", "진행 {0} / {1}") : LOCTEXT("HuntProgress", "처치 {0} / {1}");
+	return FText::Format(Format, FText::AsNumber(Progress.CurrentKills), FText::AsNumber(Progress.RequiredKills));
+}
+
+bool ATGHUD::IsPracticeQuest(FName QuestId) const
+{
+	const UDataTable* Table = QuestTable.LoadSynchronous();
+	const FTGHuntQuestRow* Row = Table ? Table->FindRow<FTGHuntQuestRow>(QuestId, TEXT("HUDQuest"), false) : nullptr;
+	return Row && Row->bPracticeAction;
+}
+
 void ATGHUD::HandleClearKey()
 {
 	if (MenuWidget && MenuWidget->GetScreen() == ETGMenuScreen::Clear)
@@ -1244,56 +1567,70 @@ void ATGHUD::HandleClearKey()
 
 void ATGHUD::ReturnToVillage()
 {
-	// 새 맵에는 새 캐릭터가 생기니 입던 장비를 세션에 맡김
-	if (UTGSessionSubsystem* Session = GetSession())
-	{
-		TArray<FName> Gear;
-		if (const UTGEquipmentComponent* Equipment = BoundEquipment.Get())
-		{
-			for (const ETGEquipSlot Slot : { ETGEquipSlot::Bracer, ETGEquipSlot::Ring, ETGEquipSlot::Necklace })
-			{
-				const FName ItemID = Equipment->GetEquipGear(Slot);
-				if (!ItemID.IsNone())
-				{
-					Gear.Add(ItemID);
-				}
-			}
-		}
-		Session->SetCarriedGear(Gear);
-	}
+	StashForTravel();
 	if (MenuWidget)
 	{
 		MenuWidget->GoToVillage();
 	}
 }
 
+void ATGHUD::StashForTravel()
+{
+	if (UTGSessionSubsystem* Session = GetSession())
+	{
+		Session->SetCarriedGear(CachedGear);
+		if (CachedQi >= 0.f)
+		{
+			Session->SetCarriedQi(CachedQi);
+		}
+	}
+}
+
 void ATGHUD::RestoreCarriedGear()
 {
-	// 이 맵이 열릴 때 맡긴 장비가 있었을 때만 (떠나는 맵의 HUD는 꺼내지 않음)
-	if (!bCarriedGearPending)
+	// 이 맵이 열릴 때 맡긴 것이 있었을 때만 (떠나는 맵의 HUD는 꺼내지 않음)
+	if (!bCarriedGearPending && !bCarriedQiPending)
 	{
 		return;
 	}
 	UTGSessionSubsystem* Session = GetSession();
-	const ATGPlayerCharacter* Player = BoundPlayer.Get();
+	ATGPlayerCharacter* Player = BoundPlayer.Get();
 	UTGEquipmentComponent* Equipment = BoundEquipment.Get();
-	if (!Session || !Session->HasCarriedGear())
+	if (!Session)
 	{
 		bCarriedGearPending = false;
+		bCarriedQiPending = false;
 		return;
 	}
 	if (!Player || !Equipment || !Player->HasActorBegunPlay())
 	{
 		return;
 	}
-	bCarriedGearPending = false;
-	bRestoringGear = true;
-	for (const FName& ItemID : Session->TakeCarriedGear())
+
+	if (bCarriedGearPending)
 	{
-		Equipment->Equip(ItemID);
+		bCarriedGearPending = false;
+		bRestoringGear = true;
+		for (const FName& ItemID : Session->TakeCarriedGear())
+		{
+			Equipment->Equip(ItemID);
+		}
+		bRestoringGear = false;
+		LastActiveSet = Equipment->GetActiveSet();
 	}
-	bRestoringGear = false;
-	LastActiveSet = Equipment->GetActiveSet();
+
+	if (bCarriedQiPending)
+	{
+		bCarriedQiPending = false;
+		const float Qi = Session->TakeCarriedQi();
+		if (Qi >= 0.f && QiProperty)
+		{
+			const float MaxQi = MaxQiProperty ? MaxQiProperty->GetPropertyValue_InContainer(Player) : Qi;
+			QiProperty->SetPropertyValue_InContainer(Player, FMath::Clamp(Qi, 0.f, MaxQi));
+			// 되돌린 값은 처음 읽은 값처럼 (기 가득 소리 없음)
+			LastQiFraction = -1.f;
+		}
+	}
 }
 
 void ATGHUD::HandlePlayerDied()

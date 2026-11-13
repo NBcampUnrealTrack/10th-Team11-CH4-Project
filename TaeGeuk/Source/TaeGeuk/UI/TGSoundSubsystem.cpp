@@ -2,7 +2,12 @@
 #include "CheonmaHealthComponent.h"
 #include "Enemy/EnemyCharacter.h"
 #include "Components/AudioComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -100,7 +105,7 @@ namespace TGSound
 	static_assert(UE_ARRAY_COUNT(DuckDefs) == static_cast<int32>(ETGDuckEvent::Count), "DuckDefs와 ETGDuckEvent 순서를 맞출 것");
 
 	// 전역 환경음 추가 낮춤
-	constexpr float AmbienceTrimDb = -4.f;
+	constexpr float AmbienceTrimDb = -5.94f;
 	// 지역 바꿀 때 두 곡을 섞는 시간
 	constexpr float CrossfadeSeconds = 2.f;
 	// 적·천마를 살피는 간격
@@ -110,6 +115,37 @@ namespace TGSound
 	constexpr float BossCombatRange = 5000.f;
 	// 천마 사망 뒤 BGM 끄는 시간
 	constexpr float BossMusicFadeSeconds = 2.2f;
+
+	// 발소리: 흙 · 돌 · 나무는 걷기 · 달리기 공용, 눈은 따로 (음량은 에셋에)
+	struct FStepSetDef
+	{
+		const TCHAR* Name;
+		int32 First;
+		int32 Count;
+	};
+	enum EStepSet : int32
+	{
+		StepDirt,
+		StepStone,
+		StepWood,
+		StepSnowWalk,
+		StepSnowRun,
+		StepSetCount
+	};
+	const FStepSetDef StepSetDefs[] = {
+		{ TEXT("SW_Body_Step"), 1, 4 },
+		{ TEXT("SW_Body_Step"), 5, 4 },
+		{ TEXT("SW_Body_Step_Wood"), 1, 4 },
+		{ TEXT("SW_Body_Step_Snow_Walk"), 1, 5 },
+		{ TEXT("SW_Body_Step_Snow_Run"), 1, 5 },
+	};
+	static_assert(UE_ARRAY_COUNT(StepSetDefs) == StepSetCount, "StepSetDefs와 EStepSet 순서를 맞출 것");
+	// 이보다 느리면 제자리로 보고 발소리를 내지 않음 (cm/s)
+	constexpr float StepMinSpeed = 30.f;
+	// 같은 발이 이보다 빨리 다시 울리면 건너뜀 (블렌드스페이스의 걷기 · 조깅이 같이 울릴 때)
+	constexpr float StepRepeatSeconds = 0.18f;
+	// 전투 중 걷기는 공격 · 패링 소리를 가리지 않게 더 낮춤
+	constexpr float StepCombatWalkDb = -2.f;
 	// 레벨 업과 해금이 같이 오면 해금을 늦추는 시간
 	constexpr float UnlockAfterLevelUpSeconds = 0.6f;
 
@@ -127,6 +163,70 @@ namespace TGSound
 	float HalfCosine(float U)
 	{
 		return 0.5f * (1.f - FMath::Cos(PI * FMath::Clamp(U, 0.f, 1.f)));
+	}
+
+	// BGM 재생 위치 기준 추가 음량: 초 → dB, 점 사이는 dB 영역 반 코사인
+	// 목소리마다 자기 재생 위치로 계산 (반복하면 처음부터)
+	struct FCurveKey
+	{
+		float Seconds;
+		float Db;
+	};
+	const FCurveKey VillageCurve[] = {
+		{ 0.f, 0.f }, { 48.f, 0.f }, { 60.f, 0.f }, { 66.f, -0.6f }, { 72.f, -1.2f }, { 78.f, -1.2f }, { 84.f, -2.2f }, { 90.f, -2.2f } };
+	const FCurveKey FieldCurve[] = {
+		{ 0.f, 0.f }, { 39.f, 0.f }, { 40.4f, -8.2f }, { 42.f, -6.f }, { 43.f, -7.f }, { 44.2f, -4.f }, { 48.f, -4.f }, { 52.f, -5.f },
+		{ 56.f, -6.f }, { 64.f, -6.f }, { 69.f, -7.f }, { 76.f, -6.f }, { 82.f, -4.5f }, { 88.f, -2.f }, { 94.f, 0.f }, { 120.f, 0.f } };
+	const FCurveKey HobeopCurve[] = {
+		{ 0.f, 0.f }, { 48.f, 0.f }, { 54.f, -1.f }, { 60.f, -1.2f }, { 69.f, -1.2f }, { 75.f, 0.f }, { 90.f, 0.f } };
+	const FCurveKey Gyoju1Curve[] = {
+		{ 0.f, 0.f }, { 48.f, 0.f }, { 54.f, -1.5f }, { 60.f, -2.5f }, { 72.f, -2.5f }, { 78.f, -3.f }, { 90.f, -3.5f }, { 96.f, -4.f },
+		{ 108.f, -4.f }, { 120.f, -4.f } };
+	const FCurveKey Gyoju2Curve[] = {
+		{ 0.f, 0.f }, { 48.f, 0.f }, { 54.f, -1.f }, { 60.f, 0.f }, { 90.f, 0.f }, { 102.f, -0.5f }, { 108.f, -1.f }, { 114.f, -1.5f },
+		{ 120.f, -1.5f } };
+
+	// 지역별 BGM 곡선과 곡 길이
+	struct FMusicDef
+	{
+		const FCurveKey* Keys;
+		int32 NumKeys;
+		float Seconds;
+	};
+	const FMusicDef MusicDefs[] = {
+		{ nullptr, 0, 0.f },
+		{ VillageCurve, UE_ARRAY_COUNT(VillageCurve), 90.f },
+		{ FieldCurve, UE_ARRAY_COUNT(FieldCurve), 120.f },
+		{ HobeopCurve, UE_ARRAY_COUNT(HobeopCurve), 90.f },
+		{ Gyoju1Curve, UE_ARRAY_COUNT(Gyoju1Curve), 120.f },
+		{ Gyoju2Curve, UE_ARRAY_COUNT(Gyoju2Curve), 120.f },
+	};
+	static_assert(UE_ARRAY_COUNT(MusicDefs) == UE_ARRAY_COUNT(RegionDefs), "MusicDefs와 RegionDefs 순서를 맞출 것");
+
+	// BGM 반복: 곡 끝 2초 전에 같은 곡을 처음부터 새로 틀어 2초 동안 겹침 (BGM 파일 자체 반복은 끔)
+	constexpr float MusicLoopOverlapSeconds = 2.f;
+
+	float EvalCurve(const FMusicDef& Def, float Cursor)
+	{
+		if (!Def.Keys || Def.NumKeys <= 0)
+		{
+			return 0.f;
+		}
+		if (Cursor <= Def.Keys[0].Seconds)
+		{
+			return Def.Keys[0].Db;
+		}
+		for (int32 Index = 1; Index < Def.NumKeys; ++Index)
+		{
+			const FCurveKey& A = Def.Keys[Index - 1];
+			const FCurveKey& B = Def.Keys[Index];
+			if (Cursor <= B.Seconds)
+			{
+				const float U = B.Seconds > A.Seconds ? (Cursor - A.Seconds) / (B.Seconds - A.Seconds) : 1.f;
+				return FMath::Lerp(A.Db, B.Db, HalfCosine(U));
+			}
+		}
+		return Def.Keys[Def.NumKeys - 1].Db;
 	}
 }
 
@@ -165,6 +265,25 @@ void UTGSoundSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			}
 		}
 	}
+
+	// 발소리 묶음
+	StepSets.SetNum(TGSound::StepSetCount);
+	for (int32 Index = 0; Index < TGSound::StepSetCount; ++Index)
+	{
+		const TGSound::FStepSetDef& Def = TGSound::StepSetDefs[Index];
+		for (int32 Number = Def.First; Number < Def.First + Def.Count; ++Number)
+		{
+			const FString Name = FString::Printf(TEXT("%s_%02d"), Def.Name, Number);
+			if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *TGSound::AssetPath(TEXT("Player/Body"), Name)))
+			{
+				StepSets[Index].Sounds.Add(Sound);
+			}
+			else
+			{
+				UE_LOG(LogTGSound, Warning, TEXT("발소리를 못 찾음: %s"), *Name);
+			}
+		}
+	}
 }
 
 void UTGSoundSubsystem::Deinitialize()
@@ -195,6 +314,11 @@ void UTGSoundSubsystem::Deinitialize()
 	FadingMusic.Reset();
 	FadingAmbience.Reset();
 	Ducks.Reset();
+	if (UTGSpawnHistory* History = BoundHistory.Get())
+	{
+		History->OnQuestChanged.RemoveDynamic(this, &UTGSoundSubsystem::HandleQuestChanged);
+	}
+	BoundHistory.Reset();
 
 	Super::Deinitialize();
 }
@@ -209,13 +333,59 @@ void UTGSoundSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	// 레벨 이름으로 지역을 정함
 	const FString MapName = InWorld.GetMapName();
-	if (MapName.Contains(TEXT("VillageWorld")))
+	if (MapName.Contains(TEXT("VillageWorldone")))
+	{
+		SetRegion(ETGSoundRegion::Field);
+	}
+	else if (MapName.Contains(TEXT("VillageWorld")))
 	{
 		SetRegion(ETGSoundRegion::Village);
 	}
 	else if (MapName.Contains(TEXT("BossWorld")))
 	{
 		SetRegion(ETGSoundRegion::Gyoju1);
+	}
+
+	// 필드에서 호법 퀘스트가 진행되는 동안은 호법 BGM
+	if (UGameInstance* GameInstance = InWorld.GetGameInstance())
+	{
+		if (UTGSpawnHistory* History = GameInstance->GetSubsystem<UTGSpawnHistory>())
+		{
+			BoundHistory = History;
+			History->OnQuestChanged.AddUniqueDynamic(this, &UTGSoundSubsystem::HandleQuestChanged);
+		}
+	}
+	UpdateFieldRegion();
+}
+
+void UTGSoundSubsystem::HandleQuestChanged(FName QuestId, FTGHuntQuestProgress Progress)
+{
+	UpdateFieldRegion();
+}
+
+void UTGSoundSubsystem::UpdateFieldRegion()
+{
+	UTGSpawnHistory* History = BoundHistory.Get();
+	if (!History || (Region != ETGSoundRegion::Field && Region != ETGSoundRegion::Hobeop))
+	{
+		return;
+	}
+	// 호법 퀘스트 (ATGHUD::BossQuests와 같은 이름)
+	static const FName GuardianQuests[] = { FName(TEXT("NewRow")), FName(TEXT("VillageQuest03")) };
+	bool bGuardian = false;
+	for (const FName& Id : GuardianQuests)
+	{
+		FTGHuntQuestProgress Progress;
+		if (History->GetQuestProgress(Id, Progress) && Progress.State == ETGHuntQuestState::Active)
+		{
+			bGuardian = true;
+			break;
+		}
+	}
+	const ETGSoundRegion Target = bGuardian ? ETGSoundRegion::Hobeop : ETGSoundRegion::Field;
+	if (Target != Region)
+	{
+		SetRegion(Target);
 	}
 }
 
@@ -252,7 +422,9 @@ void UTGSoundSubsystem::SetRegion(ETGSoundRegion NewRegion)
 	}
 	USoundBase* MusicSound = Def.Music ? LoadObject<USoundBase>(nullptr, *TGSound::AssetPath(TEXT("BGM"), Def.Music)) : nullptr;
 	USoundBase* AmbienceSound = Def.Ambience ? LoadObject<USoundBase>(nullptr, *TGSound::AssetPath(TEXT("World/Ambience"), Def.Ambience)) : nullptr;
-	SwitchTrack(Music, FadingMusic, MusicSound, Def.MusicDb, TGSound::CrossfadeSeconds);
+	const TGSound::FMusicDef& MusicDef = TGSound::MusicDefs[static_cast<int32>(NewRegion)];
+	const float LoopAt = MusicDef.Seconds > TGSound::MusicLoopOverlapSeconds ? MusicDef.Seconds - TGSound::MusicLoopOverlapSeconds : 0.f;
+	SwitchTrack(Music, FadingMusic, MusicSound, Def.MusicDb, TGSound::CrossfadeSeconds, static_cast<int32>(NewRegion), LoopAt);
 	SwitchTrack(Ambience, FadingAmbience, AmbienceSound, Def.AmbienceDb, TGSound::CrossfadeSeconds);
 }
 
@@ -261,7 +433,8 @@ void UTGSoundSubsystem::StopMusic(float FadeSeconds)
 	SwitchTrack(Music, FadingMusic, nullptr, 0.f, FadeSeconds);
 }
 
-void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds)
+void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds,
+	int32 Curve, float LoopAt)
 {
 	const double Time = Now();
 	UpdateTrack(Current, Time);
@@ -312,11 +485,61 @@ void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack
 	Current.ToWeight = 1.f;
 	Current.ChangeStart = Time;
 	Current.ChangeSeconds = Seconds;
+	Current.SourceStart = Time;
+	Current.Curve = Curve;
+	Current.LoopAt = LoopAt;
 	ApplyTrackVolume(Current, 0.f);
 	// 게임을 멈춰도 배경음은 계속
 	Component->bIsUISound = true;
 	Component->Play();
 	UE_LOG(LogTGSound, Log, TEXT("곡 시작: %s (%.2fdB)"), *Sound->GetName(), BaseDb);
+}
+
+void UTGSoundSubsystem::LoopMusic(double Time)
+{
+	if (!Music.Component || !Music.Sound || Music.LoopAt <= 0.f || Time - Music.SourceStart < Music.LoopAt)
+	{
+		return;
+	}
+	UAudioComponent* Component = UGameplayStatics::CreateSound2D(GetWorld(), Music.Sound, 1.f, 1.f, 0.f, nullptr, false, false);
+	if (!Component)
+	{
+		Music.LoopAt = 0.f;
+		return;
+	}
+
+	// 이전 목소리는 끝날 때까지 2초 동안 줄어듦
+	FTGSoundTrack Old = Music;
+	Old.FromDb = Old.BaseDb;
+	Old.ToDb = Old.BaseDb;
+	Old.FromWeight = Old.Weight;
+	Old.ToWeight = 0.f;
+	Old.ChangeStart = Time;
+	Old.ChangeSeconds = TGSound::MusicLoopOverlapSeconds;
+	FadingMusic.Add(Old);
+
+	// 새 목소리는 처음부터 2초 동안 커짐, 음량 곡선도 처음부터
+	Music.Component = Component;
+	Music.SourceStart = Time;
+	Music.FromDb = Music.BaseDb;
+	Music.Weight = 0.f;
+	Music.FromWeight = 0.f;
+	Music.ToWeight = 1.f;
+	Music.ChangeStart = Time;
+	Music.ChangeSeconds = TGSound::MusicLoopOverlapSeconds;
+	Component->SetVolumeMultiplier(0.f);
+	Component->bIsUISound = true;
+	Component->Play();
+	UE_LOG(LogTGSound, Log, TEXT("곡 반복: %s"), *Music.Sound->GetName());
+}
+
+float UTGSoundSubsystem::GetMusicCurveDb(const FTGSoundTrack& Track, double Time) const
+{
+	if (Track.Curve < 0 || Track.Curve >= static_cast<int32>(UE_ARRAY_COUNT(TGSound::MusicDefs)))
+	{
+		return 0.f;
+	}
+	return TGSound::EvalCurve(TGSound::MusicDefs[Track.Curve], static_cast<float>(Time - Track.SourceStart));
 }
 
 void UTGSoundSubsystem::UpdateTrack(FTGSoundTrack& Track, double Time) const
@@ -353,7 +576,8 @@ void UTGSoundSubsystem::UpdateMix(double Time)
 	const float AmbienceDuckDb = GetDuckDb(Time, false) + TGSound::AmbienceTrimDb;
 
 	UpdateTrack(Music, Time);
-	ApplyTrackVolume(Music, MusicDuckDb);
+	LoopMusic(Time);
+	ApplyTrackVolume(Music, MusicDuckDb + GetMusicCurveDb(Music, Time));
 	UpdateTrack(Ambience, Time);
 	ApplyTrackVolume(Ambience, AmbienceDuckDb);
 
@@ -364,7 +588,7 @@ void UTGSoundSubsystem::UpdateMix(double Time)
 		{
 			FTGSoundTrack& Track = Fading[Index];
 			UpdateTrack(Track, Time);
-			ApplyTrackVolume(Track, ExtraDb);
+			ApplyTrackVolume(Track, ExtraDb + GetMusicCurveDb(Track, Time));
 			if (Time >= Track.ChangeStart + Track.ChangeSeconds)
 			{
 				if (Track.Component)
@@ -502,7 +726,78 @@ UAudioComponent* UTGSoundSubsystem::PlayCueInternal(ETGSoundCue Cue, const FVect
 
 USoundBase* UTGSoundSubsystem::PickVariant(ETGSoundCue Cue)
 {
-	FTGCueVariants& Variants = Cues[static_cast<int32>(Cue)];
+	return PickFrom(Cues[static_cast<int32>(Cue)]);
+}
+
+void UTGSoundSubsystem::PlayFootstep(USkeletalMeshComponent* Mesh, FName FootBone, bool bRun)
+{
+	UWorld* World = GetWorld();
+	if (!CanPlayAudio() || !Mesh || StepSets.Num() != TGSound::StepSetCount)
+	{
+		return;
+	}
+	// 내 캐릭터만
+	const ACharacter* Character = Cast<ACharacter>(Mesh->GetOwner());
+	if (!Character || !Character->IsLocallyControlled() || !Character->IsPlayerControlled())
+	{
+		return;
+	}
+	// 땅 위에서 움직일 때만
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	if (!Movement || !Movement->IsMovingOnGround() || Character->GetVelocity().Size2D() < TGSound::StepMinSpeed)
+	{
+		return;
+	}
+	// 같은 발이 너무 빨리 다시 울리면 건너뜀
+	const double Time = World->GetTimeSeconds();
+	double& LastStep = FootBone.ToString().EndsWith(TEXT("_r")) ? LastStepRight : LastStepLeft;
+	if (Time - LastStep < TGSound::StepRepeatSeconds)
+	{
+		return;
+	}
+	LastStep = Time;
+
+	// 발밑 물리 재질 이름에 snow · stone(rock) · wood가 있으면 그 소리, 없으면 맵 기본 (보스맵 눈, 그 밖 흙)
+	const FVector Foot = Mesh->DoesSocketExist(FootBone) ? Mesh->GetSocketLocation(FootBone) : Character->GetActorLocation();
+	const bool bSnowMap = Region == ETGSoundRegion::Gyoju1 || Region == ETGSoundRegion::Gyoju2;
+	int32 Set = bSnowMap ? (bRun ? TGSound::StepSnowRun : TGSound::StepSnowWalk) : TGSound::StepDirt;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TGFootstep), false, Character);
+	Params.bReturnPhysicalMaterial = true;
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, Foot + FVector(0.f, 0.f, 30.f), Foot - FVector(0.f, 0.f, 60.f), ECC_Visibility, Params) && Hit.PhysMaterial.IsValid())
+	{
+		const FString Surface = Hit.PhysMaterial->GetName().ToLower();
+		if (Surface.Contains(TEXT("snow")))
+		{
+			Set = bRun ? TGSound::StepSnowRun : TGSound::StepSnowWalk;
+		}
+		else if (Surface.Contains(TEXT("stone")) || Surface.Contains(TEXT("rock")))
+		{
+			Set = TGSound::StepStone;
+		}
+		else if (Surface.Contains(TEXT("wood")))
+		{
+			Set = TGSound::StepWood;
+		}
+	}
+	USoundBase* Sound = PickFrom(StepSets[Set]);
+	if (!Sound)
+	{
+		return;
+	}
+
+	// 전투 중 걷기는 더 낮춤
+	const bool bCombat = Ducks.ContainsByPredicate([](const FTGDuckRequest& Request)
+	{
+		return Request.ReleaseTime < 0.0 && (Request.Event == ETGDuckEvent::FieldCombat || Request.Event == ETGDuckEvent::BossCombat);
+	});
+	const float Volume = !bRun && bCombat ? TGSound::DbToLinear(TGSound::StepCombatWalkDb) : 1.f;
+	UGameplayStatics::PlaySoundAtLocation(World, Sound, Foot, Volume);
+	UE_LOG(LogTGSound, Verbose, TEXT("발소리: %s %s"), *Sound->GetName(), *FootBone.ToString());
+}
+
+USoundBase* UTGSoundSubsystem::PickFrom(FTGCueVariants& Variants)
+{
 	const int32 Num = Variants.Sounds.Num();
 	if (Num == 0)
 	{

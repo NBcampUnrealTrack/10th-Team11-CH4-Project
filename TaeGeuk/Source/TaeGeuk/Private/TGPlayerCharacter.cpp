@@ -20,6 +20,8 @@
 #include "Component/TGEquipmentComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Components/CapsuleComponent.h"
+#include "Camera/CameraShakeBase.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -43,7 +45,7 @@ void ATGPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	UE_LOG(LogTemp, Warning, TEXT("[PlayerCharacter] BeginPlay 실행"));
-
+	UpdateComboMontage();
 	BuildBasicAttackSections();
 	EquipmentComponent->OnEquipmentChanged.AddDynamic(this, &ThisClass::HandleEquipChanged);
 	// 게임 인스턴스 가져오기
@@ -1338,6 +1340,7 @@ float ATGPlayerCharacter::TakeDamage(
 
 		// 각성 및 검기 초기화
 		bIsAwakened = false;
+		OnAwakeningStateChanged.Broadcast(false);
 		CurrentSwordEnergy = 0.f;
 		DodgeParrySuccessCount = 0;
 
@@ -1411,6 +1414,7 @@ void ATGPlayerCharacter::RespawnPlayer()
 	// 각성 및 검기 초기화
 	GetWorldTimerManager().ClearTimer(AwakeningTimerHandle);
 	bIsAwakened = false;
+	OnAwakeningStateChanged.Broadcast(false);
 	CurrentSwordEnergy = 0.f;
 	DodgeParrySuccessCount = 0;
 
@@ -1542,7 +1546,7 @@ void ATGPlayerCharacter::ActivateAwakening()
 
 	// 각성 상태 활성화
 	bIsAwakened = true;
-
+	OnAwakeningStateChanged.Broadcast(true);
 	// 각성 시작 시 성공 횟수 초기화
 	DodgeParrySuccessCount = 0;
 
@@ -1577,7 +1581,7 @@ void ATGPlayerCharacter::EndAwakening()
 
 	// 각성 상태 종료
 	bIsAwakened = false;
-
+	OnAwakeningStateChanged.Broadcast(false);
 	// 검기 초기화
 	CurrentSwordEnergy = 0.f;
 
@@ -1610,7 +1614,18 @@ void ATGPlayerCharacter::ActivateFinalAttack()
 
 	// 파이널 어택 몽타주 및 사운드 재생
 	PlayEffects(FinalAttackMontage, FinalAttackSound);
-
+	// 파이널 어택 몽타주가 끝나면 각성 연출 해제
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && FinalAttackMontage && AnimInstance->Montage_IsPlaying(FinalAttackMontage))
+	{
+		FOnMontageEnded EndDelegate;
+		EndDelegate.BindUObject(this, &ATGPlayerCharacter::OnFinalAttackMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(EndDelegate, FinalAttackMontage);
+	}
+	else
+	{
+		OnAwakeningStateChanged.Broadcast(false);
+	}
 	// 각성 종료 및 타이머 정리
 	GetWorldTimerManager().ClearTimer(AwakeningTimerHandle);
 	bIsAwakened = false;
@@ -1635,12 +1650,19 @@ void ATGPlayerCharacter::EndFinalAttack()
 
 	UE_LOG(LogTemp, Warning, TEXT("Final Attack Ended!"));
 }
+void ATGPlayerCharacter::OnFinalAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (!bIsAwakened)
+	{
+		OnAwakeningStateChanged.Broadcast(false);
+	}
+}
 // 기본 공격 처리
 void ATGPlayerCharacter::TryBasicAttack()
 {
 	// 사망, 파이널 어택 또는 피격 경직 중에는 공격 불가
 	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f) return;
-
+	UpdateComboMontage();
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
 
@@ -1875,6 +1897,14 @@ void ATGPlayerCharacter::BuildBasicAttackSections()
 		}
 	}
 }
+void ATGPlayerCharacter::UpdateComboMontage()
+{
+	UAnimMontage* NewMontage = bIsAwakened ? AwakenAttackComboMontage : BasicAttackComboMontage;
+	if (!NewMontage || NewMontage == BasicAttackMontage) return;
+
+	BasicAttackMontage = NewMontage;
+	BuildBasicAttackSections();
+}
 bool ATGPlayerCharacter::IsRecoverySection(FName SectionName) const
 {
 	return SectionName != NAME_None && SectionName.ToString().EndsWith(RecoverySectionSuffix);
@@ -1951,7 +1981,7 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	}
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
 	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
-
+	PlayBasicAttackHitShake(IsFinalBasicAttackHit(BranchingPointPayload));
 	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 
 	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
@@ -1979,6 +2009,35 @@ bool ATGPlayerCharacter::CanMove() const
 	UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 
 	return !ActiveMontage || ActiveMontage == HealMontage;
+}
+bool ATGPlayerCharacter::IsFinalBasicAttackHit(const FBranchingPointNotifyPayload& Payload) const
+{
+	if (!BasicAttackMontage || !Payload.NotifyEvent) return false;
+
+	float LastHitTime = -1.f;
+	for (const FAnimNotifyEvent& Event : BasicAttackMontage->Notifies)
+	{
+		FName EventName = Event.NotifyName;
+		if (Event.Notify) EventName = FName(*Event.Notify->GetNotifyName());
+		else if (Event.NotifyStateClass) EventName = FName(*Event.NotifyStateClass->GetNotifyName());
+
+		if (EventName == BasicAttackNotify)
+		{
+			LastHitTime = FMath::Max(LastHitTime, Event.GetTriggerTime());
+		}
+	}
+	return LastHitTime >= 0.f && FMath::IsNearlyEqual(Payload.NotifyEvent->GetTriggerTime(), LastHitTime);
+}
+
+void ATGPlayerCharacter::PlayBasicAttackHitShake(bool bFinalHit) const
+{
+	const TSubclassOf<UCameraShakeBase> ShakeClass = bFinalHit ? BasicAttackFinalHitShake : BasicAttackHitShake;
+	if (!ShakeClass) return;
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->ClientStartCameraShake(ShakeClass, BasicAttackShakeScale);
+	}
 }
 #pragma endregion
 #pragma region Equipment

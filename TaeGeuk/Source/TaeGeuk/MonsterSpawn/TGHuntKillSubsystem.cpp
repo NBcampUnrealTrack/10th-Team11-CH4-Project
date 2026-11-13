@@ -50,7 +50,7 @@ void UTGHuntKillSubsystem::OnDeath(AEnemyCharacter* Enemy)
 	{
 		if (UTGSpawnHistory* History = GetWorld()->GetGameInstance()->GetSubsystem<UTGSpawnHistory>())
 		{
-			History->RecordHuntKill();
+			History->RecordHuntKill(*Enemy);
 		}
 	}
 }

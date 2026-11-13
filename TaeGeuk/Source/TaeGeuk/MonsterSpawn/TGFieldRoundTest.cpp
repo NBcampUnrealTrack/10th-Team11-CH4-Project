@@ -66,6 +66,20 @@ public:
 		{
 			return Stage == 0 ? A.IsA<AEnemyRangedCharacter>() > B.IsA<AEnemyRangedCharacter>() : A.IsA<AEnemyRangedCharacter>() < B.IsA<AEnemyRangedCharacter>();
 		});
+		if (Stage == 2)
+		{
+			for (UClass* Class : { AEnemyCharacter::StaticClass(), AEnemyRangedCharacter::StaticClass() })
+			{
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				AEnemyCharacter* Other = World->SpawnActor<AEnemyCharacter>(Class, Enemies[0]->GetActorTransform(), Params);
+				if (!Test.TestNotNull(TEXT("Non-boss target"), Other)) { return true; }
+				UGameplayStatics::ApplyDamage(Other, 1000000.f, Player->GetController(), Player, nullptr);
+				History->GetQuestProgress(Rows[Stage], Progress);
+				if (!Test.TestTrue(TEXT("Non-boss died without clearing quest 3"),
+					Other->IsDead() && Progress.CurrentKills == 0 && Progress.State == ETGHuntQuestState::Active)) { return true; }
+			}
+		}
 		if (Stage == 0 && Enemies.Num() >= 2 && !bUsedOutsidePool)
 		{
 			// Replace the ranged target with a second melee enemy outside the spawn pool.

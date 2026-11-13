@@ -386,12 +386,30 @@ void UTGHUDWidget::SetZone(const FText& Name)
 	{
 		LineSlot->SetSize(FVector2D(31.5f * Name.ToString().Len(), 1.8f));
 	}
+	RefreshQuestArea();
 }
 
 void UTGHUDWidget::SetQuest(const FText& Title, const FText& Progress)
 {
 	QuestTitle->SetText(Title);
 	QuestProgress->SetText(Progress);
+	RefreshQuestArea();
+}
+
+void UTGHUDWidget::RefreshQuestArea()
+{
+	// 퀘스트를 다 마치면 표시와 뒤 안개도 숨김
+	const bool bHasQuest = !QuestTitle->GetText().IsEmpty();
+	const bool bHasAny = bHasQuest || !ZoneText->GetText().IsEmpty();
+	if (QuestMark)
+	{
+		QuestMark->SetVisibility(bHasQuest ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (MistTL)
+	{
+		MistTL->SetVisibility(bHasAny ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	ZoneLine->SetVisibility(ZoneText->GetText().IsEmpty() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 }
 
 FText UTGHUDWidget::GetQuestTitle() const

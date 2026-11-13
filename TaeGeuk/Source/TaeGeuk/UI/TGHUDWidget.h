@@ -178,6 +178,12 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> ZoneLine;
 
+	/** 퀘스트 앞 표시와 왼쪽 위 글 뒤 안개 (글이 비면 숨김) */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> QuestMark;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MistTL;
+
 	/** 보스 체력바 (뒤 안개, 바탕, 채움, 테두리, 단계 눈금) */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> MistBoss;
@@ -249,6 +255,9 @@ protected:
 private:
 	/** 동적 머티리얼과 레이더 점 초기화  */
 	void EnsureInit();
+
+	/** 구역 · 퀘스트 글이 비었는지에 따라 표시 · 밑줄 · 뒤 안개를 보이거나 숨김 */
+	void RefreshQuestArea();
 
 	/** 레벨·기·각성 상태를 게이지와 구슬 표시에 반영 */
 	void ApplyQi();

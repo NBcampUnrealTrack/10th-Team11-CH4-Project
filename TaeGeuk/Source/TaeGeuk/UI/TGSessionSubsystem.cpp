@@ -89,10 +89,28 @@ TArray<FName> UTGSessionSubsystem::TakeCarriedGear()
 	return Gear;
 }
 
+void UTGSessionSubsystem::SetCarriedQi(float Qi)
+{
+	CarriedQi = FMath::Max(Qi, 0.f);
+}
+
+bool UTGSessionSubsystem::HasCarriedQi() const
+{
+	return CarriedQi >= 0.f;
+}
+
+float UTGSessionSubsystem::TakeCarriedQi()
+{
+	const float Qi = CarriedQi;
+	CarriedQi = -1.f;
+	return Qi;
+}
+
 void UTGSessionSubsystem::ResetRecord()
 {
 	OwnedItems.Reset();
 	CarriedGear.Reset();
+	CarriedQi = -1.f;
 	StartSeconds = FPlatformTime::Seconds();
 	Kills = 0;
 	Awakenings = 0;
