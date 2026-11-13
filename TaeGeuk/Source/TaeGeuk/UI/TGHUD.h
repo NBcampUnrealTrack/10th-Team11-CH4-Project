@@ -5,6 +5,7 @@
 #include "TGGameInstance.h"
 #include "UI/TGItemData.h"
 #include "UI/TGDialogueWidget.h"
+#include "MonsterSpawn/TGSpawnHistory.h"
 #include "TGHUD.generated.h"
 
 class UTGHUDWidget;
@@ -15,7 +16,9 @@ class UTGEquipWidget;
 class UTGRewardWidget;
 class UTGPromptWidget;
 class UTGVictoryWidget;
+class UTGScreenInkWidget;
 class UTexture2D;
+class USceneComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTGDialogueFinished);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGRewardFinished, ETGEquipSet, Set, bool, bEquipped);
@@ -148,9 +151,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
 	void ShowInteractPrompt(AActor* Target, const FText& Name, const FText& Action, float HeightOffset = 40.f);
 
+	/** 상호작용 표시: 액터에 붙은 부품 머리 위 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
+	void ShowInteractPromptAt(USceneComponent* Target, const FText& Name, const FText& Action, float HeightOffset = 20.f);
+
 	/** 상호작용 표시 끔 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
 	void HideInteractPrompt();
+
+	/** 이 대상의 표시일 때만 끔 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
+	void HideInteractPromptFor(const UObject* Target);
 
 protected:
 	virtual void BeginPlay() override;
@@ -189,6 +200,25 @@ protected:
 	/** 보스 단계 문구 ({0} = 단계 번호) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText BossPhaseFormat;
+
+	/** 천마강기 화면 먹 위젯 클래스 (비우면 끔) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
+	TSubclassOf<UTGScreenInkWidget> ScreenInkWidgetClass;
+
+	/** 화면 먹 시간을 맞출 강기 몽타주 이름에 든 글자 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
+	FString PhaseInkMontageKey = TEXT("Ganggi");
+
+	/** 강기 시작 뒤 기를 모으는 때와 충격파 때 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
+	float PhaseInkChargeTime = 7.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
+	float PhaseInkBurstTime = 8.9f;
+
+	/** 전환 대기 뒤 강기 몽타주를 기다리는 시간 (못 찾으면 이때부터 재생) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
+	float PhaseInkMontageWait = 2.f;
 
 	/** 알림 띠 위젯 클래스  */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
@@ -252,6 +282,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|DamageNumber")
 	float DamageNumberHeight = 10.f;
 
+	/** 퀘스트를 마치면 받는 세트 (퀘스트 ID → 세트) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
+	TMap<FName, ETGEquipSet> QuestRewardSets;
+
+	/** 보상 창 대신 보스 처치 창으로 받는 퀘스트 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
+	TSet<FName> BossQuests;
+
+	/** 보스 처치 퀘스트를 마쳤을 때 띠 글자 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
+	FText GuardianDefeatedText;
+
+	/** 연습 단계인지 읽을 퀘스트 표 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
+	TSoftObjectPtr<UDataTable> QuestTable;
+
 private:
 	/** 조종 중인 캐릭터가 바뀌면 구독을 옮김 */
 	void BindPlayer(APawn* Pawn);
@@ -267,6 +313,9 @@ private:
 
 	/** 보스 체력바 숨김과 천마 사망 구독 해제 */
 	void HideBoss();
+
+	/** 천마가 강기를 쓰는 동안 화면 먹을 띄우고, 2단계가 되거나 사라지면 걷음 */
+	void UpdatePhaseInk(UCheonmaHealthComponent* Boss);
 
 	UFUNCTION()
 	void HandleHealthChanged(float CurrentHealth, float MaxHealth);
@@ -324,6 +373,30 @@ private:
 	FText PendingNextQuestTitle;
 	FText PendingNextQuestProgress;
 
+	/** 퀘스트가 바뀌면 이번 프레임 것을 모아 다음 틱에 처리 */
+	UFUNCTION()
+	void HandleQuestChanged(FName QuestId, FTGHuntQuestProgress Progress);
+
+	/** 마친 퀘스트는 보상 창 · 보스 처치 창, 이어 열린 퀘스트는 알림 띠 */
+	void ProcessQuestChanges();
+
+	/** 퀘스트 진행 문구 ('처치 0 / 8', 연습은 '진행 0 / 1') */
+	FText QuestProgressText(FName QuestId, const FTGHuntQuestProgress& Progress) const;
+
+	/** 연습 마당 단계인지 */
+	bool IsPracticeQuest(FName QuestId) const;
+
+	/** 앞 퀘스트를 몇 번 거쳐야 하는지 (한꺼번에 마쳤을 때 앞 퀘스트 보상부터) */
+	int32 QuestDepth(FName QuestId) const;
+
+	/** 보상이 한꺼번에 생기면 차례로 띄움. 마지막 보상 창이 닫힐 때만 다음 퀘스트 알림 */
+	void ShowNextQueuedReward();
+	TArray<FName> RewardQueue;
+
+	TWeakObjectPtr<UTGSpawnHistory> BoundHistory;
+	TMap<FName, ETGHuntQuestState> QuestStates;
+	TArray<FName> QuestBatch;
+
 	/** 장비 창 'I 닫기' 단추 */
 	UFUNCTION()
 	void HandleEquipCloseRequested();
@@ -377,6 +450,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTGVictoryWidget> VictoryWidget;
 
+	UPROPERTY()
+	TObjectPtr<UTGScreenInkWidget> ScreenInkWidget;
+
+	/** 전환 대기를 처음 본 시각 (-1 = 아님) */
+	float PhaseInkWaitStart = -1.f;
+
 	/** 보스 처치 획득 창에 띄운 장비 (F로 바로 장착), 클리어 연출인지 여부 */
 	TArray<FName> VictoryRewardItems;
 	bool bVictoryIsClear = false;
@@ -405,7 +484,12 @@ private:
 	FFloatProperty* MaxQiProperty = nullptr;
 	FFloatProperty* SwordEnergyProperty = nullptr;
 	FBoolProperty* AwakenedProperty = nullptr;
+	FFloatProperty* HealCooldownProperty = nullptr;
 	FFloatProperty* Phase2HPProperty = nullptr;
+
+	/** 호리병을 마신 시각 (-1 = 아직 안 마심), 지난 프레임에 회복 몽타주가 돌던지 */
+	float HealUsedTime = -1.f;
+	bool bWasHealing = false;
 
 	/** 사운드 서브시스템 (없으면 소리만 안 남) */
 	class UTGSoundSubsystem* GetSoundSubsystem() const;
@@ -419,6 +503,7 @@ private:
 	float LastStamina = -1.f;
 	float LastMaxStamina = -1.f;
 	float LastQiFraction = -1.f;
+	float LastPotion = -1.f;
 	int32 LastGems = -1;
 	int32 LastAwake = -1;
 	bool bBossShown = false;
