@@ -25,7 +25,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	float, RemainingTime,
 	float, TotalCooldown
 );
-
+// 각성상태 전환 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAwakeningStateChanged, bool, bAwakened);
 UCLASS()
 class TAEGEUK_API ATGPlayerCharacter : public ACharacter
 {
@@ -286,7 +287,9 @@ public:
 	// 스킬 쿨타임 변경 이벤트
 	UPROPERTY(BlueprintAssignable, Category = "Character|Skill")
 	FOnSkillCooldownChanged OnSkillCooldownChanged;
-
+	// 각성 상태 전환 이벤트 
+	UPROPERTY(BlueprintAssignable, Category = "Character|Awakening")
+	FOnAwakeningStateChanged OnAwakeningStateChanged;
 	// 사망 상태
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsDead = false;
@@ -493,7 +496,7 @@ public:
 	// 파이널 어택 종료 처리
 	UFUNCTION()
 	void EndFinalAttack();
-
+	void OnFinalAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	// 파이널 어택 공격 판정
 	void ApplyFinalAttackDamage();
 
@@ -525,8 +528,24 @@ public:
 
 #pragma region AnimAndSFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
-	TArray<FName> BasicAttackMontages;// 기본공격 몽타주 콤보용
+	TArray<FName> BasicAttackMontages;// 콤보 공격 몽타주
 	void BuildBasicAttackSections(); // 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
+	TSubclassOf<class UCameraShakeBase> BasicAttackHitShake; // 기본 공격 쉐이크
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
+	TSubclassOf<class UCameraShakeBase> BasicAttackFinalHitShake; // 기본 공격 마지막 쉐이크
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
+	float BasicAttackShakeScale = 1.f;
+
+	bool IsFinalBasicAttackHit(const FBranchingPointNotifyPayload& Payload) const; // 몽타주 내 마지막 Hit인지
+	void PlayBasicAttackHitShake(bool bFinalHit) const;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> BasicAttackComboMontage; // 평샤ㅏㅇ시 콤보
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> AwakenAttackComboMontage; // 각성상태일 때, 기본공격 콤보
+
+	void UpdateComboMontage(); // 기본공격 콤보 전환
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
