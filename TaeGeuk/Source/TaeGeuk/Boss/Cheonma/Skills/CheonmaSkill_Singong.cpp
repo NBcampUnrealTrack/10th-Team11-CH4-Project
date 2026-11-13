@@ -1,4 +1,4 @@
-#include "Boss/Cheonma/Skills/CheonmaSkill_Singong.h"
+﻿#include "Boss/Cheonma/Skills/CheonmaSkill_Singong.h"
 
 #include "Boss/Cheonma/CheonmaSkillComponent.h"
 
@@ -6,13 +6,28 @@ UCheonmaSkill_Singong::UCheonmaSkill_Singong()
 {
 	SkillType = ECheonmaSkill::Singong;
 	bParryable = true;
-	HitIntervals = { 1.f, 1.f, 1.5f };
+	HitIntervals = { 0.8f, 1.6f, 0.8f };
 	FinalHitDamageType = UCheonmaDamageType_Knockdown::StaticClass();
 }
 
 UAnimMontage* UCheonmaSkill_Singong::GetMontage() const
 {
-	return bUseSword && SwordMontage ? SwordMontage.Get() : Montage.Get();
+	const UCheonmaSkillComponent* SkillComponent =
+		GetOwnerComponent();
+
+	// 실제 검 장착 상태 확인
+	const bool bSwordEquipped =
+		IsValid(SkillComponent) &&
+		SkillComponent->IsSwordDrawn();
+
+	// 검을 장착했다면 2페이즈 몽타주 사용
+	if (bSwordEquipped && SwordMontage)
+	{
+		return SwordMontage.Get();
+	}
+
+	// 검을 장착하지 않았다면 1페이즈 몽타주 사용
+	return Montage.Get();
 }
 
 void UCheonmaSkill_Singong::InitializeSkill()
@@ -45,12 +60,17 @@ void UCheonmaSkill_Singong::OnActivated()
 void UCheonmaSkill_Singong::DoHit(int32 HitIndex)
 {
 	const bool bIsFinalHit = HitIndex == HitIntervals.Num() - 1;
-	ApplyHitInCone(HitRadius, HitHalfAngle, DamagePerHit, bIsFinalHit ? FinalHitDamageType : nullptr);
+	const TArray<AActor*> HitActors = ApplyHitInCone(HitRadius, HitHalfAngle, DamagePerHit, bIsFinalHit ? FinalHitDamageType : nullptr);
 
 	// 이번 타격이 패링당했으면 남은 연타는 나가지 않는다.
 	if (IsDeflected())
 	{
 		return;
+	}
+
+	for (AActor* HitActor : HitActors)
+	{
+		Knockback(HitActor, bIsFinalHit ? FinalKnockbackStrength : KnockbackStrength);
 	}
 
 	if (bIsFinalHit)

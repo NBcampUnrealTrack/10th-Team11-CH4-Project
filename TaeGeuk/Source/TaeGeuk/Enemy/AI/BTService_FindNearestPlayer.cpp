@@ -4,6 +4,7 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
+#include "Enemy/EnemyCharacter.h"
 #include "Enemy/EnemyCombatSubsystem.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
@@ -32,7 +33,7 @@ void UBTService_FindNearestPlayer::InitializeFromAsset(UBehaviorTree& Asset)
 
 FString UBTService_FindNearestPlayer::GetStaticDescription() const
 {
-	return FString::Printf(TEXT("%s\nTarget: %s, Detect %.0f / Lose %.0f"), *Super::GetStaticDescription(), *TargetKey.SelectedKeyName.ToString(), DetectRadius, LoseRadius);
+	return FString::Printf(TEXT("%s\nTarget: %s"), *Super::GetStaticDescription(), *TargetKey.SelectedKeyName.ToString());
 }
 
 void UBTService_FindNearestPlayer::OnBecomeRelevant(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
@@ -53,7 +54,7 @@ void UBTService_FindNearestPlayer::TickNode(UBehaviorTreeComponent& OwnerComp, u
 void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerComp) const
 {
 	const AAIController* AIController = OwnerComp.GetAIOwner();
-	const APawn* Self = AIController ? AIController->GetPawn() : nullptr;
+	const AEnemyCharacter* Self = AIController ? Cast<AEnemyCharacter>(AIController->GetPawn()) : nullptr;
 	UBlackboardComponent* Blackboard = OwnerComp.GetBlackboardComponent();
 	const UWorld* World = OwnerComp.GetWorld();
 	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
@@ -66,13 +67,13 @@ void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerCom
 	const FVector SelfLocation = Self->GetActorLocation();
 
 	const AActor* CurrentTarget = Cast<AActor>(Blackboard->GetValueAsObject(TargetKey.SelectedKeyName));
-	if (CurrentTarget && CombatSubsystem->IsEnemyTarget(CurrentTarget) && FVector::Dist2D(SelfLocation, CurrentTarget->GetActorLocation()) <= LoseRadius)
+	if (CurrentTarget && CombatSubsystem->IsEnemyTarget(CurrentTarget) && FVector::Dist2D(SelfLocation, CurrentTarget->GetActorLocation()) <= Self->GetLoseRadius())
 	{
 		return;
 	}
 
 	AActor* NearestTarget = nullptr;
-	float NearestDistance = DetectRadius;
+	float NearestDistance = Self->GetDetectRadius();
 	auto ConsiderTarget = [&](AActor* Candidate)
 	{
 		if (!Candidate)
