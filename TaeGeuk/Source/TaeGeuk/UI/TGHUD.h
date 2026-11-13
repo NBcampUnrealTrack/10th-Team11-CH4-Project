@@ -350,8 +350,11 @@ private:
 	/** 입던 장비를 세션에 맡기고 마을 맵으로 */
 	void ReturnToVillage();
 
-	/** 마을로 오기 전에 입던 장비를 다시 입힘  */
+	/** 맵을 옮기기 전에 입던 장비와 기를 다시 넣음 */
 	void RestoreCarriedGear();
+
+	/** 맵을 옮길 때 입던 장비와 기를 세션에 맡김 */
+	void StashForTravel();
 
 	/** 키 지정: ESC(창 닫기 → 일시정지) · I(장비 창) · F(보상 장착 → 클리어 뒤 마을로) */
 	void HandleEscapeKey();
@@ -509,7 +512,12 @@ private:
 	bool bBossShown = false;
 	bool bBindingEnabled = true;
 	bool bRestoringGear = false;
-	/** 이 맵이 열릴 때 세션에 맡긴 장비가 있었는지 (떠나는 맵의 HUD가 맡긴 장비를 꺼내지 않게) */
+	/** 이 맵이 열릴 때 세션에 맡긴 장비 · 기가 있었는지 (떠나는 맵의 HUD가 맡긴 것을 꺼내지 않게) */
 	bool bCarriedGearPending = false;
+	bool bCarriedQiPending = false;
+
+	/** 맵이 닫힐 때 맡길 값 (캐릭터가 먼저 정리돼도 쓸 수 있게 매 프레임 적어 둠) */
+	TArray<FName> CachedGear;
+	float CachedQi = -1.f;
 	float ScanTimer = 0.f;
 };

@@ -787,16 +787,23 @@ void ATGHUD::BeginPlay()
 		History->OnQuestChanged.AddUniqueDynamic(this, &ATGHUD::HandleQuestChanged);
 	}
 
-	// 마을로 오면서 맡긴 장비가 있는지
+	// 앞 맵에서 맡긴 장비 · 기가 있는지
 	if (const UTGSessionSubsystem* Session = GetSession())
 	{
 		bCarriedGearPending = Session->HasCarriedGear();
+		bCarriedQiPending = Session->HasCarriedQi();
 	}
 	BindPlayer(PlayerController->GetPawn());
 }
 
 void ATGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// 다른 맵으로 넘어가면 새 캐릭터가 생기니 입던 장비와 기를 맡김
+	// (맵을 내릴 때 컨트롤러가 먼저 지워져 HUD는 Destroyed로 끝나므로 월드가 내려가는 중인지로 봄)
+	if (EndPlayReason == EEndPlayReason::LevelTransition || (GetWorld() && GetWorld()->bIsTearingDown))
+	{
+		StashForTravel();
+	}
 	UnbindPlayer();
 	GetWorldTimerManager().ClearTimer(ClearTimer);
 	if (UTGGameInstance* GameInstance = BoundGameInstance.Get())
@@ -921,6 +928,21 @@ void ATGHUD::PollPlayer()
 	if (!Player || !HUDWidget)
 	{
 		return;
+	}
+
+	// 맵을 옮길 때 맡길 장비와 기
+	CachedQi = QiProperty ? QiProperty->GetPropertyValue_InContainer(Player) : -1.f;
+	CachedGear.Reset();
+	if (const UTGEquipmentComponent* Equipment = BoundEquipment.Get())
+	{
+		for (const ETGEquipSlot Slot : { ETGEquipSlot::Bracer, ETGEquipSlot::Ring, ETGEquipSlot::Necklace })
+		{
+			const FName ItemID = Equipment->GetEquipGear(Slot);
+			if (!ItemID.IsNone())
+			{
+				CachedGear.Add(ItemID);
+			}
+		}
 	}
 
 	// 스태미나
@@ -1545,56 +1567,70 @@ void ATGHUD::HandleClearKey()
 
 void ATGHUD::ReturnToVillage()
 {
-	// 새 맵에는 새 캐릭터가 생기니 입던 장비를 세션에 맡김
-	if (UTGSessionSubsystem* Session = GetSession())
-	{
-		TArray<FName> Gear;
-		if (const UTGEquipmentComponent* Equipment = BoundEquipment.Get())
-		{
-			for (const ETGEquipSlot Slot : { ETGEquipSlot::Bracer, ETGEquipSlot::Ring, ETGEquipSlot::Necklace })
-			{
-				const FName ItemID = Equipment->GetEquipGear(Slot);
-				if (!ItemID.IsNone())
-				{
-					Gear.Add(ItemID);
-				}
-			}
-		}
-		Session->SetCarriedGear(Gear);
-	}
+	StashForTravel();
 	if (MenuWidget)
 	{
 		MenuWidget->GoToVillage();
 	}
 }
 
+void ATGHUD::StashForTravel()
+{
+	if (UTGSessionSubsystem* Session = GetSession())
+	{
+		Session->SetCarriedGear(CachedGear);
+		if (CachedQi >= 0.f)
+		{
+			Session->SetCarriedQi(CachedQi);
+		}
+	}
+}
+
 void ATGHUD::RestoreCarriedGear()
 {
-	// 이 맵이 열릴 때 맡긴 장비가 있었을 때만 (떠나는 맵의 HUD는 꺼내지 않음)
-	if (!bCarriedGearPending)
+	// 이 맵이 열릴 때 맡긴 것이 있었을 때만 (떠나는 맵의 HUD는 꺼내지 않음)
+	if (!bCarriedGearPending && !bCarriedQiPending)
 	{
 		return;
 	}
 	UTGSessionSubsystem* Session = GetSession();
-	const ATGPlayerCharacter* Player = BoundPlayer.Get();
+	ATGPlayerCharacter* Player = BoundPlayer.Get();
 	UTGEquipmentComponent* Equipment = BoundEquipment.Get();
-	if (!Session || !Session->HasCarriedGear())
+	if (!Session)
 	{
 		bCarriedGearPending = false;
+		bCarriedQiPending = false;
 		return;
 	}
 	if (!Player || !Equipment || !Player->HasActorBegunPlay())
 	{
 		return;
 	}
-	bCarriedGearPending = false;
-	bRestoringGear = true;
-	for (const FName& ItemID : Session->TakeCarriedGear())
+
+	if (bCarriedGearPending)
 	{
-		Equipment->Equip(ItemID);
+		bCarriedGearPending = false;
+		bRestoringGear = true;
+		for (const FName& ItemID : Session->TakeCarriedGear())
+		{
+			Equipment->Equip(ItemID);
+		}
+		bRestoringGear = false;
+		LastActiveSet = Equipment->GetActiveSet();
 	}
-	bRestoringGear = false;
-	LastActiveSet = Equipment->GetActiveSet();
+
+	if (bCarriedQiPending)
+	{
+		bCarriedQiPending = false;
+		const float Qi = Session->TakeCarriedQi();
+		if (Qi >= 0.f && QiProperty)
+		{
+			const float MaxQi = MaxQiProperty ? MaxQiProperty->GetPropertyValue_InContainer(Player) : Qi;
+			QiProperty->SetPropertyValue_InContainer(Player, FMath::Clamp(Qi, 0.f, MaxQi));
+			// 되돌린 값은 처음 읽은 값처럼 (기 가득 소리 없음)
+			LastQiFraction = -1.f;
+		}
+	}
 }
 
 void ATGHUD::HandlePlayerDied()
