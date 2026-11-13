@@ -6,6 +6,7 @@
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "CheonmaHealthComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "NiagaraFunctionLibrary.h"

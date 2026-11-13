@@ -3,10 +3,12 @@
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "MonsterSpawn/TGSpawnHistory.h"
 #include "TGSoundSubsystem.generated.h"
 
 class UAudioComponent;
 class USoundBase;
+class USkeletalMeshComponent;
 class AEnemyCharacter;
 class UCheonmaHealthComponent;
 
@@ -97,6 +99,11 @@ struct FTGSoundTrack
 
 	double ChangeStart = 0.0;
 	float ChangeSeconds = 0.f;
+
+	/** BGM 목소리: 곡을 처음부터 튼 시각, 음량 곡선(지역 번호, -1 = 없음), 다음 목소리를 시작할 재생 위치(0 = 파일 반복) */
+	double SourceStart = 0.0;
+	int32 Curve = INDEX_NONE;
+	float LoopAt = 0.f;
 };
 
 /** 소리 하나의 변형들 (무작위로 고르고 바로 앞과 같은 것은 피함) */
@@ -165,9 +172,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
 	void NotifyPlayerDeath(bool bDead);
 
+	/** 발 닿는 노티파이가 부름: 발밑 표면에 맞는 발소리를 그 발 위치에서 */
+	void PlayFootstep(USkeletalMeshComponent* Mesh, FName FootBone, bool bRun);
+
 private:
-	/** 곡을 바꿈 (같은 곡이면 음량만 옮기고 이어서 틂) */
-	void SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds);
+	/** 곡을 바꿈 (같은 곡이면 음량만 옮기고 이어서 틂). Curve · LoopAt은 BGM만 */
+	void SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds,
+		int32 Curve = INDEX_NONE, float LoopAt = 0.f);
+
+	/** BGM이 끝 2초 전이면 같은 곡을 처음부터 새 목소리로 틀어 2초 동안 겹쳐 넘김 */
+	void LoopMusic(double Time);
+
+	/** BGM 목소리의 재생 위치 기준 추가 음량 dB */
+	float GetMusicCurveDb(const FTGSoundTrack& Track, double Time) const;
+
+	/** 필드 맵에서 호법 퀘스트가 진행 중이면 호법 BGM, 아니면 필드 BGM */
+	void UpdateFieldRegion();
+
+	UFUNCTION()
+	void HandleQuestChanged(FName QuestId, FTGHuntQuestProgress Progress);
 
 	/** 바뀌는 중인 음량·비율을 지금 시각에 맞춤 */
 	void UpdateTrack(FTGSoundTrack& Track, double Time) const;
@@ -185,6 +208,7 @@ private:
 	void ScanWorld();
 
 	USoundBase* PickVariant(ETGSoundCue Cue);
+	USoundBase* PickFrom(FTGCueVariants& Variants);
 	UAudioComponent* PlayCueInternal(ETGSoundCue Cue, const FVector* Location);
 	bool CanPlayAudio() const;
 	double Now() const;
@@ -207,6 +231,14 @@ private:
 	UPROPERTY()
 	TArray<FTGCueVariants> Cues;
 
+	/** 발소리 묶음 (흙 · 돌 · 나무 · 눈 걷기 · 눈 달리기) */
+	UPROPERTY()
+	TArray<FTGCueVariants> StepSets;
+
+	/** 발마다 지난 발소리 시각 */
+	double LastStepLeft = -1000.0;
+	double LastStepRight = -1000.0;
+
 	/** 각성이 켜지면 기 소리 줄이는용도 */
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> QiFullComponent;
@@ -224,6 +256,9 @@ private:
 	TMap<TWeakObjectPtr<AEnemyCharacter>, bool> EnemyDead;
 	TMap<TWeakObjectPtr<UCheonmaHealthComponent>, int32> CheonmaPhase;
 	TMap<TWeakObjectPtr<UCheonmaHealthComponent>, bool> CheonmaDead;
+
+	/** 퀘스트 기록 (필드 ↔ 호법 BGM) */
+	TWeakObjectPtr<UTGSpawnHistory> BoundHistory;
 
 	float ScanTimer = 0.f;
 	double LevelUpTime = -1000.0;

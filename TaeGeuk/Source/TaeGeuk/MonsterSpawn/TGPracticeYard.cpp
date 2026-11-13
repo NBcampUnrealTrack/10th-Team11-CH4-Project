@@ -13,6 +13,8 @@
 #include "Engine/DamageEvents.h"
 #include "MonsterSpawn/TGSpawnHistory.h"
 #include "TGPlayerCharacter.h"
+#include "UI/TGHUD.h"
+#include "Engine/Texture2D.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -25,6 +27,43 @@ namespace Practice
 	const FName Parry(TEXT("PracticeParry"));
 	const FName Dodge(TEXT("PracticeDodge"));
 	const FName Gourd(TEXT("PracticeGourd"));
+
+	// 촌장 대화
+	const TCHAR* const ElderPortrait = TEXT("/Game/Taegeuk/UI/Textures/Extra/T_portrait_chief.T_portrait_chief");
+
+	// 마을에 따로 세운 촌장이 있으면 대화 거리와 표시를 그 촌장 기준으로
+	AActor* FindVillageChief(UWorld* World, const FVector& Near)
+	{
+		static TSoftClassPtr<AActor> ChiefClass(FSoftObjectPath(TEXT("/Game/Taegeuk/Characters/NPC/Blueprint/Common/BP_VillageChief.BP_VillageChief_C")));
+		UClass* Class = ChiefClass.LoadSynchronous();
+		AActor* Best = nullptr;
+		float BestDistance = FMath::Square(500.f);
+		if (World && Class)
+		{
+			for (TActorIterator<AActor> It(World, Class); It; ++It)
+			{
+				const float Distance = FVector::DistSquared(It->GetActorLocation(), Near);
+				if (Distance < BestDistance)
+				{
+					BestDistance = Distance;
+					Best = *It;
+				}
+			}
+		}
+		return Best;
+	}
+
+	TArray<FTGDialoguePage> ElderPages()
+	{
+		TArray<FTGDialoguePage> Pages;
+		FTGDialoguePage& First = Pages.AddDefaulted_GetRef();
+		First.Text = NSLOCTEXT("TGPracticeYard", "ElderLine1", "마교 잔당이 다시 계곡에 모여들고 있소.\n무림맹은 소식조차 없으니… 자네가 길을 열어 주겠나?");
+		First.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub1", "계곡 앞쪽부터 잔당을 쓸어 주면 사례는 꼭 하리다.");
+		FTGDialoguePage& Second = Pages.AddDefaulted_GetRef();
+		Second.Text = NSLOCTEXT("TGPracticeYard", "ElderLine2", "그 전에 몸부터 풀고 가게.\n저 연습목에서 세 번 이어 베어 보게.");
+		Second.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub2", "마당을 벗어나면 연습은 언제든 건너뛰어도 좋네.");
+		return Pages;
+	}
 }
 
 ATGPracticeYard::ATGPracticeYard()
@@ -126,21 +165,46 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 	const bool bInside = FVector::DistSquared(Position, GetActorLocation()) <= FMath::Square(YardRadius);
 	if (IsActive(Practice::Talk))
 	{
-		if (FVector::DistSquared(Position, Elder->GetComponentLocation()) > FMath::Square(350.f))
+		ATGHUD* HUD = Cast<ATGHUD>(PC->GetHUD());
+		// 대화창이 닫히면 대화 완료
+		if (bTalking)
 		{
-			bTalking = false;
-			HideBoard();
-			return;
-		}
-		ShowBoard(bTalking ? TEXT("촌장  “저 연습목에서 세 번 이어 베어 보게.”   [F] 대화 마치기") : TEXT("연습 마당  ·  [F] 촌장과 대화"));
-		if (PC->WasInputKeyJustPressed(EKeys::F))
-		{
-			if (bTalking)
+			if (!HUD || !HUD->IsInDialogue())
 			{
+				bTalking = false;
 				History->RecordPracticeAction(Practice::Talk);
 				bEntered = bInside;
 			}
-			bTalking = !bTalking;
+			return;
+		}
+		AActor* Chief = Practice::FindVillageChief(GetWorld(), Elder->GetComponentLocation());
+		const FVector TalkPoint = Chief ? Chief->GetActorLocation() : Elder->GetComponentLocation();
+		if (FVector::DistSquared(Position, TalkPoint) > FMath::Square(350.f))
+		{
+			if (HUD)
+			{
+				HUD->HideInteractPromptFor(Chief ? static_cast<UObject*>(Chief) : Elder.Get());
+			}
+			HideBoard();
+			return;
+		}
+		if (HUD)
+		{
+			const FText ElderName = NSLOCTEXT("TGPracticeYard", "ElderName", "촌장");
+			const FText TalkAction = NSLOCTEXT("TGPracticeYard", "ElderTalk", "대화");
+			if (Chief)
+			{
+				HUD->ShowInteractPrompt(Chief, ElderName, TalkAction);
+			}
+			else
+			{
+				HUD->ShowInteractPromptAt(Elder, ElderName, TalkAction);
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::F))
+			{
+				HUD->StartDialogue(ElderName, LoadObject<UTexture2D>(nullptr, Practice::ElderPortrait), Practice::ElderPages());
+				bTalking = HUD->IsInDialogue();
+			}
 		}
 		return;
 	}

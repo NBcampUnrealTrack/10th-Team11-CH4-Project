@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/SceneComponent.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/Actor.h"
@@ -16,11 +17,32 @@ void UTGPromptWidget::ShowPrompt(AActor* InTarget, const FText& Name, const FTex
 	{
 		return;
 	}
-	if (Target.Get() != InTarget)
+	if (Target.Get() != InTarget || TargetComponent.IsValid())
 	{
 		ShowTime = 0.f;
 	}
 	Target = InTarget;
+	TargetComponent.Reset();
+	ApplyText(Name, Action, HeightOffset);
+}
+
+void UTGPromptWidget::ShowPromptAt(USceneComponent* InTarget, const FText& Name, const FText& Action, float HeightOffset)
+{
+	if (!NameText || !InTarget || !InTarget->GetOwner())
+	{
+		return;
+	}
+	if (TargetComponent.Get() != InTarget)
+	{
+		ShowTime = 0.f;
+	}
+	Target = InTarget->GetOwner();
+	TargetComponent = InTarget;
+	ApplyText(Name, Action, HeightOffset);
+}
+
+void UTGPromptWidget::ApplyText(const FText& Name, const FText& Action, float HeightOffset)
+{
 	Height = HeightOffset;
 	NameText->SetText(Name);
 	NameText->SetVisibility(Name.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -31,12 +53,22 @@ void UTGPromptWidget::ShowPrompt(AActor* InTarget, const FText& Name, const FTex
 void UTGPromptWidget::HidePrompt()
 {
 	Target.Reset();
+	TargetComponent.Reset();
 	SetVisibility(ESlateVisibility::Collapsed);
 }
 
 AActor* UTGPromptWidget::GetTarget() const
 {
 	return Target.Get();
+}
+
+bool UTGPromptWidget::IsShowingFor(const UObject* InTarget) const
+{
+	if (!InTarget)
+	{
+		return false;
+	}
+	return TargetComponent.IsValid() ? TargetComponent.Get() == InTarget : Target.Get() == InTarget;
 }
 
 TSharedRef<SWidget> UTGPromptWidget::RebuildWidget()
@@ -71,13 +103,28 @@ void UTGPromptWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
-	// 대상 머리 위 (카메라 뒤면 숨김)
-	float Radius = 0.f;
-	float HalfHeight = 0.f;
-	Actor->GetSimpleCollisionCylinder(Radius, HalfHeight);
+	// 대상 머리 위 (카메라 뒤면 숨김). 부품이면 그 부품의 경계 상자 윗면
+	FVector Head;
+	if (TargetComponent.IsValid())
+	{
+		const FBoxSphereBounds& Bounds = TargetComponent->Bounds;
+		Head = Bounds.Origin + FVector(0.f, 0.f, Bounds.BoxExtent.Z + Height);
+	}
+	else if (TargetComponent.IsStale())
+	{
+		HidePrompt();
+		return;
+	}
+	else
+	{
+		float Radius = 0.f;
+		float HalfHeight = 0.f;
+		Actor->GetSimpleCollisionCylinder(Radius, HalfHeight);
+		Head = Actor->GetActorLocation() + FVector(0.f, 0.f, HalfHeight + Height);
+	}
 	FVector2D ScreenPosition;
 	APlayerController* Controller = GetOwningPlayer();
-	if (!Controller || !UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Actor->GetActorLocation() + FVector(0.f, 0.f, HalfHeight + Height), ScreenPosition, false))
+	if (!Controller || !UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Head, ScreenPosition, false))
 	{
 		PromptRoot->SetRenderOpacity(0.f);
 		return;
