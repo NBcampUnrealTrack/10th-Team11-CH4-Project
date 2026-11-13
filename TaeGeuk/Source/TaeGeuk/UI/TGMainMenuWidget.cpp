@@ -1,5 +1,6 @@
 #include "UI/TGMainMenuWidget.h"
 #include "UI/TGDisplaySettingsWidget.h"
+#include "UI/TGVolumeSettingsWidget.h"
 #include "UI/TGPrologueWidget.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
@@ -82,7 +83,7 @@ void UTGMainMenuWidget::StartGame()
 	// 새 판이라 기록을 비움
 	if (UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
 	{
-		Session->ResetRecord();
+		Session->ResetForNewGame();
 	}
 	LeaveTime = Elapsed;
 	SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -119,8 +120,6 @@ void UTGMainMenuWidget::NativeConstruct()
 	SetIsFocusable(true);
 	if (const UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
 	{
-		VolumeSlider->SetValue(Session->GetMasterVolume());
-		VolumeValueText->SetText(FText::AsPercent(Session->GetMasterVolume()));
 		DamageNumbersCheck->SetIsChecked(Session->GetShowDamageNumbers());
 	}
 	Elapsed = 0.f;
@@ -202,15 +201,6 @@ void UTGMainMenuWidget::HandleQuit()
 {
 	PlayCue(ETGSoundCue::Select);
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
-}
-
-void UTGMainMenuWidget::HandleVolumeChanged(float Value)
-{
-	VolumeValueText->SetText(FText::AsPercent(Value));
-	if (UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
-	{
-		Session->SetMasterVolume(Value);
-	}
 }
 
 void UTGMainMenuWidget::HandleDamageNumbersChanged(bool bIsChecked)
@@ -363,23 +353,9 @@ void UTGMainMenuWidget::BuildTree()
 	UVerticalBox* Settings = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Settings"));
 	Panel->SetContent(Settings);
 	Settings->AddChildToVerticalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("SettingsTitle", "설정")))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
-	UHorizontalBox* VolumeRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	VolumeRow->AddChildToHorizontalBox(MakeText(WidgetTree, BodyFont, 20, Ink, LOCTEXT("Volume", "소리 크기")))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	VolumeValueText = MakeText(WidgetTree, BodyFont, 20, InkSoft, FText::AsPercent(1.f), ETextJustify::Right);
-	VolumeRow->AddChildToHorizontalBox(VolumeValueText);
-	Settings->AddChildToVerticalBox(VolumeRow);
-	VolumeSlider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass(), TEXT("VolumeSlider"));
-	VolumeSlider->SetSliderBarColor(InkSoft);
-	VolumeSlider->SetSliderHandleColor(Ink);
-	FSliderStyle SliderStyle = VolumeSlider->GetWidgetStyle();
-	SliderStyle.BarThickness = 4.f;
-	for (FSlateBrush* Thumb : { &SliderStyle.NormalThumbImage, &SliderStyle.HoveredThumbImage })
-	{
-		Thumb->ImageSize = FVector2D(12.f, 28.f);
-	}
-	VolumeSlider->SetWidgetStyle(SliderStyle);
-	VolumeSlider->OnValueChanged.AddDynamic(this, &UTGMainMenuWidget::HandleVolumeChanged);
-	Settings->AddChildToVerticalBox(VolumeSlider)->SetPadding(FMargin(0.f, 6.f, 0.f, 22.f));
+	// 소리 크기 (전체 · 효과음 · 배경음 · 환경음)
+	VolumeSettings = WidgetTree->ConstructWidget<UTGVolumeSettingsWidget>(UTGVolumeSettingsWidget::StaticClass(), TEXT("VolumeSettings"));
+	Settings->AddChildToVerticalBox(VolumeSettings)->SetPadding(FMargin(0.f, 0.f, 0.f, 22.f));
 
 	// 먹 테두리 네모 + 먹 체크
 	UHorizontalBox* DamageRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());

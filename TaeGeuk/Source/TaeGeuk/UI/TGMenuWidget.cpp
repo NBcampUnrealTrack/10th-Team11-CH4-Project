@@ -1,5 +1,7 @@
 ﻿#include "UI/TGMenuWidget.h"
 #include "UI/TGDisplaySettingsWidget.h"
+#include "UI/TGVolumeSettingsWidget.h"
+#include "UI/TGHUD.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -113,8 +115,6 @@ void UTGMenuWidget::ShowPause(const TArray<FText>& StatusValues)
 	}
 	if (const UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
 	{
-		VolumeSlider->SetValue(Session->GetMasterVolume());
-		VolumeValueText->SetText(FText::AsPercent(Session->GetMasterVolume()));
 		DamageNumbersCheck->SetIsChecked(Session->GetShowDamageNumbers());
 	}
 	SidePanel->SetActiveWidgetIndex(0);
@@ -192,7 +192,7 @@ void UTGMenuWidget::GoToTitle()
 	// 새 판이라 기록을 비움
 	if (UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
 	{
-		Session->ResetRecord();
+		Session->ResetForNewGame();
 	}
 	UGameplayStatics::SetGamePaused(this, false);
 	SetGrayScreen(false);
@@ -251,6 +251,13 @@ void UTGMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 void UTGMenuWidget::HandleContinue()
 {
+	// ESC와 같은 길로 닫아 HUD도 다시 켬
+	ATGHUD* HUD = GetOwningPlayer() ? Cast<ATGHUD>(GetOwningPlayer()->GetHUD()) : nullptr;
+	if (HUD && Screen == ETGMenuScreen::Pause)
+	{
+		HUD->TogglePause();
+		return;
+	}
 	CloseScreen();
 }
 
@@ -277,15 +284,6 @@ void UTGMenuWidget::HandleTitle()
 		return;
 	}
 	GoToTitle();
-}
-
-void UTGMenuWidget::HandleVolumeChanged(float Value)
-{
-	VolumeValueText->SetText(FText::AsPercent(Value));
-	if (UTGSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
-	{
-		Session->SetMasterVolume(Value);
-	}
 }
 
 void UTGMenuWidget::HandleDamageNumbersChanged(bool bIsChecked)
@@ -407,7 +405,7 @@ void UTGMenuWidget::BuildPause(UCanvasPanel* Canvas)
 	Controls->AddChildToVerticalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("ControlsTitle", "조작 안내")))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 	const TArray<TPair<FText, FText>> Keys = {
 		{ LOCTEXT("KMove", "WASD"), LOCTEXT("KMoveD", "이동") },
-		{ LOCTEXT("KAttack", "좌클릭"), LOCTEXT("KAttackD", "기본 공격 (3단)") },
+		{ LOCTEXT("KAttack", "좌클릭"), LOCTEXT("KAttackD5", "기본 공격 (5단)") },
 		{ LOCTEXT("KParry", "우클릭"), LOCTEXT("KParryD", "패링") },
 		{ LOCTEXT("KDodge", "Shift"), LOCTEXT("KDodgeD", "회피") },
 		{ LOCTEXT("KQ", "Q · E"), LOCTEXT("KQD", "발도 · 먹 쿠나이") },
@@ -431,23 +429,9 @@ void UTGMenuWidget::BuildPause(UCanvasPanel* Canvas)
 	UVerticalBox* Settings = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Settings"));
 	SidePanel->AddChild(Settings);
 	Settings->AddChildToVerticalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("SettingsTitle", "설정")))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
-	UHorizontalBox* VolumeRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	VolumeRow->AddChildToHorizontalBox(MakeText(WidgetTree, BodyFont, 20, Ink, LOCTEXT("Volume", "소리 크기")))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	VolumeValueText = MakeText(WidgetTree, BodyFont, 20, InkSoft, FText::AsPercent(1.f), ETextJustify::Right);
-	VolumeRow->AddChildToHorizontalBox(VolumeValueText);
-	Settings->AddChildToVerticalBox(VolumeRow);
-	VolumeSlider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass(), TEXT("VolumeSlider"));
-	VolumeSlider->SetSliderBarColor(InkSoft);
-	VolumeSlider->SetSliderHandleColor(Ink);
-	FSliderStyle SliderStyle = VolumeSlider->GetWidgetStyle();
-	SliderStyle.BarThickness = 4.f;
-	for (FSlateBrush* Thumb : { &SliderStyle.NormalThumbImage, &SliderStyle.HoveredThumbImage })
-	{
-		Thumb->ImageSize = FVector2D(12.f, 28.f);
-	}
-	VolumeSlider->SetWidgetStyle(SliderStyle);
-	VolumeSlider->OnValueChanged.AddDynamic(this, &UTGMenuWidget::HandleVolumeChanged);
-	Settings->AddChildToVerticalBox(VolumeSlider)->SetPadding(FMargin(0.f, 6.f, 0.f, 22.f));
+	// 소리 크기 (전체 · 효과음 · 배경음 · 환경음)
+	VolumeSettings = WidgetTree->ConstructWidget<UTGVolumeSettingsWidget>(UTGVolumeSettingsWidget::StaticClass(), TEXT("VolumeSettings"));
+	Settings->AddChildToVerticalBox(VolumeSettings)->SetPadding(FMargin(0.f, 0.f, 0.f, 22.f));
 	UHorizontalBox* DamageRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	DamageNumbersCheck = WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("DamageNumbersCheck"));
 	// 먹 테두리 네모 + 먹 체크
@@ -523,6 +507,21 @@ void UTGMenuWidget::BuildDeath(UCanvasPanel* Canvas)
 	UOverlaySlot* TitleSlot = Band->AddChildToOverlay(Title);
 	TitleSlot->SetHorizontalAlignment(HAlign_Center);
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
+
+	// 띠 아래: 마을로 돌아가기 (F, 클리어 화면과 같은 먹 붓 판)
+	UBorder* VillageButton = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DeathToVillage"));
+	FSlateBrush InkBrush;
+	InkBrush.SetResourceObject(LoadObject<UTexture2D>(nullptr, ButtonInkPath));
+	VillageButton->SetBrush(InkBrush);
+	VillageButton->SetPadding(FMargin(36.f, 10.f));
+	VillageButton->SetContent(MakeText(WidgetTree, BodyFont, 22, Paper, LOCTEXT("DeathToVillage", "F  마을로 돌아가기")));
+	if (UCanvasPanelSlot* VillageSlot = Root->AddChildToCanvas(VillageButton))
+	{
+		VillageSlot->SetAnchors(FAnchors(0.5f, 0.45f));
+		VillageSlot->SetAlignment(FVector2D(0.5f, 0.f));
+		VillageSlot->SetPosition(FVector2D(0.f, 200.f));
+		VillageSlot->SetAutoSize(true);
+	}
 }
 
 void UTGMenuWidget::BuildClear(UCanvasPanel* Canvas)

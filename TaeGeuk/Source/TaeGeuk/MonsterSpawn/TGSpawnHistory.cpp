@@ -173,3 +173,13 @@ void UTGSpawnHistory::SkipPractice()
 	bPracticeSkipped = true;
 	RefreshQuests();
 }
+
+void UTGSpawnHistory::ResetProgress()
+{
+	FiredRows.Empty();
+	KillCounts.Empty();
+	PracticeCounts.Empty();
+	bPracticeSkipped = false;
+	Quests.Empty();
+	QuestProgress.Empty();
+}

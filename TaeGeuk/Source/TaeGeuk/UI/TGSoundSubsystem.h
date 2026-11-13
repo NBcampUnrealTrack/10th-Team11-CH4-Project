@@ -8,6 +8,7 @@
 
 class UAudioComponent;
 class USoundBase;
+class USoundClass;
 class USkeletalMeshComponent;
 class AEnemyCharacter;
 class UCheonmaHealthComponent;
@@ -226,6 +227,13 @@ private:
 
 	UPROPERTY()
 	TArray<FTGSoundTrack> FadingAmbience;
+
+	/** 배경음 · 환경음 소리 분류 (설정의 배경음 · 환경음 크기가 걸림) */
+	UPROPERTY()
+	TObjectPtr<USoundClass> MusicClass;
+
+	UPROPERTY()
+	TObjectPtr<USoundClass> AmbienceClass;
 
 	/** 소리마다 불러 둔 변형 */
 	UPROPERTY()

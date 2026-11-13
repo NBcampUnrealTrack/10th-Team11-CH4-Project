@@ -11,6 +11,7 @@ class UCanvasPanel;
 class UCheckBox;
 class UImage;
 class USlider;
+class UTGVolumeSettingsWidget;
 class UTextBlock;
 class UTexture2D;
 
@@ -73,9 +74,6 @@ private:
 	void HandleQuit();
 
 	UFUNCTION()
-	void HandleVolumeChanged(float Value);
-
-	UFUNCTION()
 	void HandleDamageNumbersChanged(bool bIsChecked);
 
 	void BuildTree();
@@ -104,10 +102,7 @@ private:
 	TObjectPtr<UWidget> SettingsPanel;
 
 	UPROPERTY()
-	TObjectPtr<USlider> VolumeSlider;
-
-	UPROPERTY()
-	TObjectPtr<UTextBlock> VolumeValueText;
+	TObjectPtr<UTGVolumeSettingsWidget> VolumeSettings;
 
 	UPROPERTY()
 	TObjectPtr<UCheckBox> DamageNumbersCheck;
