@@ -82,7 +82,7 @@ public:
 	bool RecordPracticeAction(FName QuestId);
 	void SkipPractice();
 	bool WasPracticeSkipped() const { return bPracticeSkipped; }
-	bool Consume(const AActor& Pool, FName RowId);
+	bool Consume(const AActor& Pool, const UDataTable& Table, FName RowId);
 	void RecordHuntKill(const AEnemyCharacter& Enemy);
 
 private:
