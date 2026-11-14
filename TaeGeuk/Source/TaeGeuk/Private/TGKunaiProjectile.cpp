@@ -4,6 +4,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "CheonmaHealthComponent.h"
+#include "TGPlayerCharacter.h"
 #include "Enemy/EnemyCharacter.h"
 
 // 기본값 설정
@@ -156,6 +157,11 @@ bool ATGKunaiProjectile::ApplyKunaiDamage(AActor* OtherActor)
 			nullptr
 		);
 
+		if (ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(GetOwner()))
+		{
+			Player->AddQi(Player->GetKunaiQiGain());
+		}
+
 		return true;
 	}
 
@@ -178,6 +184,10 @@ bool ATGKunaiProjectile::ApplyKunaiDamage(AActor* OtherActor)
 			nullptr
 		);
 
+		if (ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(GetOwner()))
+		{
+			Player->AddQi(Player->GetKunaiQiGain());
+		}
 		return true;
 	}
 
