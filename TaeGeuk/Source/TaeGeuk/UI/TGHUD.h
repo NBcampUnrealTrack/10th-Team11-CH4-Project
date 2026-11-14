@@ -176,6 +176,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Tone")
 	TObjectPtr<UMaterialInterface> InkToneMaterial;
 
+	/** 하늘만 수묵 하늘(한지빛 바탕 · 먹 구름 · 먼 산)로 바꾸는 후처리 머티리얼 (비우면 맵 원래 하늘) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Tone")
+	TObjectPtr<UMaterialInterface> InkSkyMaterial;
+
 	/** 화면 톤을 거는 후처리 */
 	UPROPERTY(VisibleAnywhere, Category = "UI|Tone")
 	TObjectPtr<UPostProcessComponent> InkTonePostProcess;

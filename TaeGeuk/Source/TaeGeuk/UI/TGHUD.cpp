@@ -106,6 +106,10 @@ ATGHUD::ATGHUD()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface>
 		ToneFinder(TEXT("/Game/Taegeuk/UI/Materials/Instances/MI_PP_InkTone.MI_PP_InkTone"));
 	InkToneMaterial = ToneFinder.Object;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface>
+		SkyFinder(TEXT("/Game/Taegeuk/UI/Materials/Instances/MI_PP_InkSky.MI_PP_InkSky"));
+	InkSkyMaterial = SkyFinder.Object;
 }
 
 UTGHUDWidget* ATGHUD::GetHUDWidget() const
@@ -646,6 +650,11 @@ void ATGHUD::BeginPlay()
 	if (InkToneMaterial && InkTonePostProcess)
 	{
 		InkTonePostProcess->Settings.AddBlendable(InkToneMaterial, 1.f);
+	}
+	// 수묵 하늘은 톤 매핑 전(반투명 이펙트가 합쳐지기 전)에 하늘만 바꿈
+	if (InkSkyMaterial && InkTonePostProcess)
+	{
+		InkTonePostProcess->Settings.AddBlendable(InkSkyMaterial, 1.f);
 	}
 
 	APlayerController* PlayerController = GetOwningPlayerController();
