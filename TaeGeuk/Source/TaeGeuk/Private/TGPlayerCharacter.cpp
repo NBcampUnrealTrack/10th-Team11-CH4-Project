@@ -524,7 +524,7 @@ void ATGPlayerCharacter::Dodge()
 {
 	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead  || bIsFinalAttacking ||
-		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() || GetCharacterMovement()->IsFalling())
 	{
 		return;
 	}
