@@ -85,6 +85,9 @@ public:
 	bool Consume(const AActor& Pool, FName RowId);
 	void RecordHuntKill(const AEnemyCharacter& Enemy);
 
+	/** 새 판: 퀘스트 · 처치 · 연습 기록을 모두 비움 (다음 맵에서 처음 상태로 다시 등록됨) */
+	void ResetProgress();
+
 private:
 	TMap<FString, TSet<FName>> FiredRows;
 	TMap<FName, int32> KillCounts;

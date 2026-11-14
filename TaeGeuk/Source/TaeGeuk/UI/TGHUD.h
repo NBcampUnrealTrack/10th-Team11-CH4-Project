@@ -17,6 +17,7 @@ class UTGRewardWidget;
 class UTGPromptWidget;
 class UTGVictoryWidget;
 class UTGScreenInkWidget;
+class UTGWaypointWidget;
 class UTexture2D;
 class USceneComponent;
 
@@ -175,6 +176,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Tone")
 	TObjectPtr<UMaterialInterface> InkToneMaterial;
 
+	/** 하늘만 수묵 하늘(한지빛 바탕 · 먹 구름 · 먼 산)로 바꾸는 후처리 머티리얼 (비우면 맵 원래 하늘) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Tone")
+	TObjectPtr<UMaterialInterface> InkSkyMaterial;
+
 	/** 화면 톤을 거는 후처리 */
 	UPROPERTY(VisibleAnywhere, Category = "UI|Tone")
 	TObjectPtr<UPostProcessComponent> InkTonePostProcess;
@@ -197,9 +202,28 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText CheonmaName;
 
+	/** 호법(중간 보스) 체력바 이름 · 아래 줄 문구 (천마가 근처에 없을 때 같은 보스 체력바에 띄움) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
+	FText MidBossName;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
+	FText MidBossSubtitle;
+
 	/** 보스 단계 문구 ({0} = 단계 번호) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText BossPhaseFormat;
+
+	/** 진행 중인 퀘스트 목표를 화면 웨이포인트(마름모 + 거리)로 보여 줌 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Waypoint")
+	bool bShowQuestWaypoint = true;
+
+	/** 웨이포인트 목표를 다시 고르는 간격 (초) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Waypoint")
+	float WaypointInterval = 0.5f;
+
+	/** 사냥 퀘스트에서 소환 위치 둘레 이 거리 안의 살아 있는 적을 먼저 가리킴 (m) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Waypoint")
+	float WaypointEnemyRange = 50.f;
 
 	/** 천마강기 화면 먹 위젯 클래스 (비우면 끔) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
@@ -314,6 +338,12 @@ private:
 	/** 보스 체력바 숨김과 천마 사망 구독 해제 */
 	void HideBoss();
 
+	/** 진행 중인 퀘스트 목표를 골라 웨이포인트에 넘김 */
+	void RefreshWaypoint();
+
+	/** 웨이포인트 목표 (없으면 nullptr), 목표마다 숨기는 거리 (m) */
+	AActor* FindWaypointTarget(float& OutHideMeters);
+
 	/** 천마가 강기를 쓰는 동안 화면 먹을 띄우고, 2단계가 되거나 사라지면 걷음 */
 	void UpdatePhaseInk(UCheonmaHealthComponent* Boss);
 
@@ -344,7 +374,7 @@ private:
 	UFUNCTION()
 	void HandleEnemyDied(AEnemyCharacter* Enemy);
 
-	/** F: 클리어 화면에서 마을로 */
+	/** F: 클리어 · 사망 화면에서 마을로 */
 	void HandleClearKey();
 
 	/** 입던 장비를 세션에 맡기고 마을 맵으로 */
@@ -456,6 +486,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTGScreenInkWidget> ScreenInkWidget;
 
+	UPROPERTY()
+	TObjectPtr<UTGWaypointWidget> WaypointWidget;
+
+	/** 웨이포인트용 퀘스트 · 소환 표 (처음 쓸 때 읽음) */
+	UPROPERTY()
+	TObjectPtr<UDataTable> WaypointQuestTable;
+
+	UPROPERTY()
+	TObjectPtr<UDataTable> WaypointSpawnTable;
+
 	/** 전환 대기를 처음 본 시각 (-1 = 아님) */
 	float PhaseInkWaitStart = -1.f;
 
@@ -474,6 +514,9 @@ private:
 	bool bWindowMode = false;
 
 	FTimerHandle ClearTimer;
+
+	/** 사망 화면이 뜬 때 (곧바로 F를 눌러 넘어가지 않게) */
+	double DeathShownTime = -1.0;
 
 	/** 구독 중인 조종 대상·캐릭터·게임 인스턴스·장비·천마 */
 	TWeakObjectPtr<APawn> BoundPawn;
@@ -520,4 +563,5 @@ private:
 	TArray<FName> CachedGear;
 	float CachedQi = -1.f;
 	float ScanTimer = 0.f;
+	float WaypointTimer = 0.f;
 };

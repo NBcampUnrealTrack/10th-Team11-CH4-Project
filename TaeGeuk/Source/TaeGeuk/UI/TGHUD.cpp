@@ -8,6 +8,7 @@
 #include "UI/TGPromptWidget.h"
 #include "UI/TGVictoryWidget.h"
 #include "UI/TGScreenInkWidget.h"
+#include "UI/TGWaypointWidget.h"
 #include "UI/TGItemUI.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -21,6 +22,12 @@
 #include "CheonmaHealthComponent.h"
 #include "Component/TGEquipmentComponent.h"
 #include "Enemy/EnemyCharacter.h"
+#include "Enemy/MidBoss/MidBossCharacter.h"
+#include "MonsterSpawn/TGMonsterSpawnPool.h"
+#include "MonsterSpawn/TGPracticeYard.h"
+#include "MonsterSpawn/TGVillageTutorialExit.h"
+#include "Engine/BlockingVolume.h"
+#include "Engine/DataTable.h"
 #include "Components/InputComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "EngineUtils.h"
@@ -43,6 +50,8 @@ ATGHUD::ATGHUD()
 	PrimaryActorTick.bCanEverTick = true;
 
 	CheonmaName = LOCTEXT("CheonmaName", "천마");
+	MidBossName = LOCTEXT("MidBossName", "호법");
+	MidBossSubtitle = LOCTEXT("MidBossSubtitle", "마교 호법");
 	BossPhaseFormat = LOCTEXT("BossPhase", "{0}단계");
 	// 알림 띠 문구
 	NoticeWidgetClass = UTGNoticeWidget::StaticClass();
@@ -97,6 +106,10 @@ ATGHUD::ATGHUD()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface>
 		ToneFinder(TEXT("/Game/Taegeuk/UI/Materials/Instances/MI_PP_InkTone.MI_PP_InkTone"));
 	InkToneMaterial = ToneFinder.Object;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface>
+		SkyFinder(TEXT("/Game/Taegeuk/UI/Materials/Instances/MI_PP_InkSky.MI_PP_InkSky"));
+	InkSkyMaterial = SkyFinder.Object;
 }
 
 UTGHUDWidget* ATGHUD::GetHUDWidget() const
@@ -638,6 +651,11 @@ void ATGHUD::BeginPlay()
 	{
 		InkTonePostProcess->Settings.AddBlendable(InkToneMaterial, 1.f);
 	}
+	// 수묵 하늘은 톤 매핑 전(반투명 이펙트가 합쳐지기 전)에 하늘만 바꿈
+	if (InkSkyMaterial && InkTonePostProcess)
+	{
+		InkTonePostProcess->Settings.AddBlendable(InkSkyMaterial, 1.f);
+	}
 
 	APlayerController* PlayerController = GetOwningPlayerController();
 	if (!PlayerController || !HUDWidgetClass)
@@ -653,6 +671,16 @@ void ATGHUD::BeginPlay()
 	HUDWidget->AddToViewport();
 	// 레이더는 카메라 기준이라 방향 0
 	HUDWidget->SetMinimapHeading(0.f, 0.f);
+
+	// 퀘스트 웨이포인트는 HUD 위, 상호작용 표시 아래
+	if (bShowQuestWaypoint)
+	{
+		WaypointWidget = CreateWidget<UTGWaypointWidget>(PlayerController, UTGWaypointWidget::StaticClass());
+		if (WaypointWidget)
+		{
+			WaypointWidget->AddToViewport(3);
+		}
+	}
 
 	// 천마강기 화면 먹은 HUD 아래
 	if (ScreenInkWidgetClass)
@@ -851,6 +879,20 @@ void ATGHUD::Tick(float DeltaSeconds)
 	{
 		ScanTimer = 0.f;
 		ScanFoes();
+	}
+
+	// 웨이포인트: 목표는 가끔 다시 고르고 화면 자리는 매 프레임 (HUD가 숨으면 같이 숨음)
+	if (WaypointWidget)
+	{
+		WaypointTimer += DeltaSeconds;
+		if (WaypointTimer >= WaypointInterval)
+		{
+			WaypointTimer = 0.f;
+			RefreshWaypoint();
+		}
+		const ESlateVisibility HUDVisibility = HUDWidget->GetVisibility();
+		WaypointWidget->SetSuppressed(HUDVisibility == ESlateVisibility::Collapsed || HUDVisibility == ESlateVisibility::Hidden || IsInDialogue());
+		WaypointWidget->UpdatePlacement();
 	}
 }
 
@@ -1066,6 +1108,8 @@ void ATGHUD::ScanFoes()
 	TArray<FFoe> Foes;
 	UCheonmaHealthComponent* NearestBoss = nullptr;
 	float BossDistanceSquared = FMath::Square(BossBarRange * 100.f);
+	AEnemyCharacter* NearestMidBoss = nullptr;
+	float MidBossDistanceSquared = BossDistanceSquared;
 
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
@@ -1100,6 +1144,16 @@ void ATGHUD::ScanFoes()
 			}
 			// 처치 기록 구독
 			Enemy->OnDied.AddUniqueDynamic(this, &ATGHUD::HandleEnemyDied);
+			// 호법(중간 보스)도 보스 마름모와 체력바
+			if (Enemy->IsA<AMidBossCharacter>())
+			{
+				Kind = 2;
+				if (DistanceSquared < MidBossDistanceSquared)
+				{
+					MidBossDistanceSquared = DistanceSquared;
+					NearestMidBoss = Enemy;
+				}
+			}
 		}
 		else
 		{
@@ -1129,7 +1183,19 @@ void ATGHUD::ScanFoes()
 	}
 	HUDWidget->SetRadarFoes(Offsets, Kinds);
 
-	// 보스 체력바 (가장 가까운 천마)
+	// 보스 체력바 (가장 가까운 천마, 없으면 가장 가까운 호법)
+	if (!NearestBoss && NearestMidBoss)
+	{
+		if (BoundCheonma.IsValid())
+		{
+			HideBoss();
+		}
+		const float MidBossMaxHealth = NearestMidBoss->GetMaxHealth();
+		const float MidBossFraction = MidBossMaxHealth > 0.f ? FMath::Clamp(NearestMidBoss->GetHealth() / MidBossMaxHealth, 0.f, 1.f) : 0.f;
+		HUDWidget->SetBoss(true, MidBossName, MidBossSubtitle, MidBossFraction);
+		bBossShown = true;
+		return;
+	}
 	if (!NearestBoss)
 	{
 		if (bBossShown)
@@ -1158,6 +1224,144 @@ void ATGHUD::ScanFoes()
 	HUDWidget->SetBoss(true, CheonmaName, FText::Format(BossPhaseFormat, FText::AsNumber(Phase)), Fraction);
 	bBossShown = true;
 	UpdatePhaseInk(NearestBoss);
+}
+
+void ATGHUD::RefreshWaypoint()
+{
+	float HideMeters = 4.f;
+	AActor* Target = FindWaypointTarget(HideMeters);
+	WaypointWidget->SetTarget(Target, HideMeters);
+}
+
+AActor* ATGHUD::FindWaypointTarget(float& OutHideMeters)
+{
+	OutHideMeters = 4.f;
+	UWorld* World = GetWorld();
+	const APawn* Pawn = BoundPawn.Get();
+	UTGSpawnHistory* History = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSpawnHistory>() : nullptr;
+	if (!World || !Pawn || !History)
+	{
+		return nullptr;
+	}
+	if (!WaypointQuestTable)
+	{
+		WaypointQuestTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Taegeuk/Quest/DT_HuntQuests.DT_HuntQuests"));
+	}
+	if (!WaypointQuestTable || WaypointQuestTable->GetRowStruct() != FTGHuntQuestRow::StaticStruct())
+	{
+		return nullptr;
+	}
+	const FVector From = Pawn->GetActorLocation();
+
+	// 가장 가까운 사물 (조건에 맞는 것만)
+	auto Nearest = [&](auto&& Range, auto&& Accept) -> AActor*
+	{
+		AActor* Best = nullptr;
+		float BestDistance = TNumericLimits<float>::Max();
+		for (AActor* Actor : Range)
+		{
+			if (Actor && Accept(Actor))
+			{
+				const float Distance = FVector::DistSquared(Actor->GetActorLocation(), From);
+				if (Distance < BestDistance)
+				{
+					BestDistance = Distance;
+					Best = Actor;
+				}
+			}
+		}
+		return Best;
+	};
+
+	// 퀘스트 알림판과 같은 퀘스트를 고름 (몬스터 필드가 아니면 연습 먼저)
+	const bool bMonsterField = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_VillageWorldone");
+	FName SelectedId;
+	const FTGHuntQuestRow* Selected = nullptr;
+	for (const FName Id : WaypointQuestTable->GetRowNames())
+	{
+		const FTGHuntQuestRow* Row = WaypointQuestTable->FindRow<FTGHuntQuestRow>(Id, TEXT("Waypoint"));
+		FTGHuntQuestProgress Progress;
+		if (Row && !(bMonsterField && Row->bPracticeAction) && History->GetQuestProgress(Id, Progress) && Progress.State == ETGHuntQuestState::Active
+			&& (!Selected || (Row->bPracticeAction && !Selected->bPracticeAction)))
+		{
+			Selected = Row;
+			SelectedId = Id;
+		}
+	}
+
+	// 퀘스트를 다 끝낸 몬스터 필드: 열린 출구
+	if (!Selected)
+	{
+		if (!bMonsterField)
+		{
+			return nullptr;
+		}
+		OutHideMeters = 3.f;
+		return Nearest(TActorRange<ABlockingVolume>(World), [](AActor* Actor) { return Actor->ActorHasTag(TEXT("Quest.FieldExit")); });
+	}
+
+	// 마을 연습: 대화는 촌장, 나머지는 연습장 (마당 안에 들어오면 숨김)
+	if (Selected->bPracticeAction)
+	{
+		ATGPracticeYard* Yard = Cast<ATGPracticeYard>(Nearest(TActorRange<ATGPracticeYard>(World), [](AActor* Actor) { return !Actor->ActorHasTag(TEXT("PracticeTargetOnly")); }));
+		if (SelectedId == TEXT("PracticeTalk"))
+		{
+			static TSoftClassPtr<AActor> ChiefClass(FSoftObjectPath(TEXT("/Game/Taegeuk/Characters/NPC/Blueprint/Common/BP_VillageChief.BP_VillageChief_C")));
+			if (UClass* Class = ChiefClass.LoadSynchronous())
+			{
+				if (AActor* Chief = Nearest(TActorRange<AActor>(World, Class), [](AActor*) { return true; }))
+				{
+					// 대화 표시가 뜨는 거리 (연습장과 같은 3.5m)
+					OutHideMeters = 3.5f;
+					return Chief;
+				}
+			}
+		}
+		OutHideMeters = 8.f;
+		return Yard;
+	}
+
+	// 마을에서 받은 사냥: 필드로 나가는 길
+	if (!bMonsterField)
+	{
+		OutHideMeters = 3.f;
+		return Nearest(TActorRange<ATGVillageTutorialExit>(World), [](AActor*) { return true; });
+	}
+
+	// 몬스터 필드 사냥: 이 목표를 내는 소환 위치, 그 둘레에 살아 있는 적이 있으면 가장 가까운 적
+	const FName Objective = Selected->ObjectiveId.IsNone() ? SelectedId : Selected->ObjectiveId;
+	AActor* Pool = Nearest(TActorRange<ATGMonsterSpawnPool>(World), [&](AActor* Actor)
+	{
+		const ATGMonsterSpawnPool* SpawnPool = CastChecked<ATGMonsterSpawnPool>(Actor);
+		const UDataTable* Table = SpawnPool->SpawnTable.LoadSynchronous();
+		if (!Table || Table->GetRowStruct() != FTGMonsterSpawnRow::StaticStruct())
+		{
+			return false;
+		}
+		bool bMatch = false;
+		Table->ForeachRow<FTGMonsterSpawnRow>(TEXT("Waypoint"), [&](const FName& RowId, const FTGMonsterSpawnRow& Row)
+		{
+			const bool bObjective = (Row.ObjectiveId.IsNone() ? RowId : Row.ObjectiveId) == Objective;
+			const bool bPool = SpawnPool->PoolId.IsNone() ? SpawnPool->ActorHasTag(Row.PoolId) : SpawnPool->PoolId == Row.PoolId;
+			bMatch |= Row.bEnabled && !Row.PoolId.IsNone() && bObjective && bPool;
+		});
+		return bMatch;
+	});
+	const bool bMidBoss = Objective == TEXT("VillageQuest03");
+	const FVector Around = Pool ? Pool->GetActorLocation() : From;
+	const float RangeSquared = FMath::Square(WaypointEnemyRange * 100.f);
+	AActor* Enemy = Nearest(TActorRange<AEnemyCharacter>(World), [&](AActor* Actor)
+	{
+		const AEnemyCharacter* Foe = CastChecked<AEnemyCharacter>(Actor);
+		return !Foe->IsDead() && !Foe->IsA<ATGPracticeYard>() && (!bMidBoss || Foe->IsA<AMidBossCharacter>())
+			&& FVector::DistSquared2D(Foe->GetActorLocation(), Around) <= RangeSquared;
+	});
+	if (Enemy)
+	{
+		return Enemy;
+	}
+	OutHideMeters = 6.f;
+	return Pool;
 }
 
 void ATGHUD::HideBoss()
@@ -1559,7 +1763,13 @@ bool ATGHUD::IsPracticeQuest(FName QuestId) const
 
 void ATGHUD::HandleClearKey()
 {
-	if (MenuWidget && MenuWidget->GetScreen() == ETGMenuScreen::Clear)
+	if (!MenuWidget)
+	{
+		return;
+	}
+	const ETGMenuScreen Screen = MenuWidget->GetScreen();
+	// 사망 화면은 뜨고 1초 뒤부터 (죽는 순간 누르던 키로 넘어가지 않게)
+	if (Screen == ETGMenuScreen::Clear || (Screen == ETGMenuScreen::Death && DeathShownTime >= 0.0 && GetWorld()->GetRealTimeSeconds() - DeathShownTime > 1.0))
 	{
 		ReturnToVillage();
 	}
@@ -1644,6 +1854,7 @@ void ATGHUD::HandlePlayerDied()
 	{
 		MenuWidget->ShowDeath();
 		SetHUDHidden(true);
+		DeathShownTime = GetWorld()->GetRealTimeSeconds();
 	}
 }
 
@@ -1660,6 +1871,10 @@ void ATGHUD::HandlePlayerRevived()
 
 void ATGHUD::SetHUDHidden(bool bHide)
 {
+	if (WaypointWidget)
+	{
+		WaypointWidget->SetSuppressed(bHide);
+	}
 	if (HUDWidget)
 	{
 		HUDWidget->SetVisibility(bHide ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -1696,7 +1911,8 @@ TArray<FText> ATGHUD::BuildPauseStatus() const
 	}
 	else
 	{
-		Values.Add(FText::Format(LOCTEXT("QuestLine", "{0} · {1}"), QuestTitle, QuestProgress));
+		// 제목과 진행은 두 줄로 (한 줄로 붙이면 폭이 모자랄 때 숫자만 다음 줄로 떨어짐)
+		Values.Add(FText::Format(LOCTEXT("QuestLines", "{0}\n{1}"), QuestTitle, QuestProgress));
 	}
 
 	// 레벨
