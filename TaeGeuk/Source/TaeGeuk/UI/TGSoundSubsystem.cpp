@@ -14,6 +14,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "Sound/SoundClass.h"
+#include "UI/TGSessionSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTGSound, Log, All);
 
@@ -21,6 +23,8 @@ namespace TGSound
 {
 	// 사운드 주소
 	const TCHAR* AudioRoot = TEXT("/Game/Taegeuk/Audio");
+	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Music.SC_Music");
+	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Ambience.SC_Ambience");
 
 	// 서브시스템이 트는 소리 (Count 0은 한 개짜리)
 	struct FCueDef
@@ -331,6 +335,13 @@ void UTGSoundSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		return;
 	}
+	// 설정의 종류별 소리 크기를 다시 걺
+	if (UTGSessionSubsystem* Session = InWorld.GetGameInstance() ? InWorld.GetGameInstance()->GetSubsystem<UTGSessionSubsystem>() : nullptr)
+	{
+		Session->ApplyVolumes();
+	}
+	MusicClass = LoadObject<USoundClass>(nullptr, TGSound::MusicClassPath);
+	AmbienceClass = LoadObject<USoundClass>(nullptr, TGSound::AmbienceClassPath);
 	// 레벨 이름으로 지역을 정함
 	const FString MapName = InWorld.GetMapName();
 	if (MapName.Contains(TEXT("VillageWorldone")))
@@ -491,6 +502,7 @@ void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack
 	ApplyTrackVolume(Current, 0.f);
 	// 게임을 멈춰도 배경음은 계속
 	Component->bIsUISound = true;
+	Component->SoundClassOverride = &Current == &Music ? MusicClass : AmbienceClass;
 	Component->Play();
 	UE_LOG(LogTGSound, Log, TEXT("곡 시작: %s (%.2fdB)"), *Sound->GetName(), BaseDb);
 }
@@ -529,6 +541,7 @@ void UTGSoundSubsystem::LoopMusic(double Time)
 	Music.ChangeSeconds = TGSound::MusicLoopOverlapSeconds;
 	Component->SetVolumeMultiplier(0.f);
 	Component->bIsUISound = true;
+	Component->SoundClassOverride = MusicClass;
 	Component->Play();
 	UE_LOG(LogTGSound, Log, TEXT("곡 반복: %s"), *Music.Sound->GetName());
 }

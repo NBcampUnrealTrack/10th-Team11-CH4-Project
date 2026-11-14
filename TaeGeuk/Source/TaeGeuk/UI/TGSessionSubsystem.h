@@ -4,10 +4,23 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TGSessionSubsystem.generated.h"
 
+class USoundMix;
+
+/** 소리 크기 종류 */
+UENUM(BlueprintType)
+enum class ETGVolume : uint8
+{
+	Master,
+	/** 배경음 · 환경음 말고 모든 소리 (팀 스킬 · 적 소리 포함) */
+	Effects,
+	Music,
+	Ambience
+};
+
 /**
  * 한 판의 기록과 화면 설정 (레벨을 옮겨도 남음, 세이브 없음)
  * 기록: 플레이 시간 · 처치한 적 · 각성 횟수 · 사망 횟수 (클리어 화면)
- * 설정: 소리 크기 · 피해 숫자 표시 (일시정지의 설정)
+ * 설정: 소리 크기(전체 · 효과음 · 배경음 · 환경음, 다음 실행에도 남음) · 피해 숫자 표시 (일시정지의 설정)
  * 가진 장비: 보상 창으로 받은 장비 (장비 창의 '장착' 카드, 장비 컴포넌트에 가진 목록이 생기면 그쪽으로 옮김)
  * 들고 갈 장비: 클리어 뒤 마을로 갈 때 입던 장비 (새 맵의 캐릭터에 다시 입힘)
  */
@@ -87,6 +100,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void ResetRecord();
 
+	/** 새 판: 기록 · 받은 장비에 더해 퀘스트 진행과 레벨 · 경험치도 처음으로 (설정은 그대로) */
+	UFUNCTION(BlueprintCallable, Category = "UI|Session")
+	void ResetForNewGame();
+
+	/** 종류별 소리 크기 (0~1, 다음 실행에도 남음) */
+	UFUNCTION(BlueprintCallable, Category = "UI|Session")
+	void SetVolume(ETGVolume Kind, float Volume);
+
+	UFUNCTION(BlueprintPure, Category = "UI|Session")
+	float GetVolume(ETGVolume Kind) const;
+
+	/** 소리 크기를 오디오 장치에 다시 걺 (맵을 열 때) */
+	void ApplyVolumes();
+
 	/** 전체 소리 크기 (0~1) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void SetMasterVolume(float Volume);
@@ -111,6 +138,11 @@ private:
 	TSet<FName> OwnedItems;
 	TArray<FName> CarriedGear;
 	float CarriedQi = -1.f;
-	float MasterVolume = 1.f;
+	/** 전체 · 효과음 · 배경음 · 환경음 (ETGVolume 순서) */
+	float Volumes[4] = { 1.f, 1.f, 1.f, 1.f };
 	bool bShowDamageNumbers = true;
+
+	/** 종류별 크기를 거는 사운드 믹스 */
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> VolumeMix;
 };

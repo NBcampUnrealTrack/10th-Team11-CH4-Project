@@ -10,6 +10,7 @@ class UButton;
 class UCanvasPanel;
 class UCheckBox;
 class USlider;
+class UTGVolumeSettingsWidget;
 class UTextBlock;
 class UWidgetSwitcher;
 
@@ -102,9 +103,6 @@ private:
 	void HandleTitle();
 
 	UFUNCTION()
-	void HandleVolumeChanged(float Value);
-
-	UFUNCTION()
 	void HandleDamageNumbersChanged(bool bIsChecked);
 
 	/** 화면 구성 만들기 */
@@ -148,10 +146,7 @@ private:
 	TObjectPtr<UWidgetSwitcher> SidePanel;
 
 	UPROPERTY()
-	TObjectPtr<USlider> VolumeSlider;
-
-	UPROPERTY()
-	TObjectPtr<UTextBlock> VolumeValueText;
+	TObjectPtr<UTGVolumeSettingsWidget> VolumeSettings;
 
 	UPROPERTY()
 	TObjectPtr<UCheckBox> DamageNumbersCheck;
