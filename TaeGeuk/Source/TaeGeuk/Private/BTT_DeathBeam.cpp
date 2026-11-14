@@ -1,25 +1,26 @@
 ﻿
 #include "BTT_DeathBeam.h"
 
-// AI / BT
+// AI / Behavior Tree
 #include "AIController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 
-// 캐릭터 및 충돌
+// Character / Collision
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/DamageType.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/EngineTypes.h"
 
-// 애니메이션
+// Animation
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 
-// 월드 / 데미지 / 디버그
+// World / Damage / Debug
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -30,26 +31,27 @@
 #include "NiagaraFunctionLibrary.h"
 
 // =====================================================
-// 생성자
+// Constructor
 // =====================================================
 
 UBTT_DeathBeam::UBTT_DeathBeam()
 {
 	NodeName = TEXT("DeathBeam");
 
-	// 각 보스별 실행 상태 독립 관리
+	// 보스마다 독립적인 BT Task 상태 사용
 	bCreateNodeInstance = true;
 	bNotifyTick = true;
 }
 
 // =====================================================
-// 데스빔 시작
+// ExecuteTask
 // =====================================================
 
 EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
+	// 이전 실행 상태 초기화
 	Cleanup();
 
 	AAIController* AI = OwnerComp.GetAIOwner();
@@ -63,13 +65,15 @@ EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 		return EBTNodeResult::Failed;
 	}
 
-	ACharacter* Boss = Cast<ACharacter>(AI->GetPawn());
+	ACharacter* Boss =
+		Cast<ACharacter>(AI->GetPawn());
 
-	AActor* Target = Cast<AActor>(
-		BB->GetValueAsObject(TEXT("TargetActor"))
-	);
+	AActor* PlayerTarget =
+		Cast<AActor>(
+			BB->GetValueAsObject(TEXT("TargetActor"))
+		);
 
-	if (!IsValid(Boss) || !IsValid(Target))
+	if (!IsValid(Boss) || !IsValid(PlayerTarget))
 	{
 		return EBTNodeResult::Failed;
 	}
@@ -84,14 +88,14 @@ EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 		return EBTNodeResult::Failed;
 	}
 
-	// 실행 참조 저장
+	// 실행에 필요한 참조 저장
 	BossRef = Boss;
-	TargetRef = Target;
+	TargetRef = PlayerTarget;
 	AnimRef = Anim;
 
-	AimElapsedTime = 0.0f;
-	LaserElapsedTime = 0.0f;
-	MontageHoldPosition = 0.0f;
+	AimElapsedTime = 0.f;
+	LaserElapsedTime = 0.f;
+	MontageHoldPosition = 0.f;
 
 	bActive = true;
 	bFiring = false;
@@ -101,17 +105,28 @@ EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 	LockedTargetPoint = FVector::ZeroVector;
 	LockedDirection = FVector::ZeroVector;
 
-	// 보스 이동 중지
+	// =========================================
+	// 데스빔 동안 자동 회전 비활성화
+	// =========================================
+
+	if (UCharacterMovementComponent* Movement =
+		Boss->GetCharacterMovement())
+	{
+		bOriginalUseControllerDesiredRotation =
+			Movement->bUseControllerDesiredRotation;
+
+		bRotationSettingSaved = true;
+
+		Movement->bUseControllerDesiredRotation = false;
+	}
+
+	// 기존 AI 이동 중단
 	AI->StopMovement();
 
-	// =========================================
-	// 추가 기능:
-	// 차징 시작 시 PC 방향으로 1회 즉시 회전
-	// =========================================
-
+	// 시전 시작 순간 PC 방향 정렬
 	FaceTargetImmediately();
 
-	// 차징 몽타주 / 조준선 시작
+	// 애니메이션 및 조준선 시작
 	if (!StartChargeMontage() || !SpawnIndicator())
 	{
 		Cleanup();
@@ -122,8 +137,9 @@ EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 
 	UE_LOG(
 		LogTemp,
-		Warning,
-		TEXT("[DeathBeam] Aiming Started | Speed=%.1f"),
+		Log,
+		TEXT("[DeathBeam] Start | Aim=%.2f | Speed=%.2f"),
+		AimDuration,
 		RotationSpeed
 	);
 
@@ -131,7 +147,7 @@ EBTNodeResult::Type UBTT_DeathBeam::ExecuteTask(
 }
 
 // =====================================================
-// 태스크 Tick
+// TickTask
 // =====================================================
 
 void UBTT_DeathBeam::TickTask(
@@ -144,16 +160,13 @@ void UBTT_DeathBeam::TickTask(
 		return;
 	}
 
+	// 보스가 사라졌거나 조준 단계가 비정상 종료된 경우
 	if (!BossRef.IsValid() ||
 		(!bFiring &&
 			(!TargetRef.IsValid() || !UpdateChargeMontage())))
 	{
 		Cleanup();
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Failed
-		);
+		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
@@ -172,7 +185,6 @@ void UBTT_DeathBeam::TickTask(
 			if (!BeginFiring())
 			{
 				Cleanup();
-
 				FinishLatentTask(
 					OwnerComp,
 					EBTNodeResult::Failed
@@ -184,24 +196,26 @@ void UBTT_DeathBeam::TickTask(
 	}
 
 	// =========================================
-	// 발사 후 레이저 유지 단계
+	// 레이저 유지 단계
 	// =========================================
 
 	LaserElapsedTime += DeltaSeconds;
 
-	if (LaserElapsedTime >= LaserDuration)
+	if (LaserElapsedTime < LaserDuration)
 	{
-		Cleanup();
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Succeeded
-		);
+		return;
 	}
+
+	Cleanup();
+
+	FinishLatentTask(
+		OwnerComp,
+		EBTNodeResult::Succeeded
+	);
 }
 
 // =====================================================
-// 차징 몽타주 시작
+// 차징 몽타주 재생
 // =====================================================
 
 bool UBTT_DeathBeam::StartChargeMontage()
@@ -214,33 +228,31 @@ bool UBTT_DeathBeam::StartChargeMontage()
 		return false;
 	}
 
-	const float Length = Montage->GetPlayLength();
+	const float MontageLength = Montage->GetPlayLength();
 
-	if (Length <= KINDA_SMALL_NUMBER)
+	if (MontageLength <= KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
 
 	MontageHoldPosition =
-		Length * FMath::Clamp(
-			PoseHoldRatio,
-			0.1f,
-			0.9f
+		MontageLength *
+		FMath::Clamp(PoseHoldRatio, 0.1f, 0.9f);
+
+	const float RaiseDuration =
+		FMath::Max(
+			0.05f,
+			FMath::Min(PoseRaiseDuration, AimDuration)
 		);
 
-	const float RaiseTime = FMath::Max(
-		0.05f,
-		FMath::Min(PoseRaiseDuration, AimDuration)
-	);
+	const float PlayRate =
+		MontageHoldPosition / RaiseDuration;
 
-	return Anim->Montage_Play(
-		Montage,
-		MontageHoldPosition / RaiseTime
-	) > 0.0f;
+	return Anim->Montage_Play(Montage, PlayRate) > 0.f;
 }
 
 // =====================================================
-// 차징 몽타주 진행 확인
+// 차징 몽타주 상태 검사
 // =====================================================
 
 bool UBTT_DeathBeam::UpdateChargeMontage()
@@ -270,7 +282,7 @@ bool UBTT_DeathBeam::UpdateChargeMontage()
 }
 
 // =====================================================
-// 차징 자세 고정
+// 차징 자세 유지
 // =====================================================
 
 bool UBTT_DeathBeam::HoldChargePose()
@@ -298,93 +310,36 @@ bool UBTT_DeathBeam::HoldChargePose()
 	Anim->Montage_Pause(Montage);
 
 	bPoseHeld = true;
-
 	return true;
 }
 
 // =====================================================
-// 최초 조준: PC를 한 번 즉시 바라보기
+// 시전 시작 시 PC 방향으로 1회 정렬
 // =====================================================
 
 void UBTT_DeathBeam::FaceTargetImmediately()
 {
 	ACharacter* Boss = BossRef.Get();
-	AActor* Target = TargetRef.Get();
+	AActor* PlayerTarget = TargetRef.Get();
 
-	if (!IsValid(Boss) || !IsValid(Target))
+	if (!IsValid(Boss) || !IsValid(PlayerTarget))
 	{
 		return;
 	}
 
 	FVector Direction =
-		Target->GetActorLocation() -
+		PlayerTarget->GetActorLocation() -
 		Boss->GetActorLocation();
 
-	// 천마의 몸체는 수평 회전만 한다.
-	Direction.Z = 0.0f;
+	// 수평 회전만 사용
+	Direction.Z = 0.f;
 
 	if (Direction.IsNearlyZero())
 	{
 		return;
 	}
 
-	const FRotator InitialRotation =
-		Direction.Rotation();
-
-	// 조준 시작 순간에는 회전 속도 제한 없이
-	// 플레이어를 정확하게 바라본다.
-	Boss->SetActorRotation(InitialRotation);
-
-	if (AAIController* AI =
-		Cast<AAIController>(Boss->GetController()))
-	{
-		AI->SetControlRotation(InitialRotation);
-	}
-
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT("[DeathBeam] Initial Facing Applied")
-	);
-}
-
-// =====================================================
-// 차징 중 느린 플레이어 추적
-// =====================================================
-
-void UBTT_DeathBeam::UpdateAimRotation(
-	float DeltaSeconds)
-{
-	ACharacter* Boss = BossRef.Get();
-	AActor* Target = TargetRef.Get();
-
-	if (!IsValid(Boss) || !IsValid(Target))
-	{
-		return;
-	}
-
-	FVector Direction =
-		Target->GetActorLocation() -
-		Boss->GetActorLocation();
-
-	Direction.Z = 0.0f;
-
-	if (Direction.IsNearlyZero())
-	{
-		return;
-	}
-
-	// 최초 조준 이후에는 초당 회전 속도 제한
-	const float EffectiveSpeed =
-		FMath::Clamp(RotationSpeed, 0.0f, 90.0f);
-
-	const FRotator NewRotation =
-		FMath::RInterpConstantTo(
-			Boss->GetActorRotation(),
-			Direction.Rotation(),
-			DeltaSeconds,
-			EffectiveSpeed
-		);
+	const FRotator NewRotation = Direction.Rotation();
 
 	Boss->SetActorRotation(NewRotation);
 
@@ -396,23 +351,80 @@ void UBTT_DeathBeam::UpdateAimRotation(
 }
 
 // =====================================================
-// 플레이어 몸통 조준 위치
+// 차징 중 PC 방향으로 느리게 회전
+// =====================================================
+
+void UBTT_DeathBeam::UpdateAimRotation(
+	float DeltaSeconds)
+{
+	ACharacter* Boss = BossRef.Get();
+	AActor* PlayerTarget = TargetRef.Get();
+
+	if (!IsValid(Boss) || !IsValid(PlayerTarget))
+	{
+		return;
+	}
+
+	if (RotationSpeed <= 0.f)
+	{
+		return;
+	}
+
+	FVector Direction =
+		PlayerTarget->GetActorLocation() -
+		Boss->GetActorLocation();
+
+	Direction.Z = 0.f;
+
+	if (Direction.IsNearlyZero())
+	{
+		return;
+	}
+
+	const FRotator CurrentRotation =
+		Boss->GetActorRotation();
+
+	const FRotator TargetRotation =
+		Direction.Rotation();
+
+	// 초당 회전 각도 제한
+	const FRotator NewRotation =
+		FMath::RInterpConstantTo(
+			CurrentRotation,
+			TargetRotation,
+			DeltaSeconds,
+			FMath::Clamp(RotationSpeed, 0.f, 90.f)
+		);
+
+	Boss->SetActorRotation(NewRotation);
+
+	// 컨트롤러 회전값도 동일하게 유지
+	if (AAIController* AI =
+		Cast<AAIController>(Boss->GetController()))
+	{
+		AI->SetControlRotation(NewRotation);
+	}
+}
+
+// =====================================================
+// 플레이어 조준 위치
 // =====================================================
 
 FVector UBTT_DeathBeam::GetTargetAimLocation() const
 {
-	AActor* Target = TargetRef.Get();
+	AActor* PlayerTarget = TargetRef.Get();
 
-	if (!IsValid(Target))
+	if (!IsValid(PlayerTarget))
 	{
 		return FVector::ZeroVector;
 	}
 
-	FVector Location = Target->GetActorLocation();
+	FVector Location = PlayerTarget->GetActorLocation();
 
-	if (ACharacter* Character = Cast<ACharacter>(Target))
+	if (const ACharacter* Character =
+		Cast<ACharacter>(PlayerTarget))
 	{
-		if (UCapsuleComponent* Capsule =
+		if (const UCapsuleComponent* Capsule =
 			Character->GetCapsuleComponent())
 		{
 			Location = Capsule->GetComponentLocation();
@@ -420,9 +432,9 @@ FVector UBTT_DeathBeam::GetTargetAimLocation() const
 	}
 	else
 	{
-		FVector Extent;
+		FVector Extent = FVector::ZeroVector;
 
-		Target->GetActorBounds(
+		PlayerTarget->GetActorBounds(
 			true,
 			Location,
 			Extent
@@ -435,7 +447,7 @@ FVector UBTT_DeathBeam::GetTargetAimLocation() const
 }
 
 // =====================================================
-// 레이저 손끝 소켓 위치
+// 레이저 시작 위치
 // =====================================================
 
 FVector UBTT_DeathBeam::GetLaserStartLocation() const
@@ -452,41 +464,33 @@ FVector UBTT_DeathBeam::GetLaserStartLocation() const
 	if (IsValid(Mesh) &&
 		Mesh->DoesSocketExist(MuzzleSocketName))
 	{
-		return Mesh->GetSocketLocation(
-			MuzzleSocketName
-		);
+		return Mesh->GetSocketLocation(MuzzleSocketName);
 	}
 
 	return Boss->GetActorLocation() +
-		FVector(
-			0.0f,
-			0.0f,
-			FallbackMuzzleHeight
-		);
+		FVector(0.f, 0.f, FallbackMuzzleHeight);
 }
 
 // =====================================================
-// 레이저 발사 시작
+// 레이저 발사 준비
 // =====================================================
 
 bool UBTT_DeathBeam::BeginFiring()
 {
 	ACharacter* Boss = BossRef.Get();
-	AActor* Target = TargetRef.Get();
 
-	if (!IsValid(Boss) || !IsValid(Target))
+	if (!IsValid(Boss) || !TargetRef.IsValid())
 	{
 		return false;
 	}
 
+	// 발사 자세 고정
 	if (!bPoseHeld && !HoldChargePose())
 	{
 		return false;
 	}
 
-	// 중요:
-	// 발사 순간에는 플레이어 방향으로
-	// 다시 즉시 회전하지 않는다.
+	// 마지막 조준 방향 고정
 	const FVector Forward =
 		Boss->GetActorForwardVector().GetSafeNormal2D();
 
@@ -501,19 +505,19 @@ bool UBTT_DeathBeam::BeginFiring()
 	const FVector ToTarget =
 		LockedTargetPoint - LockedStart;
 
-	// 수평 방향: 천마가 마지막으로 바라보는 방향
-	// 수직 방향: 플레이어 몸통 높이 기준
-	const float HorizontalDistance = FMath::Max(
-		FVector::Dist2D(
-			LockedStart,
-			LockedTargetPoint
-		),
-		1.0f
-	);
+	const float HorizontalDistance =
+		FMath::Max(
+			FVector::Dist2D(
+				LockedStart,
+				LockedTargetPoint
+			),
+			1.f
+		);
 
+	// 수평은 정면, 높이는 타겟 몸통 기준
 	LockedDirection = (
 		Forward * HorizontalDistance +
-		FVector(0.0f, 0.0f, ToTarget.Z)
+		FVector(0.f, 0.f, ToTarget.Z)
 		).GetSafeNormal();
 
 	if (LockedDirection.IsNearlyZero())
@@ -521,12 +525,10 @@ bool UBTT_DeathBeam::BeginFiring()
 		return false;
 	}
 
-	AAIController* AI =
-		Cast<AAIController>(Boss->GetController());
-
-	if (IsValid(AI))
+	// 발사 상태 기록
+	if (AAIController* AI =
+		Cast<AAIController>(Boss->GetController()))
 	{
-		// 데스빔 발사 중 자동 시선 추적 방지
 		if (UBlackboardComponent* BB =
 			AI->GetBlackboardComponent())
 		{
@@ -535,27 +537,21 @@ bool UBTT_DeathBeam::BeginFiring()
 				true
 			);
 		}
-
-		AI->SetFocalPoint(
-			Boss->GetActorLocation() +
-			Forward * 10000.0f,
-			EAIFocusPriority::Gameplay
-		);
 	}
 
 	bFiring = true;
-	LaserElapsedTime = 0.0f;
+	LaserElapsedTime = 0.f;
 
 	DestroyIndicator();
 	StopStartEffect();
 
-	// 발사 순간 1회 충돌 및 피해 판정
+	// 발사 순간 한 번만 피해 판정
 	FireLaser();
 
 	UE_LOG(
 		LogTemp,
-		Warning,
-		TEXT("[DeathBeam] Laser Fired | Damage=%.1f"),
+		Log,
+		TEXT("[DeathBeam] Fired | Damage=%.1f"),
 		LaserDamage
 	);
 
@@ -583,7 +579,6 @@ bool UBTT_DeathBeam::SpawnIndicator()
 	}
 
 	FActorSpawnParameters Params;
-
 	Params.Owner = Boss;
 	Params.SpawnCollisionHandlingOverride =
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -613,7 +608,7 @@ void UBTT_DeathBeam::DestroyIndicator()
 }
 
 // =====================================================
-// 차징 Niagara
+// 차징 이펙트 생성
 // =====================================================
 
 void UBTT_DeathBeam::SpawnStartEffect()
@@ -643,26 +638,27 @@ void UBTT_DeathBeam::SpawnStartEffect()
 				ENCPoolMethod::None,
 				false
 			);
+
+		return;
 	}
-	else
-	{
-		StartEffectRef =
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-				Boss->GetWorld(),
-				StartEffect.Get(),
-				GetLaserStartLocation(),
-				Boss->GetActorRotation(),
-				FVector(1.0f),
-				false,
-				true,
-				ENCPoolMethod::None,
-				false
-			);
-	}
+
+	// 소켓이 없으면 보스 앞쪽에 생성
+	StartEffectRef =
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			Boss->GetWorld(),
+			StartEffect.Get(),
+			GetLaserStartLocation(),
+			Boss->GetActorRotation(),
+			FVector(1.f),
+			false,
+			true,
+			ENCPoolMethod::None,
+			false
+		);
 }
 
 // =====================================================
-// 차징 Niagara 종료
+// 차징 이펙트 제거
 // =====================================================
 
 void UBTT_DeathBeam::StopStartEffect()
@@ -677,15 +673,14 @@ void UBTT_DeathBeam::StopStartEffect()
 }
 
 // =====================================================
-// 레이저 충돌 / 피해 / Niagara
+// 레이저 충돌 및 피해
 // =====================================================
 
 void UBTT_DeathBeam::FireLaser()
 {
 	ACharacter* Boss = BossRef.Get();
 
-	if (!IsValid(Boss) ||
-		LockedDirection.IsNearlyZero())
+	if (!IsValid(Boss) || LockedDirection.IsNearlyZero())
 	{
 		return;
 	}
@@ -698,6 +693,7 @@ void UBTT_DeathBeam::FireLaser()
 	}
 
 	const FVector Start = LockedStart;
+
 	const FVector MaxEnd =
 		Start + LockedDirection * LaserRange;
 
@@ -705,7 +701,7 @@ void UBTT_DeathBeam::FireLaser()
 	bool bHitObstacle = false;
 
 	// =========================================
-	// 1. 장애물 판정
+	// 1. 장애물 검사
 	// =========================================
 
 	FCollisionQueryParams ObstacleParams(
@@ -715,10 +711,9 @@ void UBTT_DeathBeam::FireLaser()
 
 	ObstacleParams.AddIgnoredActor(Boss);
 
-	// 플레이어 타깃은 장애물 취급하지 않음
-	if (AActor* Target = TargetRef.Get())
+	if (AActor* PlayerTarget = TargetRef.Get())
 	{
-		ObstacleParams.AddIgnoredActor(Target);
+		ObstacleParams.AddIgnoredActor(PlayerTarget);
 	}
 
 	FHitResult ObstacleHit;
@@ -742,7 +737,7 @@ void UBTT_DeathBeam::FireLaser()
 	}
 
 	// =========================================
-	// 2. 플레이어 피해 판정
+	// 2. 플레이어 충돌 검사
 	// =========================================
 
 	FCollisionObjectQueryParams ObjectParams;
@@ -757,8 +752,8 @@ void UBTT_DeathBeam::FireLaser()
 
 	TArray<FHitResult> Hits;
 
-	const float Radius =
-		FMath::Max(1.0f, LaserHitRadius);
+	const float HitRadius =
+		FMath::Max(1.f, LaserHitRadius);
 
 	const bool bHasHit =
 		World->SweepMultiByObjectType(
@@ -767,7 +762,7 @@ void UBTT_DeathBeam::FireLaser()
 			FinalEnd,
 			FQuat::Identity,
 			ObjectParams,
-			FCollisionShape::MakeSphere(Radius),
+			FCollisionShape::MakeSphere(HitRadius),
 			PawnParams
 		);
 
@@ -779,29 +774,23 @@ void UBTT_DeathBeam::FireLaser()
 
 		for (const FHitResult& Hit : Hits)
 		{
-			AActor* HitActor = Hit.GetActor();
+			APawn* HitPawn =
+				Cast<APawn>(Hit.GetActor());
 
-			if (!IsValid(HitActor) ||
-				DamagedActors.Contains(HitActor))
+			if (!IsValid(HitPawn) ||
+				!HitPawn->IsPlayerControlled() ||
+				DamagedActors.Contains(HitPawn))
 			{
 				continue;
 			}
 
-			APawn* Pawn = Cast<APawn>(HitActor);
-
-			if (!IsValid(Pawn) ||
-				!Pawn->IsPlayerControlled())
-			{
-				continue;
-			}
-
-			DamagedActors.Add(HitActor);
+			DamagedActors.Add(HitPawn);
 			bPlayerHit = true;
 
-			// 발사 순간 1회 피해 적용
+			// 실제 피해 적용
 			const float AppliedDamage =
 				UGameplayStatics::ApplyDamage(
-					Pawn,
+					HitPawn,
 					LaserDamage,
 					Boss->GetController(),
 					Boss,
@@ -810,12 +799,12 @@ void UBTT_DeathBeam::FireLaser()
 
 			UE_LOG(
 				LogTemp,
-				Warning,
+				Log,
 				TEXT(
-					"[DeathBeam] Player=%s | "
+					"[DeathBeam] Hit=%s | "
 					"Requested=%.1f | Applied=%.1f"
 				),
-				*GetNameSafe(Pawn),
+				*GetNameSafe(HitPawn),
 				LaserDamage,
 				AppliedDamage
 			);
@@ -825,7 +814,7 @@ void UBTT_DeathBeam::FireLaser()
 				DrawDebugSphere(
 					World,
 					Hit.ImpactPoint,
-					Radius,
+					HitRadius,
 					12,
 					FColor::Yellow,
 					false,
@@ -839,7 +828,7 @@ void UBTT_DeathBeam::FireLaser()
 	{
 		UE_LOG(
 			LogTemp,
-			Warning,
+			Log,
 			TEXT("[DeathBeam] No Player Hit")
 		);
 	}
@@ -856,7 +845,7 @@ void UBTT_DeathBeam::FireLaser()
 				LaserEffect.Get(),
 				Start,
 				LockedDirection.Rotation(),
-				FVector(1.0f),
+				FVector(1.f),
 				false,
 				false,
 				ENCPoolMethod::None,
@@ -881,7 +870,7 @@ void UBTT_DeathBeam::FireLaser()
 	}
 
 	// =========================================
-	// 4. 장애물 충돌 Niagara
+	// 4. 장애물 충돌 이펙트
 	// =========================================
 
 	if (bHitObstacle && ImpactEffect)
@@ -891,7 +880,7 @@ void UBTT_DeathBeam::FireLaser()
 			ImpactEffect.Get(),
 			FinalEnd,
 			(-LockedDirection).Rotation(),
-			FVector(1.0f),
+			FVector(1.f),
 			true,
 			true,
 			ENCPoolMethod::None,
@@ -913,13 +902,13 @@ void UBTT_DeathBeam::FireLaser()
 			false,
 			LaserDuration,
 			0,
-			8.0f
+			8.f
 		);
 
 		DrawDebugSphere(
 			World,
 			Start,
-			12.0f,
+			12.f,
 			12,
 			FColor::Blue,
 			false,
@@ -929,7 +918,7 @@ void UBTT_DeathBeam::FireLaser()
 		DrawDebugSphere(
 			World,
 			LockedTargetPoint,
-			14.0f,
+			14.f,
 			12,
 			FColor::Green,
 			false,
@@ -939,7 +928,7 @@ void UBTT_DeathBeam::FireLaser()
 }
 
 // =====================================================
-// 레이저 Niagara 종료
+// 레이저 이펙트 종료
 // =====================================================
 
 void UBTT_DeathBeam::StopLaserEffect()
@@ -954,7 +943,7 @@ void UBTT_DeathBeam::StopLaserEffect()
 }
 
 // =====================================================
-// BT 강제 중단
+// BT 중단 처리
 // =====================================================
 
 EBTNodeResult::Type UBTT_DeathBeam::AbortTask(
@@ -966,36 +955,77 @@ EBTNodeResult::Type UBTT_DeathBeam::AbortTask(
 }
 
 // =====================================================
-// 실행 상태 정리
+// 모든 실행 상태 정리
 // =====================================================
 
 void UBTT_DeathBeam::Cleanup()
 {
-	if (ACharacter* Boss = BossRef.Get())
+	ACharacter* Boss = BossRef.Get();
+
+	// =========================================
+	// 1. 일반 전투 회전 설정 복구
+	// =========================================
+
+	if (IsValid(Boss))
 	{
+		// 데스빔 이전 회전 설정으로 복구
+		if (bRotationSettingSaved)
+		{
+			if (UCharacterMovementComponent* Movement =
+				Boss->GetCharacterMovement())
+			{
+				Movement->bUseControllerDesiredRotation =
+					bOriginalUseControllerDesiredRotation;
+			}
+		}
+
 		if (AAIController* AI =
 			Cast<AAIController>(Boss->GetController()))
 		{
-			// 데스빔 발사 상태 해제
-			if (UBlackboardComponent* BB =
-				AI->GetBlackboardComponent())
+			UBlackboardComponent* BB =
+				AI->GetBlackboardComponent();
+
+			if (IsValid(BB))
 			{
+				// 데스빔 발사 상태 종료
 				BB->SetValueAsBool(
 					TEXT("IsDeathBeamFiring"),
 					false
 				);
-			}
 
-			// 일반 AI 시선 추적 복구
-			AI->ClearFocus(
-				EAIFocusPriority::Gameplay
-			);
+				// 현재 BT 타겟으로 일반 전투 Focus 복구
+				AActor* CurrentTarget =
+					Cast<AActor>(
+						BB->GetValueAsObject(
+							TEXT("TargetActor")
+						)
+					);
+
+				if (IsValid(CurrentTarget))
+				{
+					AI->SetFocus(
+						CurrentTarget,
+						EAIFocusPriority::Gameplay
+					);
+				}
+			}
 		}
 	}
+
+	bRotationSettingSaved = false;
+	bOriginalUseControllerDesiredRotation = false;
+
+	// =========================================
+	// 2. 이펙트 및 조준선 제거
+	// =========================================
 
 	StopStartEffect();
 	StopLaserEffect();
 	DestroyIndicator();
+
+	// =========================================
+	// 3. 몽타주 종료
+	// =========================================
 
 	UAnimInstance* Anim = AnimRef.Get();
 	UAnimMontage* Montage = AttackMontage.Get();
@@ -1004,19 +1034,20 @@ void UBTT_DeathBeam::Cleanup()
 		IsValid(Montage) &&
 		Anim->Montage_IsActive(Montage))
 	{
-		Anim->Montage_Stop(
-			0.2f,
-			Montage
-		);
+		Anim->Montage_Stop(0.2f, Montage);
 	}
+
+	// =========================================
+	// 4. 실행 변수 초기화
+	// =========================================
 
 	bActive = false;
 	bFiring = false;
 	bPoseHeld = false;
 
-	AimElapsedTime = 0.0f;
-	LaserElapsedTime = 0.0f;
-	MontageHoldPosition = 0.0f;
+	AimElapsedTime = 0.f;
+	LaserElapsedTime = 0.f;
+	MontageHoldPosition = 0.f;
 
 	BossRef.Reset();
 	TargetRef.Reset();
