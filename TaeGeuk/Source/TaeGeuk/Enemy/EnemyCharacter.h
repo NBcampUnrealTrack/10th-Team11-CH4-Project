@@ -9,6 +9,7 @@ class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraSystem;
+class UStaticMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyAttackFinished, bool, bInterrupted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyDied, AEnemyCharacter*, Enemy);
@@ -340,11 +341,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	TObjectPtr<UMaterialInterface> AttackIndicatorMaterial;
 
-	// 평소에 메시에 덮어 그린다. 배경에 묻히지 않게 하는 테두리빛.
-	UPROPERTY(EditAnywhere, Category = "Enemy|Visibility")
-	TObjectPtr<UMaterialInterface> BaseOverlayMaterial;
-
-	// 발밑에 그리는 원 데칼 머티리얼. 비워두면 그리지 않는다.
+	// 발밑 원판에 입히는 머티리얼. 비워두면 그리지 않는다.
+	// 풀에 가리지 않게 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Visibility")
 	TObjectPtr<UMaterialInterface> FootRingMaterial;
 
@@ -352,8 +350,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Visibility")
 	float FootRingRadiusScale = 2.f;
 
+	// 데칼은 풀에 그려지지 않아서 평면 메시로 깐다.
 	UPROPERTY(VisibleAnywhere, Category = "Enemy|Visibility")
-	TObjectPtr<UDecalComponent> FootRing;
+	TObjectPtr<UStaticMeshComponent> FootRingMesh;
 
 	UPROPERTY(VisibleAnywhere, Category = "Enemy|Telegraph")
 	TObjectPtr<UDecalComponent> AttackIndicator;

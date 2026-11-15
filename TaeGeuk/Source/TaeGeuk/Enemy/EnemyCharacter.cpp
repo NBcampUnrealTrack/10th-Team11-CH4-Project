@@ -5,10 +5,12 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Enemy/EnemyAIController.h"
 #include "Enemy/EnemyCombatSubsystem.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -17,6 +19,7 @@
 #include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -27,6 +30,9 @@ namespace
 	// 아래로는 70cm까지 덮어서 내리막에서도 끊기지 않게 한다.
 	const float GroundDecalDepth = 45.f;
 	const float GroundDecalSink = 25.f;
+
+	// 발밑 원판으로 쓰는 엔진 기본 평면의 한 변 길이.
+	const float FootRingPlaneSize = 100.f;
 
 	const FName IndicatorCosHalfAngleParameter(TEXT("CosHalfAngle"));
 	const FName IndicatorFillParameter(TEXT("Fill"));
@@ -55,12 +61,18 @@ AEnemyCharacter::AEnemyCharacter()
 	// 바닥 데칼이 적의 몸에 묻어 그려지지 않게 한다.
 	GetMesh()->bReceivesDecals = false;
 
-	// 데칼은 로컬 X축으로 투영하므로 아래를 보게 눕힌다. 크기와 머티리얼은 BeginPlay에서 넣는다.
-	FootRing = CreateDefaultSubobject<UDecalComponent>(TEXT("FootRing"));
-	FootRing->SetupAttachment(GetCapsuleComponent());
-	FootRing->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	FootRing->SetVisibility(false);
+	// 크기와 머티리얼은 BeginPlay에서 넣는다.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	FootRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FootRingMesh"));
+	FootRingMesh->SetupAttachment(GetCapsuleComponent());
+	FootRingMesh->SetStaticMesh(PlaneFinder.Object);
+	FootRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FootRingMesh->SetCanEverAffectNavigation(false);
+	FootRingMesh->SetCastShadow(false);
+	FootRingMesh->bReceivesDecals = false;
+	FootRingMesh->SetVisibility(false);
 
+	// 데칼은 로컬 X축으로 투영하므로 아래를 보게 눕힌다.
 	AttackIndicator = CreateDefaultSubobject<UDecalComponent>(TEXT("AttackIndicator"));
 	AttackIndicator->SetupAttachment(GetCapsuleComponent());
 	AttackIndicator->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
@@ -77,18 +89,16 @@ void AEnemyCharacter::BeginPlay()
 	Health = MaxHealth;
 	RunSpeed = GetCharacterMovement()->MaxWalkSpeed;
 
-	RestoreOverlay();
-
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
 	const FVector GroundDecalLocation(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight() - GroundDecalSink);
 
 	if (FootRingMaterial)
 	{
-		const float RingRadius = Capsule->GetUnscaledCapsuleRadius() * FootRingRadiusScale;
-		FootRing->SetRelativeLocation(GroundDecalLocation);
-		FootRing->DecalSize = FVector(GroundDecalDepth, RingRadius, RingRadius);
-		FootRing->SetDecalMaterial(FootRingMaterial);
-		FootRing->SetVisibility(true);
+		const float RingScale = Capsule->GetUnscaledCapsuleRadius() * FootRingRadiusScale * 2.f / FootRingPlaneSize;
+		FootRingMesh->SetRelativeLocation(FVector(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight()));
+		FootRingMesh->SetRelativeScale3D(FVector(RingScale, RingScale, 1.f));
+		FootRingMesh->SetMaterial(0, FootRingMaterial);
+		FootRingMesh->SetVisibility(true);
 	}
 
 	if (AttackIndicatorMaterial)
@@ -526,8 +536,7 @@ void AEnemyCharacter::Die()
 
 void AEnemyCharacter::RestoreOverlay()
 {
-	// 예비동작용 머티리얼이 없는 적은 예비동작 중에도 테두리빛을 유지한다.
-	GetMesh()->SetOverlayMaterial(bTelegraphVisible && TelegraphOverlayMaterial ? TelegraphOverlayMaterial.Get() : BaseOverlayMaterial.Get());
+	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
 void AEnemyCharacter::HideAttackIndicator()
@@ -658,7 +667,7 @@ void AEnemyCharacter::Multicast_Die_Implementation()
 	bTelegraphVisible = false;
 	GetWorldTimerManager().ClearTimer(HitFlashTimer);
 	GetMesh()->SetOverlayMaterial(nullptr);
-	FootRing->SetVisibility(false);
+	FootRingMesh->SetVisibility(false);
 	HideAttackIndicator();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
