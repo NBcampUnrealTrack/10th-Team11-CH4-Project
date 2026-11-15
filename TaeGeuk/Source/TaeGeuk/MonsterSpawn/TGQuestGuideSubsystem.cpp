@@ -60,7 +60,8 @@ void UTGQuestGuideSubsystem::AddGroundRing(const FVector& Point, float Size)
 {
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	FNavLocation Floor;
-	if (!Nav || !Nav->ProjectPointToNavigation(Point, Floor, FVector(150, 150, 1200)))
+	if (!Nav || !Nav->ProjectPointToNavigation(Point, Floor, FVector(150, 150, 1200))
+		|| FVector::DistSquared2D(Point, Floor.Location) > FMath::Square(10.f))
 	{
 		return;
 	}
@@ -114,7 +115,7 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 	}
 	if (Glow)
 	{
-		Glow->SetVectorParameterValue(TEXT("GlowColor"), FLinearColor(1.f, 0.65f, 0.08f) * (48.f + 16.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f)));
+		Glow->SetVectorParameterValue(TEXT("GlowColor"), FLinearColor(1.f, 0.32f, 0.01f) * (16.f + 4.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f)));
 	}
 
 	auto HasState = [History](FName Id, ETGHuntQuestState State)
@@ -183,19 +184,17 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 	}
 	for (const FVector& Portal : PortalTargets)
 	{
-		// 열린 출구 주변을 가로·세로 3m의 사각 발광 테두리로 표시한다.
-		const FVector Corners[] = {
-			FVector(-150.f, -150.f, 0.f),
-			FVector(150.f, -150.f, 0.f),
-			FVector(150.f, 150.f, 0.f),
-			FVector(-150.f, 150.f, 0.f)
-		};
+		// 지름 2m 안에 작은 빛을 간격 있게 분산한다.
 		for (int32 Index = 0; Index < 24; ++Index)
 		{
-			const int32 Side = Index / 6;
-			const float Alpha = (Index % 6) / 6.f;
-			const FVector Offset = FMath::Lerp(Corners[Side], Corners[(Side + 1) % 4], Alpha);
-			AddGroundRing(Portal + Offset, 8.f);
+			const float Angle = 2.f * PI * Index / 24.f;
+			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * 98.f, FMath::Sin(Angle) * 98.f, 0.f), 4.f);
+		}
+		for (int32 Index = 0; Index < 16; ++Index)
+		{
+			const float Radius = 70.f * FMath::Sqrt((Index + 0.5f) / 16.f);
+			const float Angle = Index * 2.39996323f;
+			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.f), 3.f);
 		}
 	}
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
