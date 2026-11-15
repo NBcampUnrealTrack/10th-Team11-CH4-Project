@@ -108,6 +108,9 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void DoAttackHit() override;
 
+	// 고른 패턴의 타격들 중 가장 넓은 반경과 각도를 그린다.
+	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const override;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MidBoss")
 	TArray<FMidBossPattern> Patterns;
 
