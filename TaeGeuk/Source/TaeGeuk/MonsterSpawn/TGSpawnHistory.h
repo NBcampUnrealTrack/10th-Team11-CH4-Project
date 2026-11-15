@@ -82,7 +82,7 @@ public:
 	bool RecordPracticeAction(FName QuestId);
 	void SkipPractice();
 	bool WasPracticeSkipped() const { return bPracticeSkipped; }
-	bool Consume(const AActor& Pool, FName RowId);
+	bool Consume(const AActor& Pool, const UDataTable& Table, FName RowId);
 	void RecordHuntKill(const AEnemyCharacter& Enemy);
 
 	/** 새 판: 퀘스트 · 처치 · 연습 기록을 모두 비움 (다음 맵에서 처음 상태로 다시 등록됨) */

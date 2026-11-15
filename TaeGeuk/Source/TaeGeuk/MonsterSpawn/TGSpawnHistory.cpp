@@ -5,10 +5,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "MonsterSpawn/TGMonsterSpawnPool.h"
 
-bool UTGSpawnHistory::Consume(const AActor& Pool, FName RowId)
+bool UTGSpawnHistory::Consume(const AActor& Pool, const UDataTable& Table, FName RowId)
 {
 	bool bAlreadyFired = false;
-	const FString PoolKey = UGameplayStatics::GetCurrentLevelName(&Pool) + TEXT(":") + Pool.GetName();
+	const FString PoolKey = UGameplayStatics::GetCurrentLevelName(&Pool) + TEXT(":") + Table.GetPathName();
 	FiredRows.FindOrAdd(PoolKey).Add(RowId, &bAlreadyFired);
 	return !bAlreadyFired;
 }
