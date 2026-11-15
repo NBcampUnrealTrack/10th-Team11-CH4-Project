@@ -3,7 +3,6 @@
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -26,13 +25,8 @@ namespace
 	// Move(1)와 Gameplay(2)보다 높아서 공격 중에는 태스크가 건 포커스를 덮어쓴다.
 	const EAIFocusPriority::Type AttackFocusPriority = static_cast<EAIFocusPriority::Type>(EAIFocusPriority::Gameplay + 1);
 
-	// 바닥 데칼의 반두께와, 발밑에서 아래로 내리는 양. 위로는 20cm만 덮어서 서 있는 캐릭터의 몸에 묻지 않게 하고,
-	// 아래로는 70cm까지 덮어서 내리막에서도 끊기지 않게 한다.
-	const float GroundDecalDepth = 45.f;
-	const float GroundDecalSink = 25.f;
-
-	// 발밑 원판으로 쓰는 엔진 기본 평면의 한 변 길이.
-	const float FootRingPlaneSize = 100.f;
+	// 발밑 원판과 공격 범위 표시로 쓰는 엔진 기본 평면의 한 변 길이.
+	const float GroundPlaneSize = 100.f;
 
 	const FName IndicatorCosHalfAngleParameter(TEXT("CosHalfAngle"));
 	const FName IndicatorFillParameter(TEXT("Fill"));
@@ -58,9 +52,6 @@ AEnemyCharacter::AEnemyCharacter()
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	// 바닥 데칼이 적의 몸에 묻어 그려지지 않게 한다.
-	GetMesh()->bReceivesDecals = false;
-
 	// 크기와 머티리얼은 BeginPlay에서 넣는다.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	FootRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FootRingMesh"));
@@ -72,14 +63,18 @@ AEnemyCharacter::AEnemyCharacter()
 	FootRingMesh->bReceivesDecals = false;
 	FootRingMesh->SetVisibility(false);
 
-	// 데칼은 로컬 X축으로 투영하므로 아래를 보게 눕힌다.
-	AttackIndicator = CreateDefaultSubobject<UDecalComponent>(TEXT("AttackIndicator"));
-	AttackIndicator->SetupAttachment(GetCapsuleComponent());
-	AttackIndicator->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	AttackIndicatorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("AttackIndicatorMesh"));
+	AttackIndicatorMesh->SetupAttachment(GetCapsuleComponent());
+	AttackIndicatorMesh->SetStaticMesh(PlaneFinder.Object);
+	AttackIndicatorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AttackIndicatorMesh->SetCanEverAffectNavigation(false);
+	AttackIndicatorMesh->SetCastShadow(false);
+	AttackIndicatorMesh->bReceivesDecals = false;
 	// 판정 반경은 월드 단위라서 액터 스케일을 타지 않게 한다.
-	AttackIndicator->SetUsingAbsoluteScale(true);
-	AttackIndicator->SortOrder = 1;
-	AttackIndicator->SetVisibility(false);
+	AttackIndicatorMesh->SetUsingAbsoluteScale(true);
+	// 발밑 원이 범위 표시에 덮이지 않게 먼저 그린다.
+	AttackIndicatorMesh->SetTranslucentSortPriority(-1);
+	AttackIndicatorMesh->SetVisibility(false);
 }
 
 void AEnemyCharacter::BeginPlay()
@@ -90,12 +85,12 @@ void AEnemyCharacter::BeginPlay()
 	RunSpeed = GetCharacterMovement()->MaxWalkSpeed;
 
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
-	const FVector GroundDecalLocation(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight() - GroundDecalSink);
+	const FVector FeetLocation(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight());
 
 	if (FootRingMaterial)
 	{
-		const float RingScale = Capsule->GetUnscaledCapsuleRadius() * FootRingRadiusScale * 2.f / FootRingPlaneSize;
-		FootRingMesh->SetRelativeLocation(FVector(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight()));
+		const float RingScale = Capsule->GetUnscaledCapsuleRadius() * FootRingRadiusScale * 2.f / GroundPlaneSize;
+		FootRingMesh->SetRelativeLocation(FeetLocation);
 		FootRingMesh->SetRelativeScale3D(FVector(RingScale, RingScale, 1.f));
 		FootRingMesh->SetMaterial(0, FootRingMaterial);
 		FootRingMesh->SetVisibility(true);
@@ -103,9 +98,8 @@ void AEnemyCharacter::BeginPlay()
 
 	if (AttackIndicatorMaterial)
 	{
-		AttackIndicator->SetRelativeLocation(GroundDecalLocation);
-		AttackIndicator->SetDecalMaterial(AttackIndicatorMaterial);
-		AttackIndicatorDynamicMaterial = AttackIndicator->CreateDynamicMaterialInstance();
+		AttackIndicatorMesh->SetRelativeLocation(FeetLocation);
+		AttackIndicatorDynamicMaterial = AttackIndicatorMesh->CreateDynamicMaterialInstance(0, AttackIndicatorMaterial);
 	}
 }
 
@@ -541,7 +535,7 @@ void AEnemyCharacter::RestoreOverlay()
 
 void AEnemyCharacter::HideAttackIndicator()
 {
-	AttackIndicator->SetVisibility(false);
+	AttackIndicatorMesh->SetVisibility(false);
 	SetActorTickEnabled(false);
 }
 
@@ -552,8 +546,8 @@ void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius,
 		return;
 	}
 
-	AttackIndicator->DecalSize = FVector(GroundDecalDepth, Radius, Radius);
-	AttackIndicator->MarkRenderStateDirty();
+	const float PlaneScale = Radius * 2.f / GroundPlaneSize;
+	AttackIndicatorMesh->SetWorldScale3D(FVector(PlaneScale, PlaneScale, 1.f));
 
 	// 전방위는 코사인 최솟값보다 작게 줘서 바로 뒤쪽에 틈이 생기지 않게 한다.
 	const float CosHalfAngle = HalfAngle >= 180.f ? -2.f : FMath::Cos(FMath::DegreesToRadians(HalfAngle));
@@ -563,7 +557,7 @@ void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius,
 	IndicatorStartTime = GetWorld()->GetTimeSeconds();
 	IndicatorDuration = Duration;
 
-	AttackIndicator->SetVisibility(true);
+	AttackIndicatorMesh->SetVisibility(true);
 	SetActorTickEnabled(true);
 }
 

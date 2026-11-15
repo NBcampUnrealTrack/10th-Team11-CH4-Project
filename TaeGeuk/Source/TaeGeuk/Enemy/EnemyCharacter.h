@@ -5,7 +5,6 @@
 #include "EnemyCharacter.generated.h"
 
 class UAnimMontage;
-class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraSystem;
@@ -336,8 +335,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	float HitFlashTime = 0.1f;
 
-	// 예비동작 동안 바닥에 판정 모양으로 그리는 데칼 머티리얼. CosHalfAngle, Fill 파라미터를 받는다.
-	// 비워두면 범위를 표시하지 않는다.
+	// 예비동작 동안 바닥에 판정 모양으로 그리는 머티리얼. CosHalfAngle, Fill 파라미터를 받는다.
+	// 비워두면 범위를 표시하지 않는다. 발밑 원처럼 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	TObjectPtr<UMaterialInterface> AttackIndicatorMaterial;
 
@@ -354,8 +353,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Enemy|Visibility")
 	TObjectPtr<UStaticMeshComponent> FootRingMesh;
 
+	// 반경은 공격을 시작할 때마다 판정에 맞춰 바꾼다.
 	UPROPERTY(VisibleAnywhere, Category = "Enemy|Telegraph")
-	TObjectPtr<UDecalComponent> AttackIndicator;
+	TObjectPtr<UStaticMeshComponent> AttackIndicatorMesh;
 
 	// 비워두면 래그돌로 쓰러진다.
 	// 몽타주의 Enable Auto Blend Out을 꺼야 끝난 뒤 쓰러진 자세로 남는다.
