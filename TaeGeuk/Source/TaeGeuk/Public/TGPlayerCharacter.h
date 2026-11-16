@@ -242,7 +242,7 @@ protected:
 	float HealDuration = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
-	float HealCooldown = 15.f;
+	float HealCooldown = 20.f;
 
 	// 호리병 사용 상태
 	bool bIsHealing = false;

@@ -701,6 +701,12 @@ void ATGPlayerCharacter::ApplyHitStun(
 		StunDuration
 	);
 
+	// 기존 행동 몽타주 중단
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->Montage_Stop(0.1f);
+	}
+
 	// 넉백 적용
 	if (KnockbackStrength > 0.f)
 	{
