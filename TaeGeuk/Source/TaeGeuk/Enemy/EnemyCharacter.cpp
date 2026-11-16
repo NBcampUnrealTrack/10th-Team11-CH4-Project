@@ -4,26 +4,39 @@
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Enemy/EnemyAIController.h"
 #include "Enemy/EnemyCombatSubsystem.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NavigationSystem.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	// Move(1)와 Gameplay(2)보다 높아서 공격 중에는 태스크가 건 포커스를 덮어쓴다.
 	const EAIFocusPriority::Type AttackFocusPriority = static_cast<EAIFocusPriority::Type>(EAIFocusPriority::Gameplay + 1);
+
+	// 발밑 원판과 공격 범위 표시로 쓰는 엔진 기본 평면의 한 변 길이.
+	const float GroundPlaneSize = 100.f;
+
+	const FName IndicatorCosHalfAngleParameter(TEXT("CosHalfAngle"));
+	const FName IndicatorFillParameter(TEXT("Fill"));
 }
 
 AEnemyCharacter::AEnemyCharacter()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 공격 범위 표시가 보이는 동안에만 Tick을 켠다.
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	AIControllerClass = AEnemyAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -38,6 +51,30 @@ AEnemyCharacter::AEnemyCharacter()
 	// 적이 플레이어 뒤에 붙어도 카메라 암이 막혀서 당겨지지 않게 한다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
+	// 크기와 머티리얼은 BeginPlay에서 넣는다.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	FootRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FootRingMesh"));
+	FootRingMesh->SetupAttachment(GetCapsuleComponent());
+	FootRingMesh->SetStaticMesh(PlaneFinder.Object);
+	FootRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FootRingMesh->SetCanEverAffectNavigation(false);
+	FootRingMesh->SetCastShadow(false);
+	FootRingMesh->bReceivesDecals = false;
+	FootRingMesh->SetVisibility(false);
+
+	AttackIndicatorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("AttackIndicatorMesh"));
+	AttackIndicatorMesh->SetupAttachment(GetCapsuleComponent());
+	AttackIndicatorMesh->SetStaticMesh(PlaneFinder.Object);
+	AttackIndicatorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AttackIndicatorMesh->SetCanEverAffectNavigation(false);
+	AttackIndicatorMesh->SetCastShadow(false);
+	AttackIndicatorMesh->bReceivesDecals = false;
+	// 판정 반경은 월드 단위라서 액터 스케일을 타지 않게 한다.
+	AttackIndicatorMesh->SetUsingAbsoluteScale(true);
+	// 발밑 원이 범위 표시에 덮이지 않게 먼저 그린다.
+	AttackIndicatorMesh->SetTranslucentSortPriority(-1);
+	AttackIndicatorMesh->SetVisibility(false);
 }
 
 void AEnemyCharacter::BeginPlay()
@@ -46,6 +83,43 @@ void AEnemyCharacter::BeginPlay()
 
 	Health = MaxHealth;
 	RunSpeed = GetCharacterMovement()->MaxWalkSpeed;
+
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const FVector FeetLocation(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight());
+
+	if (FootRingMaterial)
+	{
+		const float RingScale = Capsule->GetUnscaledCapsuleRadius() * FootRingRadiusScale * 2.f / GroundPlaneSize;
+		FootRingMesh->SetRelativeLocation(FeetLocation);
+		FootRingMesh->SetRelativeScale3D(FVector(RingScale, RingScale, 1.f));
+		FootRingMesh->SetMaterial(0, FootRingMaterial);
+		FootRingMesh->SetVisibility(true);
+	}
+
+	if (AttackIndicatorMaterial)
+	{
+		AttackIndicatorMesh->SetRelativeLocation(FeetLocation);
+		AttackIndicatorDynamicMaterial = AttackIndicatorMesh->CreateDynamicMaterialInstance(0, AttackIndicatorMaterial);
+	}
+}
+
+void AEnemyCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (AttackIndicatorDynamicMaterial && IndicatorDuration > 0.f)
+	{
+		const float Elapsed = static_cast<float>(GetWorld()->GetTimeSeconds() - IndicatorStartTime);
+		const float Fill = FMath::Clamp(Elapsed / IndicatorDuration, 0.f, 1.f);
+		AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorFillParameter, Fill);
+	}
+}
+
+bool AEnemyCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const
+{
+	OutRadius = AttackHitRadius;
+	OutHalfAngle = AttackHitHalfAngle;
+	return true;
 }
 
 void AEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -110,6 +184,13 @@ bool AEnemyCharacter::TryAttack(AActor* Target)
 	Multicast_PlayAttackMontage(AttackMontage);
 	Multicast_SetTelegraph(true, WindupTime);
 
+	float IndicatorRadius = 0.f;
+	float IndicatorHalfAngle = 0.f;
+	if (AttackIndicatorMaterial && GetAttackIndicatorShape(IndicatorRadius, IndicatorHalfAngle))
+	{
+		Multicast_ShowAttackIndicator(IndicatorRadius, IndicatorHalfAngle, WindupTime);
+	}
+
 	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &AEnemyCharacter::DoAttackHit, WindupTime, false);
 
 	const float LockDelay = WindupTime - AttackFocusLockTime;
@@ -155,6 +236,11 @@ void AEnemyCharacter::DoAttackHit()
 	Multicast_SetTelegraph(false, 0.f);
 
 	ApplyAttackHit(AttackHitRadius, AttackHitHalfAngle, AttackDamage);
+
+	if (AttackHitEffect)
+	{
+		Multicast_PlayAttackHitEffect();
+	}
 
 	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AEnemyCharacter::FinishAttack, false), FMath::Max(AttackRecoveryTime, KINDA_SMALL_NUMBER), false);
 }
@@ -447,6 +533,46 @@ void AEnemyCharacter::RestoreOverlay()
 	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
+void AEnemyCharacter::HideAttackIndicator()
+{
+	AttackIndicatorMesh->SetVisibility(false);
+	SetActorTickEnabled(false);
+}
+
+void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius, float HalfAngle, float Duration)
+{
+	if (bDead || !AttackIndicatorDynamicMaterial)
+	{
+		return;
+	}
+
+	const float PlaneScale = Radius * 2.f / GroundPlaneSize;
+	AttackIndicatorMesh->SetWorldScale3D(FVector(PlaneScale, PlaneScale, 1.f));
+
+	// 전방위는 코사인 최솟값보다 작게 줘서 바로 뒤쪽에 틈이 생기지 않게 한다.
+	const float CosHalfAngle = HalfAngle >= 180.f ? -2.f : FMath::Cos(FMath::DegreesToRadians(HalfAngle));
+	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorCosHalfAngleParameter, CosHalfAngle);
+	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorFillParameter, 0.f);
+
+	IndicatorStartTime = GetWorld()->GetTimeSeconds();
+	IndicatorDuration = Duration;
+
+	AttackIndicatorMesh->SetVisibility(true);
+	SetActorTickEnabled(true);
+}
+
+void AEnemyCharacter::Multicast_PlayAttackHitEffect_Implementation()
+{
+	// Unreliable이라 사망 뒤에 도착할 수 있다.
+	if (bDead || !AttackHitEffect)
+	{
+		return;
+	}
+
+	const FTransform EffectTransform = AttackHitEffectTransform * GetActorTransform();
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, AttackHitEffect, EffectTransform.GetLocation(), EffectTransform.Rotator(), AttackHitEffectTransform.GetScale3D());
+}
+
 void AEnemyCharacter::Multicast_PlayAttackMontage_Implementation(UAnimMontage* Montage)
 {
 	// Unreliable이라 Reliable인 Multicast_Die보다 늦게 도착하면 죽음 몽타주를 덮는다.
@@ -485,6 +611,7 @@ void AEnemyCharacter::Multicast_SetTelegraph_Implementation(bool bActive, float 
 	}
 	else
 	{
+		HideAttackIndicator();
 		BP_OnTelegraphEnded();
 	}
 }
@@ -534,6 +661,8 @@ void AEnemyCharacter::Multicast_Die_Implementation()
 	bTelegraphVisible = false;
 	GetWorldTimerManager().ClearTimer(HitFlashTimer);
 	GetMesh()->SetOverlayMaterial(nullptr);
+	FootRingMesh->SetVisibility(false);
+	HideAttackIndicator();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->DisableMovement();

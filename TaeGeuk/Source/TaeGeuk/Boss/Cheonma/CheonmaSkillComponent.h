@@ -82,6 +82,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Cheonma|Parry")
 	float DeflectStunTime = 1.5f;
 
+	// 체력이 다해 쓰러질 때 재생하는 몽타주. 비워 두면 그 자리에 서서 멈춘다.
+	// 몽타주의 Enable Auto Blend Out을 꺼야 끝난 뒤 쓰러진 자세로 남는다.
+	UPROPERTY(EditAnywhere, Category = "Cheonma|Death")
+	TObjectPtr<UAnimMontage> DeathMontage;
+
 	// 보스가 쓰는 스킬들. 디테일 패널에서 항목을 추가하고 스킬 클래스를 고른다.
 	UPROPERTY(EditAnywhere, Instanced, Category = "Cheonma")
 	TArray<TObjectPtr<UCheonmaSkill>> Skills;
@@ -104,6 +109,13 @@ private:
 
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_Parried(AActor* Parrier);
+
+	// 체력 컴포넌트의 OnCheonmaDied에 묶는다. 서버에서만 불린다.
+	UFUNCTION()
+	void HandleOwnerDied();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_PlayDeath();
 
 	UPROPERTY()
 	TObjectPtr<UCheonmaSkill> CurrentSkill;

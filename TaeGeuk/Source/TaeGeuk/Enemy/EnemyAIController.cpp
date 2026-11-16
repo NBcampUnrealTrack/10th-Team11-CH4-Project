@@ -127,7 +127,6 @@ void AEnemyAIController::NotifyDamagedBy(AActor* Attacker)
 		return;
 	}
 
-	// 너무 먼 공격자는 Find Nearest Player 서비스가 LoseRadius로 다시 걸러낸다.
 	BlackboardComponent->SetValueAsObject(TargetKeyName, Attacker);
 	NextAggroSwitchTime = Now + AggroSwitchCooldown;
 }
