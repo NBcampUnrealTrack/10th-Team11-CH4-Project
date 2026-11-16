@@ -8,6 +8,7 @@ class UAnimMontage;
 class UBehaviorTree;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraComponent;
 class UNiagaraSystem;
 class UStaticMeshComponent;
 
@@ -171,6 +172,13 @@ protected:
 	// 예비동작 동안 바닥에 그릴 판정 모양. 표시하지 않는 적은 false를 돌려준다. 서버 전용.
 	// OutHalfWidth가 0보다 크면 부채꼴 대신 발밑에서 정면으로 뻗는 길이 OutRadius의 직사각형을 그린다.
 	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const;
+
+	// 예비동작 동안 몸에 붙여 트는 이펙트를 고른다. 공격 종류마다 다른 적은 Variant로 가른다.
+	// 모든 머신에서 불리므로 BP 기본값처럼 어디서나 같은 값만 돌려준다.
+	virtual void GetWindupEffectSetup(uint8 Variant, UNiagaraSystem*& OutEffect, FName& OutSocket, FTransform& OutTransform) const;
+
+	// 지금 시작하는 공격이 쓸 Variant. 서버 전용.
+	virtual uint8 GetWindupEffectVariant() const { return 0; }
 
 	// 아래 BP 이벤트는 모든 머신에서 불린다. 데칼, 사운드, 이펙트 같은 연출만 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Telegraph")
@@ -362,6 +370,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	float HitFlashTime = 0.1f;
 
+	// 예비동작 동안 몸에 붙여 트는 이펙트. 공격이 온다는 것을 미리 알린다. 판정 순간이나 공격이 끊기면 사그라든다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UNiagaraSystem> WindupEffect;
+
+	// 메시에서 이펙트를 붙일 본이나 소켓. 비워두면 발밑(메시 원점)에 붙는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	FName WindupEffectSocket;
+
+	// 붙인 자리 기준 위치, 회전, 크기. 메시 스케일을 탄다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	FTransform WindupEffectTransform;
+
 	// 예비동작 동안 바닥에 판정 모양으로 그리는 머티리얼. CosHalfAngle, Fill, Rect, RectAspect 파라미터를 받는다.
 	// 비워두면 범위를 표시하지 않는다. 발밑 원처럼 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
@@ -426,10 +446,19 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayAttackHitEffect();
 
+	// 대비하라는 신호라서 유실되지 않게 Reliable로 보낸다. 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_PlayWindupEffect(uint8 Variant);
+
+	void StopWindupEffect();
+
 	void HideAttackIndicator();
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> AttackIndicatorDynamicMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UNiagaraComponent> WindupEffectComponent;
 
 	double IndicatorStartTime = 0.0;
 	float IndicatorDuration = 0.f;

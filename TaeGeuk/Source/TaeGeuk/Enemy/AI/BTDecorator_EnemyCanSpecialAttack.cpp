@@ -10,9 +10,12 @@ UBTDecorator_EnemyCanSpecialAttack::UBTDecorator_EnemyCanSpecialAttack()
 {
 	NodeName = TEXT("Enemy Can Special Attack");
 
-	// 탐색 때만 검사하므로 다른 노드를 끊는 용도로는 쓰지 않는다.
-	bAllowAbortLowerPri = false;
+	// 조건이 BB 값이 아니라서 틱마다 직접 확인한다.
+	bNotifyTick = true;
+
+	// 공격 중에는 조건이 false라서 Self로 끊으면 시작하자마자 특수 공격이 취소된다.
 	bAllowAbortChildNodes = false;
+	FlowAbortMode = EBTFlowAbortMode::LowerPriority;
 
 	// 새로 만든 BB의 Object 키는 Base Class가 Object라서 Actor로 거르면 선택할 수 없다.
 	TargetKey.AddObjectFilter(this, GET_MEMBER_NAME_CHECKED(UBTDecorator_EnemyCanSpecialAttack, TargetKey), UObject::StaticClass());
@@ -45,4 +48,18 @@ bool UBTDecorator_EnemyCanSpecialAttack::CalculateRawConditionValue(UBehaviorTre
 	}
 
 	return Enemy->CanSpecialAttack(Cast<AActor>(Blackboard->GetValueAsObject(TargetKey.SelectedKeyName)));
+}
+
+void UBTDecorator_EnemyCanSpecialAttack::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
+{
+	// 아래 가지가 이미 돌고 있으면 다시 요청할 필요가 없다.
+	if (OwnerComp.IsExecutingBranch(GetMyNode(), GetChildIndex()))
+	{
+		return;
+	}
+
+	if (CalculateRawConditionValue(OwnerComp, NodeMemory))
+	{
+		OwnerComp.RequestBranchEvaluation(*this);
+	}
 }

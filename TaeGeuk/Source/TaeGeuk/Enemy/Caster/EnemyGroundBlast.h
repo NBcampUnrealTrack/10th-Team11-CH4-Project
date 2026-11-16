@@ -7,6 +7,7 @@
 class UDamageType;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraComponent;
 class UNiagaraSystem;
 class UStaticMeshComponent;
 
@@ -44,6 +45,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Blast")
 	TObjectPtr<UMaterialInterface> IndicatorMaterial;
 
+	// 놓인 순간부터 터질 때까지 장판 자리에 튼다. 곧 무언가 솟는다는 것을 알린다. 모든 머신에서 보인다.
+	UPROPERTY(EditAnywhere, Category = "Blast|Effect")
+	TObjectPtr<UNiagaraSystem> WarnEffect;
+
+	UPROPERTY(EditAnywhere, Category = "Blast|Effect")
+	FVector WarnEffectScale = FVector::OneVector;
+
 	// 터지는 순간 장판 자리에 튼다. 모든 머신에서 보인다.
 	UPROPERTY(EditAnywhere, Category = "Blast|Effect")
 	TObjectPtr<UNiagaraSystem> BlastEffect;
@@ -64,6 +72,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> IndicatorDynamicMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UNiagaraComponent> WarnEffectComponent;
 
 	double StartTime = 0.0;
 

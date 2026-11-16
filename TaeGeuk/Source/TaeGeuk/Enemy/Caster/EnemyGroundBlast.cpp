@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -65,6 +66,11 @@ void AEnemyGroundBlast::BeginPlay()
 		IndicatorMesh->SetVisibility(false);
 	}
 
+	if (WarnEffect)
+	{
+		WarnEffectComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, WarnEffect, GetActorLocation(), FRotator::ZeroRotator, WarnEffectScale, true, true, ENCPoolMethod::None);
+	}
+
 	if (HasAuthority())
 	{
 		FTimerHandle ExplodeTimer;
@@ -117,6 +123,13 @@ void AEnemyGroundBlast::Multicast_Explode_Implementation()
 {
 	IndicatorMesh->SetVisibility(false);
 	SetActorTickEnabled(false);
+
+	// 방출만 멈춰서 남은 입자가 터지는 이펙트 속으로 사그라들게 한다.
+	if (WarnEffectComponent)
+	{
+		WarnEffectComponent->Deactivate();
+		WarnEffectComponent = nullptr;
+	}
 
 	if (BlastEffect)
 	{

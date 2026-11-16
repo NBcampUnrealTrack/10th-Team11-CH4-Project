@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NavigationSystem.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -186,6 +187,7 @@ bool AEnemyCharacter::TryAttack(AActor* Target)
 
 	Multicast_PlayAttackMontage(AttackMontage);
 	Multicast_SetTelegraph(true, WindupTime);
+	Multicast_PlayWindupEffect(GetWindupEffectVariant());
 
 	float IndicatorRadius = 0.f;
 	float IndicatorHalfAngle = 0.f;
@@ -565,6 +567,45 @@ void AEnemyCharacter::RestoreOverlay()
 	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
+void AEnemyCharacter::GetWindupEffectSetup(uint8 Variant, UNiagaraSystem*& OutEffect, FName& OutSocket, FTransform& OutTransform) const
+{
+	OutEffect = WindupEffect;
+	OutSocket = WindupEffectSocket;
+	OutTransform = WindupEffectTransform;
+}
+
+void AEnemyCharacter::Multicast_PlayWindupEffect_Implementation(uint8 Variant)
+{
+	StopWindupEffect();
+
+	// 예비동작이 이미 끝났거나(패킷이 늦게 온 경우) 죽었으면 틀지 않는다.
+	if (bDead || !bTelegraphVisible)
+	{
+		return;
+	}
+
+	UNiagaraSystem* Effect = nullptr;
+	FName Socket;
+	FTransform EffectTransform;
+	GetWindupEffectSetup(Variant, Effect, Socket, EffectTransform);
+	if (!Effect)
+	{
+		return;
+	}
+
+	WindupEffectComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, GetMesh(), Socket, EffectTransform.GetLocation(), EffectTransform.Rotator(), EffectTransform.GetScale3D(), EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);
+}
+
+void AEnemyCharacter::StopWindupEffect()
+{
+	// 바로 지우지 않고 방출만 멈춰서 남은 입자가 사그라들게 한다. 컴포넌트는 다 끝나면 스스로 사라진다.
+	if (WindupEffectComponent)
+	{
+		WindupEffectComponent->Deactivate();
+		WindupEffectComponent = nullptr;
+	}
+}
+
 void AEnemyCharacter::HideAttackIndicator()
 {
 	AttackIndicatorMesh->SetVisibility(false);
@@ -654,6 +695,7 @@ void AEnemyCharacter::Multicast_SetTelegraph_Implementation(bool bActive, float 
 	else
 	{
 		HideAttackIndicator();
+		StopWindupEffect();
 		BP_OnTelegraphEnded();
 	}
 }
@@ -705,6 +747,7 @@ void AEnemyCharacter::Multicast_Die_Implementation()
 	GetMesh()->SetOverlayMaterial(nullptr);
 	FootRingMesh->SetVisibility(false);
 	HideAttackIndicator();
+	StopWindupEffect();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->DisableMovement();
