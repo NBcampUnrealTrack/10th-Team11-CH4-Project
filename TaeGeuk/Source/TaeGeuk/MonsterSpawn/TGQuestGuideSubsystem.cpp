@@ -110,7 +110,7 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 	}
 	if (Glow)
 	{
-		Glow->SetVectorParameterValue(TEXT("GlowColor"), FLinearColor(1.f, 0.32f, 0.01f) * (160.f + 40.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f)));
+		Glow->SetVectorParameterValue(TEXT("GlowColor"), FLinearColor(1.f, 0.32f, 0.01f) * (600.f + 40.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f)));
 	}
 
 	auto HasState = [History](FName Id, ETGHuntQuestState State)
