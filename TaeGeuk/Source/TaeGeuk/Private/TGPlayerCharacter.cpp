@@ -1133,6 +1133,87 @@ void ATGPlayerCharacter::ThrowKunai()
 	PlayEffects(KunaiMontage, KunaiSound);
 }
 
+// 화면 중앙 기준으로 쿠나이 타깃 탐색
+AActor* ATGPlayerCharacter::FindKunaiTarget() const
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !GetWorld())
+	{
+		return nullptr;
+	}
+
+	// 화면 중앙 위치 가져오기
+	int32 ViewportX = 0;
+	int32 ViewportY = 0;
+	PC->GetViewportSize(ViewportX, ViewportY);
+
+	const FVector2D ScreenCenter(
+		ViewportX * 0.5f,
+		ViewportY * 0.5f
+	);
+
+	// 조준점 주변 타깃 탐색 범위
+	const float TargetingRadius = 150.f;
+	float ClosestDistanceSquared = FMath::Square(TargetingRadius);
+
+	AActor* BestTarget = nullptr;
+
+	// 월드 내 적 탐색
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Candidate = *It;
+		if (!IsValid(Candidate))
+		{
+			continue;
+		}
+
+		// 살아 있는 일반 적인지 확인
+		if (AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(Candidate))
+		{
+			if (Enemy->IsDead())
+			{
+				continue;
+			}
+		}
+		// 살아 있고 전환 중이 아닌 보스인지 확인
+		else if (UCheonmaHealthComponent* Health =
+			Candidate->FindComponentByClass<UCheonmaHealthComponent>())
+		{
+			if (Health->IsDead() || Health->IsTransitionPending())
+			{
+				continue;
+			}
+		}
+		else
+		{
+			continue;
+		}
+
+		// 적의 화면상 위치 확인
+		FVector BoundsOrigin;
+		FVector BoundsExtent;
+		Candidate->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+
+		FVector2D ScreenPosition;
+		if (!PC->ProjectWorldLocationToScreen(BoundsOrigin, ScreenPosition))
+		{
+			continue;
+		}
+
+		// 조준점과의 화면상 거리 계산
+		const float DistanceSquared =
+			FVector2D::DistSquared(ScreenCenter, ScreenPosition);
+
+		if (DistanceSquared < ClosestDistanceSquared)
+		{
+			ClosestDistanceSquared = DistanceSquared;
+			BestTarget = Candidate;
+		}
+	}
+
+	return BestTarget;
+}
+
 // 쿠나이 투사체 생성
 void ATGPlayerCharacter::SpawnKunai()
 {
@@ -1147,6 +1228,24 @@ void ATGPlayerCharacter::SpawnKunai()
 	// 카메라가 바라보는 방향 가져오기
 	FRotator CameraRotation = GetControlRotation();
 	FVector KunaiDirection = CameraRotation.Vector();
+
+	// 조준점에 가까운 적이 있으면 해당 적을 조준
+	if (AActor* Target = FindKunaiTarget())
+	{
+		FVector TargetLocation;
+		FVector TargetExtent;
+		Target->GetActorBounds(false, TargetLocation, TargetExtent);
+
+		const FVector KunaiOrigin =
+			GetActorLocation() + FVector(0.f, 0.f, 60.f);
+
+		KunaiDirection = (TargetLocation - KunaiOrigin).GetSafeNormal();
+
+		if (!KunaiDirection.IsNearlyZero())
+		{
+			CameraRotation = KunaiDirection.Rotation();
+		}
+	}
 
 	// 쿠나이 생성 위치 설정
 	FVector SpawnLocation =

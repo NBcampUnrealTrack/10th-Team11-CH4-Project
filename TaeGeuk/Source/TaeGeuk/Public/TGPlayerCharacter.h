@@ -234,6 +234,9 @@ protected:
 	void ThrowKunai();
 	void SpawnKunai();
 
+	// 화면 중앙 기준으로 쿠나이 타깃 탐색
+	AActor* FindKunaiTarget() const;
+
 	// 호리병 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
 	float HealAmountRatio = 0.3f;
@@ -403,7 +406,7 @@ public:
 
 	// 기본 공격 판정 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackRange = 200.f;
+	float BasicAttackRange = 300.f;
 
 	// 공격력 스탯
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
