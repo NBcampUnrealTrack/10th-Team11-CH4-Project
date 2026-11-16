@@ -644,6 +644,12 @@ public:
 
 	bool CanMove() const; // 몽타주 중 움직임 판정
 
+	// 방향키 최초 입력 상태 저장
+	bool bMoveForwardPressed = false;  // W
+	bool bMoveBackwardPressed = false; // S
+	bool bMoveLeftPressed = false;     // A
+	bool bMoveRightPressed = false;    // D
+
 	bool IsAwakeningMontagePlaying() const; // 각성 몽타주 재생 여부
 	FVector MoveInputDirection = FVector::ZeroVector; // 못 움직일 때 누르고 있는 입력 방향 저장용
 	void StopMoveInput(); // 이동키 땠을 때 초기화

@@ -488,8 +488,55 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	
 	//if (bIsDead || bIsFinalAttacking) return; // 사망 또는 파이널 어택 실행 중에는 행동 불가 -> CanMove로 옮겨짐
 
-	// 입력받은 WASD 방향값
-	const FVector2D MovementVector = Value.Get<FVector2D>();
+// 입력받은 WASD 방향값
+	FVector2D MovementVector = Value.Get<FVector2D>();
+
+	// 실제 키 입력 상태 확인
+	APlayerController* PlayerController = Cast<APlayerController>(Controller);
+
+	if (PlayerController)
+	{
+		const bool bWDown = PlayerController->IsInputKeyDown(EKeys::W);
+		const bool bSDown = PlayerController->IsInputKeyDown(EKeys::S);
+		const bool bADown = PlayerController->IsInputKeyDown(EKeys::A);
+		const bool bDDown = PlayerController->IsInputKeyDown(EKeys::D);
+
+		// W와 S 동시 입력 시 먼저 누른 방향 유지
+		if (bWDown && bSDown)
+		{
+			if (bMoveForwardPressed)
+				MovementVector.X = 1.f;
+			else if (bMoveBackwardPressed)
+				MovementVector.X = -1.f;
+			else
+				MovementVector.X = 0.f;
+		}
+		else
+		{
+			MovementVector.X = bWDown ? 1.f : (bSDown ? -1.f : 0.f);
+		}
+
+		// A와 D 동시 입력 시 먼저 누른 방향 유지
+		if (bADown && bDDown)
+		{
+			if (bMoveLeftPressed)
+				MovementVector.Y = -1.f;
+			else if (bMoveRightPressed)
+				MovementVector.Y = 1.f;
+			else
+				MovementVector.Y = 0.f;
+		}
+		else
+		{
+			MovementVector.Y = bDDown ? 1.f : (bADown ? -1.f : 0.f);
+		}
+
+		// 현재 유효한 방향 입력 상태 저장
+		bMoveForwardPressed = bWDown && (!bSDown || MovementVector.X > 0.f);
+		bMoveBackwardPressed = bSDown && (!bWDown || MovementVector.X < 0.f);
+		bMoveLeftPressed = bADown && (!bDDown || MovementVector.Y < 0.f);
+		bMoveRightPressed = bDDown && (!bADown || MovementVector.Y > 0.f);
+	}
 
 	// 컨트롤러가 바라보는 방향 기준으로 이동
 	const FRotator ControlRotation = Controller->GetControlRotation();
@@ -518,6 +565,11 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 void ATGPlayerCharacter::StopMoveInput()
 {
 	MoveInputDirection = FVector::ZeroVector;
+
+	bMoveForwardPressed = false;
+	bMoveBackwardPressed = false;
+	bMoveLeftPressed = false;
+	bMoveRightPressed = false;
 }
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
