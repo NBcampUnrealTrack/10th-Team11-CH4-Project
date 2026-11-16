@@ -5,8 +5,10 @@
 #include "EnemyCharacter.generated.h"
 
 class UAnimMontage;
+class UBehaviorTree;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraComponent;
 class UNiagaraSystem;
 class UStaticMeshComponent;
 
@@ -93,6 +95,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy")
 	virtual bool CanAttack(const AActor* Target) const;
 
+	// 기본 공격 말고 하나 더 가진 공격(돌격병의 돌진). BT가 조건을 보고 골라 쓴다. 없는 적은 쓸 수 없다고 답한다. 서버 전용.
+	virtual bool CanSpecialAttack(const AActor* Target) const { return false; }
+	virtual bool TrySpecialAttack(AActor* Target) { return false; }
+
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void CancelAttack();
 
@@ -128,6 +134,13 @@ public:
 
 	bool IsDashing() const { return CurrentDashKind != EEnemyDashKind::None; }
 
+	// 타깃이 RetreatDistance 안으로 파고들었고 지금 물러날 수 있는 상태인지. 공격이나 대시 중에는 물러나지 않는다.
+	bool ShouldRetreatFrom(const AActor* Target) const;
+	void StartRetreatCooldown();
+
+	// 타깃까지 지형에 막히지 않고 던질 수 있는지. 다른 폰은 막힌 것으로 치지 않는다.
+	bool HasLineOfSightTo(const AActor* Target) const;
+
 	// OnlyKind가 None이면 종류와 상관없이 멈춘다.
 	void StopDash(EEnemyDashKind OnlyKind = EEnemyDashKind::None);
 
@@ -138,6 +151,7 @@ public:
 	float GetInterruptedSlotHoldTime() const { return InterruptedSlotHoldTime; }
 	float GetApproachTimeout() const { return ApproachTimeout; }
 	float GetDetectRadius() const { return DetectRadius; }
+	UBehaviorTree* GetBehaviorTreeOverride() const { return BehaviorTreeOverride; }
 	const FEnemySpacingSettings& GetSpacing() const { return Spacing; }
 	bool ShouldDrawDebug() const { return bDrawDebug; }
 
@@ -156,7 +170,15 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 	// 예비동작 동안 바닥에 그릴 판정 모양. 표시하지 않는 적은 false를 돌려준다. 서버 전용.
-	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const;
+	// OutHalfWidth가 0보다 크면 부채꼴 대신 발밑에서 정면으로 뻗는 길이 OutRadius의 직사각형을 그린다.
+	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const;
+
+	// 예비동작 동안 몸에 붙여 트는 이펙트를 고른다. 공격 종류마다 다른 적은 Variant로 가른다.
+	// 모든 머신에서 불리므로 BP 기본값처럼 어디서나 같은 값만 돌려준다.
+	virtual void GetWindupEffectSetup(uint8 Variant, UNiagaraSystem*& OutEffect, FName& OutSocket, FTransform& OutTransform) const;
+
+	// 지금 시작하는 공격이 쓸 Variant. 서버 전용.
+	virtual uint8 GetWindupEffectVariant() const { return 0; }
 
 	// 아래 BP 이벤트는 모든 머신에서 불린다. 데칼, 사운드, 이펙트 같은 연출만 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Telegraph")
@@ -243,6 +265,19 @@ protected:
 	// Find Nearest Player 서비스가 읽는다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Detect")
 	float DetectRadius = 3000.f;
+
+	// 이 적이 돌릴 행동 트리. 비워두면 컨트롤러의 기본 트리(BT_Enemy)를 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|AI")
+	TObjectPtr<UBehaviorTree> BehaviorTreeOverride;
+
+	// 타깃이 이 거리 안으로 들어오면 물러난다. 0 이하면 물러나지 않는다.
+	// 트리에 Enemy Should Retreat 가지가 있는 적만 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Retreat")
+	float RetreatDistance = 0.f;
+
+	// 한 번 물러난 뒤 다시 물러나기까지(초). 그동안은 붙어 있어도 공격한다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Retreat")
+	float RetreatCooldown = 3.f;
 
 	// 플레이어 한 명의 공격권 상한(BP_EnemyAIController) 중 이 적이 차지하는 양. 거한은 2로 두면 혼자 들어온다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
@@ -335,7 +370,19 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	float HitFlashTime = 0.1f;
 
-	// 예비동작 동안 바닥에 판정 모양으로 그리는 머티리얼. CosHalfAngle, Fill 파라미터를 받는다.
+	// 예비동작 동안 몸에 붙여 트는 이펙트. 공격이 온다는 것을 미리 알린다. 판정 순간이나 공격이 끊기면 사그라든다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UNiagaraSystem> WindupEffect;
+
+	// 메시에서 이펙트를 붙일 본이나 소켓. 비워두면 발밑(메시 원점)에 붙는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	FName WindupEffectSocket;
+
+	// 붙인 자리 기준 위치, 회전, 크기. 메시 스케일을 탄다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	FTransform WindupEffectTransform;
+
+	// 예비동작 동안 바닥에 판정 모양으로 그리는 머티리얼. CosHalfAngle, Fill, Rect, RectAspect 파라미터를 받는다.
 	// 비워두면 범위를 표시하지 않는다. 발밑 원처럼 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	TObjectPtr<UMaterialInterface> AttackIndicatorMaterial;
@@ -394,15 +441,24 @@ private:
 
 	// 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_ShowAttackIndicator(float Radius, float HalfAngle, float Duration);
+	void Multicast_ShowAttackIndicator(float Radius, float HalfAngle, float HalfWidth, float Duration);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayAttackHitEffect();
+
+	// 대비하라는 신호라서 유실되지 않게 Reliable로 보낸다. 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_PlayWindupEffect(uint8 Variant);
+
+	void StopWindupEffect();
 
 	void HideAttackIndicator();
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> AttackIndicatorDynamicMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UNiagaraComponent> WindupEffectComponent;
 
 	double IndicatorStartTime = 0.0;
 	float IndicatorDuration = 0.f;
@@ -412,6 +468,7 @@ private:
 	FTimerHandle HitFlashTimer;
 
 	double NextEngageTime = 0.0;
+	double NextRetreatTime = 0.0;
 	double NextStaggerTime = 0.0;
 	double LastPoiseHitTime = -1.0e9;
 	float Poise = 0.f;

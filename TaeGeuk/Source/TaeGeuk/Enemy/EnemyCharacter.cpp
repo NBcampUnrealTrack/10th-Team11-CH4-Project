@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NavigationSystem.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,6 +31,8 @@ namespace
 
 	const FName IndicatorCosHalfAngleParameter(TEXT("CosHalfAngle"));
 	const FName IndicatorFillParameter(TEXT("Fill"));
+	const FName IndicatorRectParameter(TEXT("Rect"));
+	const FName IndicatorRectAspectParameter(TEXT("RectAspect"));
 }
 
 AEnemyCharacter::AEnemyCharacter()
@@ -115,10 +118,11 @@ void AEnemyCharacter::Tick(float DeltaSeconds)
 	}
 }
 
-bool AEnemyCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const
+bool AEnemyCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const
 {
 	OutRadius = AttackHitRadius;
 	OutHalfAngle = AttackHitHalfAngle;
+	OutHalfWidth = 0.f;
 	return true;
 }
 
@@ -183,12 +187,14 @@ bool AEnemyCharacter::TryAttack(AActor* Target)
 
 	Multicast_PlayAttackMontage(AttackMontage);
 	Multicast_SetTelegraph(true, WindupTime);
+	Multicast_PlayWindupEffect(GetWindupEffectVariant());
 
 	float IndicatorRadius = 0.f;
 	float IndicatorHalfAngle = 0.f;
-	if (AttackIndicatorMaterial && GetAttackIndicatorShape(IndicatorRadius, IndicatorHalfAngle))
+	float IndicatorHalfWidth = 0.f;
+	if (AttackIndicatorMaterial && GetAttackIndicatorShape(IndicatorRadius, IndicatorHalfAngle, IndicatorHalfWidth))
 	{
-		Multicast_ShowAttackIndicator(IndicatorRadius, IndicatorHalfAngle, WindupTime);
+		Multicast_ShowAttackIndicator(IndicatorRadius, IndicatorHalfAngle, IndicatorHalfWidth, WindupTime);
 	}
 
 	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &AEnemyCharacter::DoAttackHit, WindupTime, false);
@@ -329,6 +335,34 @@ void AEnemyCharacter::StartEngageCooldown()
 bool AEnemyCharacter::IsInStrikeRange(const AActor* Target) const
 {
 	return Target && FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) <= GetStrikeRange();
+}
+
+bool AEnemyCharacter::ShouldRetreatFrom(const AActor* Target) const
+{
+	if (RetreatDistance <= 0.f || bDead || bAttacking || IsDashing() || !Target || GetWorld()->GetTimeSeconds() < NextRetreatTime)
+	{
+		return false;
+	}
+
+	return FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) <= RetreatDistance;
+}
+
+void AEnemyCharacter::StartRetreatCooldown()
+{
+	NextRetreatTime = GetWorld()->GetTimeSeconds() + RetreatCooldown;
+}
+
+bool AEnemyCharacter::HasLineOfSightTo(const AActor* Target) const
+{
+	if (!Target)
+	{
+		return false;
+	}
+
+	// 투사체가 지나갈 굵기로 지형만 본다. 투사체도 폰은 지나가고 지형에서만 멈춘다.
+	constexpr float ProbeRadius = 20.f;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(EnemyLineOfSight), false, this);
+	return !GetWorld()->SweepTestByObjectType(GetActorLocation(), Target->GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(ProbeRadius), Params);
 }
 
 bool AEnemyCharacter::TryDisengage(const AActor* Target)
@@ -533,21 +567,70 @@ void AEnemyCharacter::RestoreOverlay()
 	GetMesh()->SetOverlayMaterial(bTelegraphVisible ? TelegraphOverlayMaterial.Get() : nullptr);
 }
 
+void AEnemyCharacter::GetWindupEffectSetup(uint8 Variant, UNiagaraSystem*& OutEffect, FName& OutSocket, FTransform& OutTransform) const
+{
+	OutEffect = WindupEffect;
+	OutSocket = WindupEffectSocket;
+	OutTransform = WindupEffectTransform;
+}
+
+void AEnemyCharacter::Multicast_PlayWindupEffect_Implementation(uint8 Variant)
+{
+	StopWindupEffect();
+
+	// 예비동작이 이미 끝났거나(패킷이 늦게 온 경우) 죽었으면 틀지 않는다.
+	if (bDead || !bTelegraphVisible)
+	{
+		return;
+	}
+
+	UNiagaraSystem* Effect = nullptr;
+	FName Socket;
+	FTransform EffectTransform;
+	GetWindupEffectSetup(Variant, Effect, Socket, EffectTransform);
+	if (!Effect)
+	{
+		return;
+	}
+
+	WindupEffectComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, GetMesh(), Socket, EffectTransform.GetLocation(), EffectTransform.Rotator(), EffectTransform.GetScale3D(), EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);
+}
+
+void AEnemyCharacter::StopWindupEffect()
+{
+	// 바로 지우지 않고 방출만 멈춰서 남은 입자가 사그라들게 한다. 컴포넌트는 다 끝나면 스스로 사라진다.
+	if (WindupEffectComponent)
+	{
+		WindupEffectComponent->Deactivate();
+		WindupEffectComponent = nullptr;
+	}
+}
+
 void AEnemyCharacter::HideAttackIndicator()
 {
 	AttackIndicatorMesh->SetVisibility(false);
 	SetActorTickEnabled(false);
 }
 
-void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius, float HalfAngle, float Duration)
+void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius, float HalfAngle, float HalfWidth, float Duration)
 {
 	if (bDead || !AttackIndicatorDynamicMaterial)
 	{
 		return;
 	}
 
-	const float PlaneScale = Radius * 2.f / GroundPlaneSize;
-	AttackIndicatorMesh->SetWorldScale3D(FVector(PlaneScale, PlaneScale, 1.f));
+	// 부채꼴은 발밑이 중심인 정사각형 평면에, 직사각형은 발밑에서 정면으로 뻗는 평면에 그린다.
+	const bool bRect = HalfWidth > 0.f;
+	const float PlaneLength = bRect ? Radius : Radius * 2.f;
+	const float PlaneWidth = bRect ? HalfWidth * 2.f : Radius * 2.f;
+	AttackIndicatorMesh->SetWorldScale3D(FVector(PlaneLength / GroundPlaneSize, PlaneWidth / GroundPlaneSize, 1.f));
+
+	// 상대 위치는 액터 스케일을 타므로 나눠서 월드 단위로 맞춘다.
+	const float ForwardOffset = bRect ? Radius * 0.5f / FMath::Max(GetActorScale3D().X, KINDA_SMALL_NUMBER) : 0.f;
+	AttackIndicatorMesh->SetRelativeLocation(FVector(ForwardOffset, 0.f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+
+	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorRectParameter, bRect ? 1.f : 0.f);
+	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorRectAspectParameter, bRect ? PlaneLength / PlaneWidth : 1.f);
 
 	// 전방위는 코사인 최솟값보다 작게 줘서 바로 뒤쪽에 틈이 생기지 않게 한다.
 	const float CosHalfAngle = HalfAngle >= 180.f ? -2.f : FMath::Cos(FMath::DegreesToRadians(HalfAngle));
@@ -612,6 +695,7 @@ void AEnemyCharacter::Multicast_SetTelegraph_Implementation(bool bActive, float 
 	else
 	{
 		HideAttackIndicator();
+		StopWindupEffect();
 		BP_OnTelegraphEnded();
 	}
 }
@@ -663,6 +747,7 @@ void AEnemyCharacter::Multicast_Die_Implementation()
 	GetMesh()->SetOverlayMaterial(nullptr);
 	FootRingMesh->SetVisibility(false);
 	HideAttackIndicator();
+	StopWindupEffect();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->DisableMovement();

@@ -189,7 +189,7 @@ void AMidBossCharacter::DoAttackHit()
 	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AMidBossCharacter::FinishAttack, false), FMath::Max(Pattern.RecoveryTime, KINDA_SMALL_NUMBER), false);
 }
 
-bool AMidBossCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const
+bool AMidBossCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const
 {
 	if (!Patterns.IsValidIndex(CurrentPattern))
 	{
@@ -198,6 +198,7 @@ bool AMidBossCharacter::GetAttackIndicatorShape(float& OutRadius, float& OutHalf
 
 	OutRadius = 0.f;
 	OutHalfAngle = 0.f;
+	OutHalfWidth = 0.f;
 	for (const FMidBossHit& Hit : Patterns[CurrentPattern].Hits)
 	{
 		OutRadius = FMath::Max(OutRadius, Hit.Radius);
