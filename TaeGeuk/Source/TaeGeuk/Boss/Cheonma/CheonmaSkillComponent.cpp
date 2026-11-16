@@ -5,10 +5,12 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Boss/Cheonma/CheonmaSkill.h"
 #include "CheonmaHealthComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -24,6 +26,10 @@ UCheonmaSkillComponent::UCheonmaSkillComponent()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SwordMeshFinder(
 		TEXT("/Game/HeavenlyDemon/Ready/Character/DemonSword/SM_CheonmaDemonSword.SM_CheonmaDemonSword"));
 	SwordMesh = SwordMeshFinder.Object;
+
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> DeathMontageFinder(
+		TEXT("/Game/HeavenlyDemon/Ready/Montage/HD_09_Cheonma_Death_Montage.HD_09_Cheonma_Death_Montage"));
+	DeathMontage = DeathMontageFinder.Object;
 }
 
 bool UCheonmaSkillComponent::TryUseSkill(ECheonmaSkill Skill, AActor* Target)
@@ -99,6 +105,14 @@ void UCheonmaSkillComponent::BeginPlay()
 	{
 		GetWorld()->GetTimerManager().SetTimer(
 			SwordPhaseTimerHandle, this, &UCheonmaSkillComponent::CheckPhaseForSword, 0.25f, true);
+	}
+
+	if (GetOwner()->HasAuthority())
+	{
+		if (UCheonmaHealthComponent* Health = GetOwner()->FindComponentByClass<UCheonmaHealthComponent>())
+		{
+			Health->OnCheonmaDied.AddDynamic(this, &UCheonmaSkillComponent::HandleOwnerDied);
+		}
 	}
 }
 
@@ -205,4 +219,30 @@ void UCheonmaSkillComponent::Multicast_Parried_Implementation(AActor* Parrier)
 	}
 
 	OnParried.Broadcast(Parrier);
+}
+
+void UCheonmaSkillComponent::HandleOwnerDied()
+{
+	// 남은 타격 타이머가 시체에서 터지지 않게 스킬부터 끊는다.
+	CancelCurrentSkill();
+	Multicast_PlayDeath();
+}
+
+void UCheonmaSkillComponent::Multicast_PlayDeath_Implementation()
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!OwnerCharacter)
+	{
+		return;
+	}
+
+	// 쓰러진 보스의 서 있던 캡슐에 플레이어가 걸리지 않게 한다. 충돌을 끄면 바닥으로 떨어지므로 이동도 멈춘다.
+	OwnerCharacter->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OwnerCharacter->GetCharacterMovement()->DisableMovement();
+
+	// 새 몽타주를 틀면 재생 중이던 스킬 몽타주는 자동으로 끊긴다.
+	if (DeathMontage)
+	{
+		OwnerCharacter->PlayAnimMontage(DeathMontage);
+	}
 }

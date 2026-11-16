@@ -21,6 +21,9 @@ public:
 protected:
 	virtual void DoAttackHit() override;
 
+	// 부채꼴 판정이 없으므로 바닥 범위 표시를 하지 않는다.
+	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const override { return false; }
+
 	// 피해량은 AttackDamage를 쓴다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Ranged")
 	TSubclassOf<AEnemyProjectile> ProjectileClass;

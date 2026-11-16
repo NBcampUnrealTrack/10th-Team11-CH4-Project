@@ -5,7 +5,10 @@
 #include "EnemyCharacter.generated.h"
 
 class UAnimMontage;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraSystem;
+class UStaticMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyAttackFinished, bool, bInterrupted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyDied, AEnemyCharacter*, Enemy);
@@ -135,7 +138,6 @@ public:
 	float GetInterruptedSlotHoldTime() const { return InterruptedSlotHoldTime; }
 	float GetApproachTimeout() const { return ApproachTimeout; }
 	float GetDetectRadius() const { return DetectRadius; }
-	float GetLoseRadius() const { return LoseRadius; }
 	const FEnemySpacingSettings& GetSpacing() const { return Spacing; }
 	bool ShouldDrawDebug() const { return bDrawDebug; }
 
@@ -149,6 +151,12 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 공격 범위 표시가 차오르는 동안에만 켜진다.
+	virtual void Tick(float DeltaSeconds) override;
+
+	// 예비동작 동안 바닥에 그릴 판정 모양. 표시하지 않는 적은 false를 돌려준다. 서버 전용.
+	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle) const;
 
 	// 아래 BP 이벤트는 모든 머신에서 불린다. 데칼, 사운드, 이펙트 같은 연출만 붙인다.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Telegraph")
@@ -207,7 +215,7 @@ protected:
 	float AttackFocusLockTime = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
-	float AttackHitRadius = 250.f;
+	float AttackHitRadius = 180.f;
 
 	// 정면 기준 반각(도). 180이면 전방위.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
@@ -223,13 +231,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
 	TObjectPtr<UAnimMontage> AttackMontage;
 
-	// 이 거리 안의 플레이어를 새로 발견한다. Find Nearest Player 서비스가 읽는다.
-	UPROPERTY(EditAnywhere, Category = "Enemy|Detect")
-	float DetectRadius = 1500.f;
+	// 판정 순간 정면에 터뜨리는 이펙트. 모든 머신에서 보인다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
+	TObjectPtr<UNiagaraSystem> AttackHitEffect;
 
-	// 이미 쫓는 타깃은 이 거리를 벗어나야 놓친다. DetectRadius보다 크게 둔다.
+	// 적 기준 위치, 회전, 크기.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Attack")
+	FTransform AttackHitEffectTransform;
+
+	// 이 거리 안의 플레이어를 새로 발견한다. 한 번 잡은 타깃은 멀어져도 놓치지 않는다.
+	// Find Nearest Player 서비스가 읽는다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Detect")
-	float LoseRadius = 2500.f;
+	float DetectRadius = 3000.f;
 
 	// 플레이어 한 명의 공격권 상한(BP_EnemyAIController) 중 이 적이 차지하는 양. 거한은 2로 두면 혼자 들어온다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Engage")
@@ -322,6 +335,28 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	float HitFlashTime = 0.1f;
 
+	// 예비동작 동안 바닥에 판정 모양으로 그리는 머티리얼. CosHalfAngle, Fill 파라미터를 받는다.
+	// 비워두면 범위를 표시하지 않는다. 발밑 원처럼 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UMaterialInterface> AttackIndicatorMaterial;
+
+	// 발밑 원판에 입히는 머티리얼. 비워두면 그리지 않는다.
+	// 풀에 가리지 않게 깊이 테스트를 끈 반투명 머티리얼을 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Visibility")
+	TObjectPtr<UMaterialInterface> FootRingMaterial;
+
+	// 캡슐 반경의 몇 배로 그릴지.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Visibility")
+	float FootRingRadiusScale = 2.f;
+
+	// 데칼은 풀에 그려지지 않아서 평면 메시로 깐다.
+	UPROPERTY(VisibleAnywhere, Category = "Enemy|Visibility")
+	TObjectPtr<UStaticMeshComponent> FootRingMesh;
+
+	// 반경은 공격을 시작할 때마다 판정에 맞춰 바꾼다.
+	UPROPERTY(VisibleAnywhere, Category = "Enemy|Telegraph")
+	TObjectPtr<UStaticMeshComponent> AttackIndicatorMesh;
+
 	// 비워두면 래그돌로 쓰러진다.
 	// 몽타주의 Enable Auto Blend Out을 꺼야 끝난 뒤 쓰러진 자세로 남는다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Death")
@@ -356,6 +391,21 @@ private:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayHitReact(bool bStaggered);
+
+	// 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_ShowAttackIndicator(float Radius, float HalfAngle, float Duration);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayAttackHitEffect();
+
+	void HideAttackIndicator();
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> AttackIndicatorDynamicMaterial;
+
+	double IndicatorStartTime = 0.0;
+	float IndicatorDuration = 0.f;
 
 	FTimerHandle AttackLockTimer;
 	FTimerHandle DashEndTimer;
