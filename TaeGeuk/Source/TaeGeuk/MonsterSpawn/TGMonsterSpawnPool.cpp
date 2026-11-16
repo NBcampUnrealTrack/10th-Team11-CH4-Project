@@ -17,7 +17,7 @@ void FTGMonsterSpawnRow::PostSerialize(const FArchive& Ar)
 	}
 	if (!MonsterClass_DEPRECATED.IsNull())
 	{
-		MonsterClasses.AddUnique(MonsterClass_DEPRECATED);
+		MonsterClasses.AddUnique(MonsterClass_DEPRECATED);	
 		MonsterClass_DEPRECATED.Reset();
 	}
 	for (const auto& Reference : AdditionalMonsterClasses_DEPRECATED)
@@ -151,7 +151,7 @@ void ATGMonsterSpawnPool::StartRow(FName RowId)
 	{
 		return;
 	}
-	if (Row && History && History->Consume(*this, RowId))
+	if (Row && History && History->Consume(*this, *Table, RowId))
 	{
 		SpawnGroup(RowId, *Row);
 	}
@@ -253,7 +253,7 @@ void ATGMonsterSpawnPool::SpawnGroup(FName RowId, const FTGMonsterSpawnRow& Row)
 
 	for (int32 Index = 0; Index < Row.SpawnCount; ++Index)
 	{
-		UClass* EnemyClass = Classes[Index % Classes.Num()];
+		UClass* EnemyClass = Classes[FMath::RandRange(0, Classes.Num() - 1)];
 		const UCapsuleComponent* Capsule = EnemyClass->GetDefaultObject<AEnemyCharacter>()->GetCapsuleComponent();
 		const int32 PreviousCount = Spawned.Num();
 		for (int32 Attempt = 0; Attempt < 96 && Spawned.Num() == PreviousCount; ++Attempt)
