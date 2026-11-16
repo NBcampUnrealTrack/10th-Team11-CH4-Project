@@ -16,6 +16,7 @@ class TAEGEUK_API ATGPracticeYard : public AEnemyCharacter
 	GENERATED_BODY()
 public:
 	ATGPracticeYard();
+	FVector GetElderGuideLocation() const;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer) override;
 

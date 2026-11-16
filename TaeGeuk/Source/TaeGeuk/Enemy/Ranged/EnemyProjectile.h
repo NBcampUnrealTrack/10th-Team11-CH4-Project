@@ -5,6 +5,8 @@
 #include "EnemyProjectile.generated.h"
 
 class UDamageType;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UProjectileMovementComponent;
 class USphereComponent;
 class UStaticMeshComponent;
@@ -36,12 +38,35 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Projectile")
 	TObjectPtr<UProjectileMovementComponent> Movement;
 
+	// 날아가는 동안 뒤에 남는 궤적. 모든 머신에서 보인다.
+	UPROPERTY(EditAnywhere, Category = "Projectile|Effect")
+	TObjectPtr<UNiagaraSystem> TrailEffect;
+
+	// 플레이어나 벽에 닿은 자리에 터뜨린다.
+	UPROPERTY(EditAnywhere, Category = "Projectile|Effect")
+	TObjectPtr<UNiagaraSystem> ImpactEffect;
+
+	// 닿은 뒤 사라지기까지(초). 궤적이 뚝 끊기지 않고 흐려질 시간이다.
+	UPROPERTY(EditAnywhere, Category = "Projectile|Effect")
+	float ImpactLingerTime = 0.4f;
+
 private:
 	UFUNCTION()
 	void HandleOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	UFUNCTION()
 	void HandleStop(const FHitResult& ImpactResult);
+
+	// 판정을 끄고 잠시 뒤에 사라진다. 서버 전용.
+	void Impact();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_Impact();
+
+	UPROPERTY()
+	TObjectPtr<UNiagaraComponent> Trail;
+
+	bool bImpacted = false;
 
 	float Damage = 0.f;
 	TSubclassOf<UDamageType> DamageTypeClass;
