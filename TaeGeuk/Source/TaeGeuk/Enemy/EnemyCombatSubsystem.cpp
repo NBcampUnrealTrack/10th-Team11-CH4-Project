@@ -2,6 +2,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "TGPlayerCharacter.h"
 
 bool UEnemyCombatSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -149,7 +150,9 @@ bool UEnemyCombatSubsystem::IsEnemyTarget(const AActor* Actor) const
 	const APawn* Pawn = Cast<APawn>(Actor);
 	if (Pawn && Pawn->IsPlayerControlled())
 	{
-		return true;
+		// 쓰러진 플레이어는 부활할 때까지 노리지도 때리지도 않는다.
+		const ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(Pawn);
+		return !Player || !Player->bIsDead;
 	}
 
 	return Actor && RegisteredTargets.ContainsByPredicate([Actor](const TWeakObjectPtr<AActor>& Registered)
