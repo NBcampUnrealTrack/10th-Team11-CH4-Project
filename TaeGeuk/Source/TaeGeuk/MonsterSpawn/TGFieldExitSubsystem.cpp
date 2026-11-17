@@ -59,7 +59,7 @@ void UTGFieldExitSubsystem::Entered(AActor* Exit, AActor* Other)
 	if (!bTravelling && Other && Other == UGameplayStatics::GetPlayerPawn(this, 0))
 	{
 		bTravelling = true;
-		UTGTravelSubsystem::Travel(this, TEXT("/Game/Taegeuk/Maps/L_BossWorld"));
+		UTGTravelSubsystem::Travel(this, TEXT("/Game/GeunjeongjeonComplex/Map/Demo_Geunjeongjeon"));
 	}
 }
 
