@@ -16,6 +16,8 @@ AEnemyRangedCharacter::AEnemyRangedCharacter()
 	// 던지는 적이라 타깃이 파고들면 거리를 다시 벌린다.
 	RetreatDistance = 350.f;
 	RetreatCooldown = 4.f;
+
+	SetEnemyTypeTag(TEXT("Ranged"));
 }
 
 void AEnemyRangedCharacter::DoAttackHit()

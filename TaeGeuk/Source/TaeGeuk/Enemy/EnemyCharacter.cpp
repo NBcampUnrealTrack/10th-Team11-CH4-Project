@@ -44,8 +44,10 @@ AEnemyCharacter::AEnemyCharacter()
 	AIControllerClass = AEnemyAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	// 다른 파트가 ActorHasTag로 적을 가려낸다. 종류를 알아봐야 하는 적은 자식 생성자에서 하나 더 붙인다.
+	// 다른 파트가 ActorHasTag로 적을 가려낸다. 첫 번째는 모든 적 공통, 두 번째는 종류 태그다.
+	// 자식 생성자에서 SetEnemyTypeTag로 바꾸지 않으면 기본 근접 적(Melee)으로 남는다.
 	Tags.Add(TEXT("Enemy"));
+	Tags.Add(TEXT("Melee"));
 
 	// 이동 중엔 Move 포커스로 진행 방향을, 전투 이동 중엔 Gameplay 포커스로 타깃을 본다.
 	bUseControllerRotationYaw = false;
@@ -81,6 +83,12 @@ AEnemyCharacter::AEnemyCharacter()
 	// 발밑 원이 범위 표시에 덮이지 않게 먼저 그린다.
 	AttackIndicatorMesh->SetTranslucentSortPriority(-1);
 	AttackIndicatorMesh->SetVisibility(false);
+}
+
+void AEnemyCharacter::SetEnemyTypeTag(FName TypeTag)
+{
+	// 생성자에서 Enemy, 종류 순으로 넣었다.
+	Tags[1] = TypeTag;
 }
 
 void AEnemyCharacter::BeginPlay()
