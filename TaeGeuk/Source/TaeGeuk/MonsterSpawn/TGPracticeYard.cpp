@@ -3,10 +3,12 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
-#include "Engine/GameViewportClient.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -16,9 +18,6 @@
 #include "UI/TGHUD.h"
 #include "Engine/Texture2D.h"
 #include "UObject/ConstructorHelpers.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 
 namespace Practice
 {
@@ -79,6 +78,17 @@ ATGPracticeYard::ATGPracticeYard()
 	GetCharacterMovement()->DefaultLandMovementMode = MOVE_None;
 	GetCharacterMovement()->SetComponentTickEnabled(false);
 
+	TrainingArmPivot = CreateDefaultSubobject<USceneComponent>(TEXT("TrainingArmPivot"));
+	TrainingArmPivot->SetupAttachment(GetRootComponent());
+	TrainingArm = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrainingArm"));
+	TrainingArm->SetupAttachment(TrainingArmPivot);
+	TrainingArm->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TrainingArm->SetCanEverAffectNavigation(false);
+	TrainingArm->SetCastShadow(false);
+	TrainingArm->SetHiddenInGame(true);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ArmMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	TrainingArm->SetStaticMesh(ArmMesh.Object);
+
 	Elder = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("PracticeElder"));
 	Elder->SetupAttachment(GetRootComponent());
 	Elder->SetRelativeLocation(FVector(320.f, 120.f, -100.f));
@@ -118,41 +128,6 @@ bool ATGPracticeYard::IsActive(FName Id) const
 	return History && History->GetQuestProgress(Id, P) && P.State == ETGHuntQuestState::Active;
 }
 
-void ATGPracticeYard::ShowBoard(const FString&)
-{
-	if (!bCue)
-	{
-		HideBoard();
-		return;
-	}
-	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (!Viewport || Board)
-	{
-		return;
-	}
-	Board = SNew(SVerticalBox)
-		.Visibility(EVisibility::HitTestInvisible)
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor::White)
-			.Padding(FMargin(12.f, 2.f))
-		];
-	Viewport->AddViewportWidgetContent(Board.ToSharedRef(), 12);
-}
-
-void ATGPracticeYard::HideBoard()
-{
-	if (Board && GetWorld()->GetGameViewport())
-	{
-		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Board.ToSharedRef());
-	}
-	Board.Reset();
-	BoardText.Reset();
-	LastText.Reset();
-}
-
 void ATGPracticeYard::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -160,7 +135,7 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 	ATGPlayerCharacter* Player = PC ? Cast<ATGPlayerCharacter>(PC->GetPawn()) : nullptr;
 	if (!History || !Player || Player->bIsDead || !PC->IsLocalController() || History->WasPracticeSkipped())
 	{
-		HideBoard();
+		ResetDefenseAttack();
 		return;
 	}
 
@@ -188,7 +163,7 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 			{
 				HUD->HideInteractPromptFor(Chief ? static_cast<UObject*>(Chief) : Elder.Get());
 			}
-			HideBoard();
+			ResetDefenseAttack();
 			return;
 		}
 		if (HUD)
@@ -218,13 +193,14 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 		{
 			History->SkipPractice();
 		}
-		HideBoard();
+		ResetDefenseAttack();
 		return;
 	}
 	bEntered = true;
 	if (IsActive(Practice::Combo))
 	{
-		ShowBoard(TEXT("연습 1/4  ·  이동·공격    [좌클릭] 연습목에 3단 콤보를 적중시키세요."));
+
+		ResetDefenseAttack();
 	}
 	else if (IsActive(Practice::Parry) || IsActive(Practice::Dodge))
 	{
@@ -232,75 +208,153 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 	}
 	else if (IsActive(Practice::Gourd))
 	{
-		ShowBoard(TEXT("연습 4/4  ·  [V] 연습용 호리병을 한 번 마시세요."));
+
+		ResetDefenseAttack();
 		if (PC->WasInputKeyJustPressed(EKeys::V) && History->RecordPracticeAction(Practice::Gourd))
 		{
 			Player->CurrentHealth = FMath::Min(Player->MaxHealth, Player->CurrentHealth + Player->MaxHealth * 0.1f);
 			Player->OnHealthChanged.Broadcast(Player->CurrentHealth, Player->MaxHealth);
-			HideBoard();
+			ResetDefenseAttack();
 		}
 	}
 	else
 	{
-		HideBoard();
+		ResetDefenseAttack();
 	}
+}
+
+void ATGPracticeYard::UpdateTrainingArm(float Yaw)
+{
+	TrainingArmPivot->SetWorldRotation(FRotator(0.f, Yaw, 0.f));
+	TrainingArm->SetRelativeLocation(FVector(ArmLength * 0.5f, 0.f, 0.f));
+	TrainingArm->SetRelativeScale3D(FVector(ArmLength / 100.f, ArmRadius * 0.02f, ArmRadius * 0.02f));
+	TrainingArm->SetHiddenInGame(!bUseRotatingArm);
+}
+
+void ATGPracticeYard::OnTrainingAttackStarted_Implementation(bool bParryLesson)
+{
+	if (TrainingAttackMontage) { PlayAnimMontage(TrainingAttackMontage); }
+}
+
+void ATGPracticeYard::OnTrainingAttackEnded_Implementation()
+{
+	TrainingArm->SetHiddenInGame(true);
+	if (TrainingAttackMontage) { StopAnimMontage(TrainingAttackMontage); }
+}
+
+void ATGPracticeYard::OnTrainingHit_Implementation()
+{
+	if (TrainingHitMontage) { PlayAnimMontage(TrainingHitMontage); }
+}
+
+void ATGPracticeYard::ResetDefenseAttack()
+{
+	if (ATGPracticeYard* Target = DefenseTarget.Get()) { Target->OnTrainingAttackEnded(); }
+	DefenseTarget.Reset();
+	DefenseQuest = NAME_None;
+	StrikeTimer = 0.f;
+	SwingElapsed = 0.f;
+	bSwinging = false;
+	bContactResolved = false;
 }
 
 void ATGPracticeYard::TrainDefense(ATGPlayerCharacter& Player, FName Id, float DeltaSeconds)
 {
-	FTGHuntQuestProgress P;
-	History->GetQuestProgress(Id, P);
-	const bool bParry = Id == Practice::Parry;
-	bool bNearTarget = false;
-	for (TActorIterator<ATGPracticeYard> Target(GetWorld()); Target; ++Target)
+	ATGPracticeYard* Target = nullptr;
+	float Distance = FMath::Square(400.f);
+	for (TActorIterator<ATGPracticeYard> It(GetWorld()); It; ++It)
 	{
-		if (FVector::DistSquared2D(Player.GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(400.f))
+		const float Candidate = FVector::DistSquared2D(Player.GetActorLocation(), It->GetActorLocation());
+		if (Candidate < Distance) { Target = *It; Distance = Candidate; }
+	}
+	if (!Target || DefenseQuest != Id || (DefenseTarget.IsValid() && DefenseTarget.Get() != Target))
+	{
+		ResetDefenseAttack();
+	}
+	if (!Target) { return; }
+	DefenseTarget = Target;
+	DefenseQuest = Id;
+	const bool bParry = Id == Practice::Parry;
+	if (!bSwinging)
+	{
+		StrikeTimer += DeltaSeconds;
+		if (StrikeTimer < FMath::Max(0.1f, Target->AttackInterval)) { return; }
+		// 회피 중인 플레이어를 추적하지 않고 시작 방향을 고정한다.
+		SwingYaw = (Player.GetActorLocation() - Target->GetActorLocation()).Rotation().Yaw - 100.f;
+		SwingElapsed = 0.f;
+		bSwinging = true;
+		bContactResolved = false;
+		Target->UpdateTrainingArm(SwingYaw);
+		Target->OnTrainingAttackStarted(bParry);
+		PreviousTip = Target->GetMesh()->DoesSocketExist(Target->AttackTipSocket)
+			? Target->GetMesh()->GetSocketLocation(Target->AttackTipSocket)
+			: Target->TrainingArmPivot->GetComponentLocation() + FRotator(0.f, SwingYaw, 0.f).Vector() * Target->ArmLength;
+		return;
+	}
+	const float Windup = FMath::Max(0.1f, Target->WindupDuration);
+	const float Duration = FMath::Max(0.1f, Target->SwingDuration);
+	const float Before = FMath::Clamp((SwingElapsed - Windup) / Duration, 0.f, 1.f);
+	SwingElapsed += DeltaSeconds;
+	const float After = FMath::Clamp((SwingElapsed - Windup) / Duration, 0.f, 1.f);
+	Target->UpdateTrainingArm(SwingYaw + 200.f * After);
+	if (SwingElapsed < Windup) { return; }
+
+	const UCapsuleComponent* Capsule = Player.GetCapsuleComponent();
+	const FVector Center = Capsule->GetComponentLocation();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float HalfSegment = FMath::Max(0.f, Capsule->GetScaledCapsuleHalfHeight() - Radius);
+	const FVector Bottom = Center - FVector(0.f, 0.f, HalfSegment);
+	const FVector Top = Center + FVector(0.f, 0.f, HalfSegment);
+	const FVector Pivot = Target->TrainingArmPivot->GetComponentLocation();
+	bool bTouching = false;
+	auto Touches = [&](const FVector& Start, const FVector& End)
+	{
+		FVector OnArm, OnCapsule;
+		FMath::SegmentDistToSegmentSafe(Start, End, Bottom, Top, OnArm, OnCapsule);
+		return FVector::DistSquared(OnArm, OnCapsule) <= FMath::Square(Radius + Target->ArmRadius);
+	};
+	if (!Target->AttackTipSocket.IsNone() && Target->GetMesh()->DoesSocketExist(Target->AttackTipSocket))
+	{
+		const FVector Tip = Target->GetMesh()->GetSocketLocation(Target->AttackTipSocket);
+		bTouching = Touches(PreviousTip, Tip) || Touches(Pivot, Tip);
+		PreviousTip = Tip;
+	}
+	else
+	{
+		// 저프레임에서도 팔이 캡슐을 통과하지 않도록 회전 구간을 나눠 검사한다.
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt((After - Before) * 200.f / 3.f));
+		for (int32 Index = 0; Index <= Steps && !bTouching; ++Index)
 		{
-			bNearTarget = true;
-			break;
+			const float Alpha = FMath::Lerp(Before, After, static_cast<float>(Index) / Steps);
+			const FVector Tip = Pivot + FRotator(0.f, SwingYaw + 200.f * Alpha, 0.f).Vector() * Target->ArmLength;
+			bTouching = Touches(Pivot, Tip);
 		}
 	}
-	if (!bNearTarget)
+	if (bTouching && !bContactResolved)
 	{
-		StrikeTimer = 0.f;
-		bCue = false;
-		HideBoard();
-		return;
+		bContactResolved = true;
+		bool bSuccess = false;
+		if (bParry && Player.IsParrying() && !Player.bParrySuccessHandled)
+		{
+			Player.OnParrySuccess();
+			bSuccess = Player.bParrySuccessHandled;
+		}
+		else if (!bParry && Player.DodgeInvincibleRemainingTime > 0.f && !Player.bJustDodgeHandled)
+		{
+			// 무적 분기에서만 기존 회피 연출을 실행한다. 실패에는 피해 함수를 호출하지 않는다.
+			Player.TakeDamage(0.f, FDamageEvent(), nullptr, Target);
+			bSuccess = Player.bJustDodgeHandled;
+		}
+		Target->OnTrainingDefenseResolved(&Player, bSuccess, bParry);
+		if (bSuccess)
+		{
+			if (bParry) { Target->OnTrainingHit(); }
+			History->RecordPracticeAction(Id);
+			ResetDefenseAttack();
+			return;
+		}
 	}
-
-	StrikeTimer += DeltaSeconds;
-	if (!bCue && StrikeTimer >= 1.2f)
-	{
-		bCue = true;
-		StrikeTimer = 0.f;
-	}
-	ShowBoard(FString::Printf(TEXT("%s    %d/2    %s"), bParry ? TEXT("연습 2/4 · [우클릭] 패링") : TEXT("연습 3/4 · [Shift] 회피"),
-		P.CurrentKills, bCue ? TEXT("┄ ┄ ┄   지금 방어하세요!") : TEXT("흰 점선을 기다리세요.")));
-	if (!bCue)
-	{
-		return;
-	}
-
-	bool bSuccess = false;
-	if (bParry && Player.GetController<APlayerController>()->WasInputKeyJustPressed(EKeys::RightMouseButton) && Player.IsParrying() && !Player.bParrySuccessHandled)
-	{
-		Player.OnParrySuccess();
-		bSuccess = Player.bParrySuccessHandled;
-	}
-	else if (!bParry && (Player.GetController<APlayerController>()->WasInputKeyJustPressed(EKeys::LeftShift) || Player.GetController<APlayerController>()->WasInputKeyJustPressed(EKeys::RightShift)) && Player.DodgeInvincibleRemainingTime > 0.f && !Player.bJustDodgeHandled)
-	{
-		Player.TakeDamage(0.f, FDamageEvent(), nullptr, this);
-		bSuccess = Player.bJustDodgeHandled;
-	}
-	if (bSuccess || StrikeTimer >= 0.8f)
-	{
-		bCue = false;
-		StrikeTimer = 0.f;
-	}
-	if (bSuccess)
-	{
-		History->RecordPracticeAction(Id);
-	}
+	if (After >= 1.f) { ResetDefenseAttack(); }
 }
 
 float ATGPracticeYard::TakeDamage(float Damage, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer)
@@ -310,6 +364,7 @@ float ATGPracticeYard::TakeDamage(float Damage, const FDamageEvent& Event, ACont
 	{
 		return 0.f;
 	}
+	OnTrainingHit();
 	UAnimInstance* Anim = Player->GetMesh()->GetAnimInstance();
 	FAnimMontageInstance* Attack = Anim ? Anim->GetActiveInstanceForMontage(Player->BasicAttackMontage) : nullptr;
 	if (!Attack)
@@ -335,7 +390,7 @@ float ATGPracticeYard::TakeDamage(float Damage, const FDamageEvent& Event, ACont
 
 void ATGPracticeYard::EndPlay(const EEndPlayReason::Type Reason)
 {
-	HideBoard();
+	ResetDefenseAttack();
 	Super::EndPlay(Reason);
 }
 
