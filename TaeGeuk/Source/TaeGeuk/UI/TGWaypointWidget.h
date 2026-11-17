@@ -31,6 +31,9 @@ public:
 	/** 목표 화면 자리 · 거리 갱신 (HUD 틱에서 매 프레임) */
 	void UpdatePlacement();
 
+	/** 지금 보이는 거리(m), 숨어 있으면 -1 (퀘스트 칸에 같이 띄움) */
+	int32 GetShownMeters() const { return ShownMeters; }
+
 	/** 목표 위로 띄우는 높이 (cm) */
 	UPROPERTY(EditAnywhere, Category = "UI|Waypoint")
 	float HeightOffset = 180.f;
@@ -49,11 +52,19 @@ private:
 
 	TWeakObjectPtr<AActor> TargetActor;
 	float HideWithinMeters = 4.f;
+	int32 ShownMeters = -1;
 	bool bSuppressed = false;
 	bool bAligned = false;
 
 	UPROPERTY()
 	TObjectPtr<UImage> Marker;
+
+	/** 마름모 뒤 종이빛 테두리 (어두운 땅에서도 마름모가 떠 보이게) */
+	UPROPERTY()
+	TObjectPtr<UImage> MarkerBack;
+
+	UPROPERTY()
+	TObjectPtr<class UOverlay> MarkerBox;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> DistanceText;

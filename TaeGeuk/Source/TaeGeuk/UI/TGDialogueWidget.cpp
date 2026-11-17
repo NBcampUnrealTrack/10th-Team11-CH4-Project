@@ -31,7 +31,8 @@ namespace TGDialogue
 
 void UTGDialogueWidget::StartDialogue(const FText& Speaker, UTexture2D* Portrait, const TArray<FTGDialoguePage>& InPages)
 {
-	if (!NameText || InPages.Num() == 0)
+	CollectLines();
+	if (!NameText || LineTexts.Num() < 3 || InPages.Num() == 0)
 	{
 		return;
 	}
@@ -131,9 +132,18 @@ TSharedRef<SWidget> UTGDialogueWidget::RebuildWidget()
 	return Super::RebuildWidget();
 }
 
+void UTGDialogueWidget::CollectLines()
+{
+	if (LineTexts.Num() == 0 && Line0 && Line1 && Line2)
+	{
+		LineTexts = { Line0, Line1, Line2 };
+	}
+}
+
 void UTGDialogueWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	CollectLines();
 	if (!bOpen)
 	{
 		SetVisibility(ESlateVisibility::Collapsed);
@@ -227,7 +237,7 @@ void UTGDialogueWidget::BuildTree()
 	UImage* Back = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("PortraitBack"));
 	Back->SetBrush(CircleBrush);
 	Place(Canvas, Back, PortraitCenter, FVector2D(PortraitSize * 0.8f, PortraitSize * 0.8f), FVector2D(0.5f, 0.5f));
-	PortraitImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Portrait"));
+	PortraitImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("PortraitImage"));
 	Place(Canvas, PortraitImage, PortraitCenter, FVector2D(PortraitSize * 0.78f, PortraitSize * 0.78f), FVector2D(0.5f, 0.5f));
 	Place(Canvas, Image(WidgetTree, PortraitRingPath), PortraitCenter, FVector2D(PortraitSize, PortraitSize), FVector2D(0.5f, 0.5f));
 
@@ -244,8 +254,9 @@ void UTGDialogueWidget::BuildTree()
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		UTextBlock* Line = Text(WidgetTree, Index < 2 ? 33 : 24, Index < 2 ? Ink : InkSoft, FText::GetEmpty());
+		UseFont(Line, DialogueFontPath);
 		PlaceAuto(Canvas, Line, FVector2D(TextX, LineY[Index]));
-		LineTexts.Add(Line);
+		(Index == 0 ? Line0 : Index == 1 ? Line1 : Line2) = Line;
 	}
 
 	// 다음 표시 (먹 화살)

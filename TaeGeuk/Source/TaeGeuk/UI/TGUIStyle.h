@@ -20,6 +20,8 @@ namespace TGUI
 {
 	inline const TCHAR* TitleFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_SongMyung.F_SongMyung");
 	inline const TCHAR* BodyFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_GowunBatang.F_GowunBatang");
+	/** 대화창 글꼴 (11/17 QA 4단계 「촌장 폰트」 3번): Noto Serif KR 중간 굵기(SemiBold) */
+	inline const TCHAR* DialogueFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_NotoSerifKR.F_NotoSerifKR");
 
 	inline const TCHAR* PaperPath = TEXT("/Game/Taegeuk/UI/Textures/Frames/T_panel_paper.T_panel_paper");
 	inline const TCHAR* LinePath = TEXT("/Game/Taegeuk/UI/Textures/Frames/T_button_line.T_button_line");
@@ -45,6 +47,26 @@ namespace TGUI
 	inline const FLinearColor RedText(0.55f, 0.08f, 0.05f, 1.f);
 	inline const FLinearColor RedLight(0.95f, 0.45f, 0.38f, 1.f);
 
+	/** 글자 한 단계 (11/16 QA 4단계 「UI 작게」, 전체 배율 대신): 18~48pt 글자만 줄임.
+	 *  작은 글자(퀘스트 진행 · 키 안내 등)는 읽기 위해, 큰 제목(메뉴 제목 · 사망 · 클리어)은 모양 때문에 그대로 */
+	constexpr float TextStep = 0.88f;
+	inline int32 UISize(int32 Size)
+	{
+		return (Size < 18 || Size > 48) ? Size : FMath::RoundToInt(Size * TextStep);
+	}
+
+	/** 글씨의 글꼴만 바꿈 (크기 · 색은 그대로). 글꼴 자산이 없으면 그대로 둠 */
+	inline void UseFont(UTextBlock* Block, const TCHAR* Path)
+	{
+		if (UFont* Font = LoadObject<UFont>(nullptr, Path))
+		{
+			FSlateFontInfo Info = Block->GetFont();
+			Info.FontObject = Font;
+			Info.TypefaceFontName = NAME_None;
+			Block->SetFont(Info);
+		}
+	}
+
 	inline UTexture2D* Texture(const TCHAR* Path)
 	{
 		return LoadObject<UTexture2D>(nullptr, Path);
@@ -54,7 +76,7 @@ namespace TGUI
 	inline UTextBlock* Text(UWidgetTree* Tree, int32 Size, const FLinearColor& Color, const FText& InText, bool bTitle = false, ETextJustify::Type Justify = ETextJustify::Left)
 	{
 		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Block->SetFont(FSlateFontInfo(LoadObject<UFont>(nullptr, bTitle ? TitleFontPath : BodyFontPath), Size));
+		Block->SetFont(FSlateFontInfo(LoadObject<UFont>(nullptr, bTitle ? TitleFontPath : BodyFontPath), UISize(Size)));
 		Block->SetColorAndOpacity(FSlateColor(Color));
 		Block->SetJustification(Justify);
 		Block->SetText(InText);

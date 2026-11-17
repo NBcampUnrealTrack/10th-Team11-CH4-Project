@@ -9,6 +9,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "MonsterSpawn/TGSpawnHistory.h"
 #include "TimerManager.h"
+#include "UI/TGTravelSubsystem.h"
 
 void UTGFieldExitSubsystem::OnWorldBeginPlay(UWorld& World)
 {
@@ -58,7 +59,7 @@ void UTGFieldExitSubsystem::Entered(AActor* Exit, AActor* Other)
 	if (!bTravelling && Other && Other == UGameplayStatics::GetPlayerPawn(this, 0))
 	{
 		bTravelling = true;
-		UGameplayStatics::OpenLevel(this, TEXT("/Game/Taegeuk/Maps/L_BossWorld"));
+		UTGTravelSubsystem::Travel(this, TEXT("/Game/Taegeuk/Maps/L_BossWorld"));
 	}
 }
 

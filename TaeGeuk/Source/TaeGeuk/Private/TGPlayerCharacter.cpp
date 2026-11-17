@@ -544,7 +544,15 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	{
 		if (IsRecoverySection(GetBasicAttackSection()))
 		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
+			if (IsRecoverySection(GetBasicAttackSection()))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
+			}
+			else if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)
+				&& IsRecoverySection(AnimInstance->Montage_GetCurrentSection(DodgeAttackMontage)))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, DodgeAttackMontage);
+			}
 		}
 		else if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)
 			&& IsRecoverySection(AnimInstance->Montage_GetCurrentSection(DodgeAttackMontage)))
@@ -645,7 +653,7 @@ void ATGPlayerCharacter::Dodge()
 
 // 패링 처리
 void ATGPlayerCharacter::Parry()
-{
+{https://github.com/NBcampUnrealTrack/10th-Team11-CH4-Project/pull/97/conflict?name=TaeGeuk%252FContent%252FTaegeuk%252FCharacters%252FPlayer%252FBlueprint%252FCommon%252FBP_TGPlayerCharacter.uasset&ancestor_oid=350968124d3f7b77e08bd4a1f9dc96b82298ad7c&base_oid=3d5ab7fac5ae9dc5af60e2848db8beaa427d811a&head_oid=d9badacdab783b5b7727a49e44ffced36e1a7a46
 	// 사망, 공격 중, 각성기 시전중, 파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
@@ -759,6 +767,12 @@ void ATGPlayerCharacter::ApplyHitStun(
 		{
 			AnimInstance->Montage_Stop(0.1f);
 		}
+	}
+
+	// 기존 행동 몽타주 중단
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->Montage_Stop(0.1f);
 	}
 
 	// 넉백 적용
@@ -2272,7 +2286,7 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		&& AnimInstance
 		&& AnimInstance->Montage_IsPlaying(KunaiMontage))
 	{
-		SpawnKunai();
+		BeginHealing();
 		return;
 	}
 	//회피 공격 몽타주

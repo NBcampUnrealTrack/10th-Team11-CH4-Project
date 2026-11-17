@@ -1,9 +1,11 @@
 ﻿#include "UI/TGMenuWidget.h"
+#include "UI/TGUIStyle.h"
 #include "UI/TGDisplaySettingsWidget.h"
 #include "UI/TGVolumeSettingsWidget.h"
 #include "UI/TGHUD.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
+#include "UI/TGTravelSubsystem.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/BackgroundBlur.h"
@@ -56,7 +58,7 @@ namespace TGMenu
 	UTextBlock* MakeText(UWidgetTree* Tree, const UObject* Font, int32 Size, const FLinearColor& Color, const FText& Text, ETextJustify::Type Justify = ETextJustify::Left)
 	{
 		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Block->SetFont(FSlateFontInfo(Font, Size));
+		Block->SetFont(FSlateFontInfo(Font, TGUI::UISize(Size)));
 		Block->SetColorAndOpacity(FSlateColor(Color));
 		Block->SetJustification(Justify);
 		Block->SetText(Text);
@@ -194,17 +196,14 @@ void UTGMenuWidget::GoToTitle()
 	{
 		Session->ResetForNewGame();
 	}
-	UGameplayStatics::SetGamePaused(this, false);
-	SetGrayScreen(false);
-	UGameplayStatics::OpenLevel(this, FName(*Level));
+	// 일시정지 · 회색 화면은 먹이 덮는 동안 그대로 둠 (새 레벨에서 저절로 풀림)
+	UTGTravelSubsystem::Travel(this, FName(*Level));
 }
 
 void UTGMenuWidget::GoToVillage()
 {
 	// 판이 이어지므로 기록은 그대로 둠
-	UGameplayStatics::SetGamePaused(this, false);
-	SetGrayScreen(false);
-	UGameplayStatics::OpenLevel(this, VillageLevel.IsNone() ? FName(TEXT("/Game/Taegeuk/Maps/L_VillageWorld")) : VillageLevel);
+	UTGTravelSubsystem::Travel(this, VillageLevel.IsNone() ? FName(TEXT("/Game/Taegeuk/Maps/L_VillageWorld")) : VillageLevel);
 }
 
 TSharedRef<SWidget> UTGMenuWidget::RebuildWidget()
@@ -508,20 +507,25 @@ void UTGMenuWidget::BuildDeath(UCanvasPanel* Canvas)
 	TitleSlot->SetHorizontalAlignment(HAlign_Center);
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
 
-	// 띠 아래: 마을로 돌아가기 (F, 클리어 화면과 같은 먹 붓 판)
-	UBorder* VillageButton = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DeathToVillage"));
+	// 띠 아래: 다시 일어나기 (Space) · 마을로 돌아가기 (F), 클리어 화면과 같은 먹 붓 판
 	FSlateBrush InkBrush;
 	InkBrush.SetResourceObject(LoadObject<UTexture2D>(nullptr, ButtonInkPath));
-	VillageButton->SetBrush(InkBrush);
-	VillageButton->SetPadding(FMargin(36.f, 10.f));
-	VillageButton->SetContent(MakeText(WidgetTree, BodyFont, 22, Paper, LOCTEXT("DeathToVillage", "F  마을로 돌아가기")));
-	if (UCanvasPanelSlot* VillageSlot = Root->AddChildToCanvas(VillageButton))
+	auto AddChoice = [&](const TCHAR* Name, const FText& Label, float Side)
 	{
-		VillageSlot->SetAnchors(FAnchors(0.5f, 0.45f));
-		VillageSlot->SetAlignment(FVector2D(0.5f, 0.f));
-		VillageSlot->SetPosition(FVector2D(0.f, 200.f));
-		VillageSlot->SetAutoSize(true);
-	}
+		UBorder* Button = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
+		Button->SetBrush(InkBrush);
+		Button->SetPadding(FMargin(36.f, 10.f));
+		Button->SetContent(MakeText(WidgetTree, BodyFont, 22, Paper, Label));
+		if (UCanvasPanelSlot* ButtonSlot = Root->AddChildToCanvas(Button))
+		{
+			ButtonSlot->SetAnchors(FAnchors(0.5f, 0.45f));
+			ButtonSlot->SetAlignment(FVector2D(Side < 0.f ? 1.f : 0.f, 0.f));
+			ButtonSlot->SetPosition(FVector2D(Side * 24.f, 200.f));
+			ButtonSlot->SetAutoSize(true);
+		}
+	};
+	AddChoice(TEXT("DeathRevive"), LOCTEXT("DeathRevive", "Space  다시 일어나기"), -1.f);
+	AddChoice(TEXT("DeathToVillage"), LOCTEXT("DeathToVillage", "F  마을로 돌아가기"), 1.f);
 }
 
 void UTGMenuWidget::BuildClear(UCanvasPanel* Canvas)

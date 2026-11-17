@@ -1,9 +1,14 @@
 #include "UI/TGMainMenuWidget.h"
+#include "UI/TGUIStyle.h"
 #include "UI/TGDisplaySettingsWidget.h"
 #include "UI/TGVolumeSettingsWidget.h"
 #include "UI/TGPrologueWidget.h"
 #include "UI/TGSessionSubsystem.h"
 #include "UI/TGSoundSubsystem.h"
+#include "UI/TGTravelSubsystem.h"
+#include "UI/TGCreditsWidget.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -36,6 +41,31 @@ namespace TGMainMenu
 	const TCHAR* ButtonInkPath = TEXT("/Game/Taegeuk/UI/Textures/Frames/T_button_ink.T_button_ink");
 	const TCHAR* CheckPath = TEXT("/Game/Taegeuk/UI/Textures/Icons/T_check.T_check");
 	const TCHAR* BackgroundPath = TEXT("/Game/Taegeuk/UI/Textures/Extra/T_menu_keyart.T_menu_keyart");
+	const TCHAR* BackgroundMaterialPath = TEXT("/Game/Taegeuk/UI/Materials/M_UI_MenuBG.M_UI_MenuBG");
+	const TCHAR* CrossPath = TEXT("/Game/Taegeuk/UI/Textures/Icons/T_cross.T_cross");
+
+	// 제목 C안 (11/17 QA 4단계): 그림은 먹 농도 알파(검은 RGB) — 머티리얼에서 칠함, 꽃잎 · 낙관은 그림 색 그대로
+	const TCHAR* TitleMaterialPath = TEXT("/Game/Taegeuk/UI/Materials/M_UI_TitleInk.M_UI_TitleInk");
+	const TCHAR* TitleEnsoPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_enso.T_title_enso");
+	const TCHAR* TitleTaegeukPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_taegeuk.T_title_taegeuk");
+	const TCHAR* TitleSumukhwaPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_sumukhwa.T_title_sumukhwa");
+	const TCHAR* TitleSwashPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_swash.T_title_swash");
+	const TCHAR* TitleSealPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_seal.T_title_seal");
+	const TCHAR* TitleBranchInkPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_branch_ink.T_title_branch_ink");
+	const TCHAR* TitlePetalsPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_branch_petals.T_title_branch_petals");
+
+	// 제목 자리 · 크기 · 색 · 나타나는 때는 UTGMainMenuWidget 편집 칸 (WBP_TGMainMenu 기본값, 11/17)
+
+	// 그림 원래 크기: 에디터에서 텍스처를 아직 만드는 중이면 GetSizeX가 임시 크기라 비율이 깨져서 원본 크기를 먼저 씀 (11/17)
+	FVector2D TextureSize(const UTexture2D* Texture)
+	{
+		const FIntPoint Imported = Texture->GetImportedSize();
+		if (Imported.X > 0 && Imported.Y > 0)
+		{
+			return FVector2D(Imported.X, Imported.Y);
+		}
+		return FVector2D(FMath::Max(1, Texture->GetSizeX()), FMath::Max(1, Texture->GetSizeY()));
+	}
 
 	const FLinearColor Paper(0.945f, 0.918f, 0.859f, 1.f);
 	const FLinearColor PaperDim(0.72f, 0.69f, 0.63f, 1.f);
@@ -49,7 +79,7 @@ namespace TGMainMenu
 	UTextBlock* MakeText(UWidgetTree* Tree, const UObject* Font, int32 Size, const FLinearColor& Color, const FText& Text, ETextJustify::Type Justify = ETextJustify::Left)
 	{
 		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Block->SetFont(FSlateFontInfo(Font, Size));
+		Block->SetFont(FSlateFontInfo(Font, TGUI::UISize(Size)));
 		Block->SetColorAndOpacity(FSlateColor(Color));
 		Block->SetJustification(Justify);
 		Block->SetText(Text);
@@ -85,8 +115,15 @@ void UTGMainMenuWidget::StartGame()
 	{
 		Session->ResetForNewGame();
 	}
-	LeaveTime = Elapsed;
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (!bPlayPrologue)
+	{
+		// 이동 연출의 먹이 메뉴 위로 번지므로 메뉴는 따로 어두워지지 않음 (11/16)
+		LeaveTime = -2.f;
+		FinishStart();
+		return;
+	}
+	LeaveTime = Elapsed;
 }
 
 void UTGMainMenuWidget::ToggleSettings()
@@ -138,6 +175,8 @@ void UTGMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		const float Zoom = 1.f + 0.06f * FMath::Clamp(Elapsed / 60.f, 0.f, 1.f);
 		BackgroundImage->SetRenderScale(FVector2D(Zoom, Zoom));
 	}
+
+	TickTitle();
 
 	// 처음엔 어둠에서 밝아지고, 시작하면 다시 어두워짐
 	if (Fade)
@@ -197,6 +236,40 @@ void UTGMainMenuWidget::HandleSettings()
 	ToggleSettings();
 }
 
+void UTGMainMenuWidget::HandleSettingsClose()
+{
+	if (IsSettingsOpen())
+	{
+		ToggleSettings();
+	}
+}
+
+void UTGMainMenuWidget::HandleCredits()
+{
+	PlayCue(ETGSoundCue::Select);
+	if (IsSettingsOpen())
+	{
+		ToggleSettings();
+	}
+	if (CreditsWidget)
+	{
+		return;
+	}
+	CreditsWidget = CreateWidget<UTGCreditsWidget>(GetOwningPlayer(), UTGCreditsWidget::StaticClass());
+	if (CreditsWidget)
+	{
+		CreditsWidget->OnClosed.BindUObject(this, &UTGMainMenuWidget::HandleCreditsClosed);
+		CreditsWidget->AddToViewport(30);
+		CreditsWidget->SetKeyboardFocus();
+	}
+}
+
+void UTGMainMenuWidget::HandleCreditsClosed()
+{
+	CreditsWidget = nullptr;
+	SetKeyboardFocus();
+}
+
 void UTGMainMenuWidget::HandleQuit()
 {
 	PlayCue(ETGSoundCue::Select);
@@ -230,7 +303,63 @@ void UTGMainMenuWidget::FinishStart()
 		UWidgetBlueprintLibrary::SetInputMode_GameOnly(PlayerController);
 		PlayerController->SetShowMouseCursor(false);
 	}
-	UGameplayStatics::OpenLevel(this, StartLevel);
+	UTGTravelSubsystem::Travel(this, StartLevel);
+}
+
+UImage* UTGMainMenuWidget::AddTitleInk(UCanvasPanel* Root, UMaterialInterface* Base, const TCHAR* TexturePath, const FLinearColor& Tint, bool bTextureColor,
+	const FVector2D& Position, const FVector2D& Alignment, float Width, float Mode, const FVector2D& Dir, float Sway, float Start, float Seconds)
+{
+	UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, TexturePath);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	UImage* Picture = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	Picture->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (Base)
+	{
+		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, this);
+		Material->SetTextureParameterValue(TEXT("Tex"), Texture);
+		Material->SetVectorParameterValue(TEXT("Tint"), Tint);
+		Material->SetScalarParameterValue(TEXT("ColorFromTex"), bTextureColor ? 1.f : 0.f);
+		Material->SetScalarParameterValue(TEXT("Mode"), Mode);
+		Material->SetVectorParameterValue(TEXT("Dir"), FLinearColor(Dir.X, Dir.Y, 0.f, 0.f));
+		Material->SetScalarParameterValue(TEXT("Sway"), Sway);
+		Material->SetScalarParameterValue(TEXT("Progress"), 0.f);
+		Picture->SetBrushFromMaterial(Material);
+		TitleMaterials.Add(Material);
+		TitleTimes.Add(FVector2D(Start, Seconds));
+	}
+	else
+	{
+		// 머티리얼이 없으면 그림만 (연출 없이)
+		Picture->SetBrushFromTexture(Texture);
+		Picture->SetColorAndOpacity(bTextureColor ? FLinearColor(1.f, 1.f, 1.f, Tint.A) : Tint);
+	}
+	const FVector2D Source = TGMainMenu::TextureSize(Texture);
+	const float Height = Width * Source.Y / Source.X;
+	TGMainMenu::Place(Root, Picture, FAnchors(0.f, 0.f), Alignment, Position, FVector2D(Width, Height));
+	return Picture;
+}
+
+void UTGMainMenuWidget::TickTitle()
+{
+	using namespace TGMainMenu;
+	for (int32 Index = 0; Index < TitleMaterials.Num(); ++Index)
+	{
+		const float T = FMath::Clamp((Elapsed - TitleTimes[Index].X) / FMath::Max(TitleTimes[Index].Y, 0.01f), 0.f, 1.f);
+		// 붓이 빠르게 들어가 천천히 멎음
+		TitleMaterials[Index]->SetScalarParameterValue(TEXT("Progress"), 1.f - FMath::Pow(1.f - T, 2.2f));
+	}
+	if (TitleSeal)
+	{
+		// 낙관: 크게 떠 있다가 눌러 찍힘
+		const float T = FMath::Clamp((Elapsed - SealTime.X) / FMath::Max(SealTime.Y, 0.01f), 0.f, 1.f);
+		const float Ease = 1.f - FMath::Pow(1.f - T, 3.f);
+		TitleSeal->SetRenderOpacity(FMath::Clamp(T * 2.5f, 0.f, 1.f) * 0.95f);
+		const float Scale = FMath::Lerp(1.45f, 1.f, Ease);
+		TitleSeal->SetRenderScale(FVector2D(Scale, Scale));
+	}
 }
 
 void UTGMainMenuWidget::PlayCue(ETGSoundCue Cue) const
@@ -261,6 +390,17 @@ void UTGMainMenuWidget::BuildTree()
 		BackgroundImage->SetBrushFromTexture(BackgroundTexture);
 	}
 	BackgroundImage->SetColorAndOpacity(FLinearColor(0.78f, 0.76f, 0.72f, 1.f));
+	// 배경 움직임 (11/16 QA): 안개 흐름 · 화로 불빛 흔들림 · 가장자리 먹 숨쉬기. 어둡게 하는 색은 머티리얼 안에서
+	if (UMaterialInterface* BackgroundBase = LoadObject<UMaterialInterface>(nullptr, BackgroundMaterialPath))
+	{
+		BackgroundMaterial = UMaterialInstanceDynamic::Create(BackgroundBase, this);
+		if (BackgroundTexture)
+		{
+			BackgroundMaterial->SetTextureParameterValue(TEXT("Keyart"), BackgroundTexture);
+		}
+		BackgroundImage->SetBrushFromMaterial(BackgroundMaterial);
+		BackgroundImage->SetColorAndOpacity(FLinearColor::White);
+	}
 	BackgroundImage->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 	Fill(Root, BackgroundImage);
 
@@ -273,8 +413,8 @@ void UTGMainMenuWidget::BuildTree()
 	Shade->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 1.f));
 	Place(Root, Shade, FAnchors(0.f, 0.5f), FVector2D(0.5f, 0.5f), FVector2D(330.f, 0.f), FVector2D(1300.f, 1500.f));
 
-	// 제목 '태극:', 부제 '수묵화'
-	// 먹빛 그림자: 제목 뒤 부드러운 먹 그늘 + 글자 모양을 따라 검은 글자를 둥글게 겹쳐 깖
+	// 제목 (11/17 QA 4단계 C안): 먹 원 안 붓글씨 「태극」, 아래 「수묵화」와 먹 붓 띠, 원 오른쪽 아래 낙관, 왼쪽 위에서 들어오는 수묵 꽃가지
+	// 처음 열릴 때 꽃가지가 번지고 → 원을 긋고 → 글씨가 번지고 → 낙관이 찍힘. 꽃가지는 그 뒤로 천천히 흔들림
 	if (bTitleInkShadow)
 	{
 		UImage* TitleShade = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TitleShade"));
@@ -282,33 +422,36 @@ void UTGMainMenuWidget::BuildTree()
 		{
 			TitleShade->SetBrushFromTexture(Glow);
 		}
-		TitleShade->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.85f));
-		Place(Root, TitleShade, FAnchors(0.f, 0.f), FVector2D(0.5f, 0.5f), FVector2D(370.f, 255.f), FVector2D(820.f, 380.f));
+		TitleShade->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.8f));
+		Place(Root, TitleShade, FAnchors(0.f, 0.f), FVector2D(0.5f, 0.5f), TitleCenter + FVector2D(0.f, 70.f), FVector2D(1000.f, 860.f));
 	}
-	auto PlaceTitle = [&](const FText& Text, const FVector2D& Position, const FVector2D& Size)
+	UMaterialInterface* TitleBase = LoadObject<UMaterialInterface>(nullptr, TitleMaterialPath);
+	const FVector2D Right(1.f, 0.f);
+	AddTitleInk(Root, TitleBase, TitleBranchInkPath, BranchInkTint, false, BranchPosition, FVector2D(0.f, 0.f), BranchWidth, 0.f, Right, BranchSway, BranchTime.X, BranchTime.Y);
+	AddTitleInk(Root, TitleBase, TitlePetalsPath, FLinearColor::White, true, BranchPosition, FVector2D(0.f, 0.f), BranchWidth, 0.f, FVector2D::ZeroVector, BranchSway, PetalTime.X, PetalTime.Y);
+	AddTitleInk(Root, TitleBase, TitleEnsoPath, EnsoTint, false, TitleCenter, FVector2D(0.5f, 0.5f), EnsoWidth, 1.f, FVector2D::ZeroVector, 0.f, EnsoTime.X, EnsoTime.Y);
+	AddTitleInk(Root, TitleBase, TitleTaegeukPath, Paper, false, TitleCenter, FVector2D(0.5f, 0.5f), TaegeukWidth, 0.f, Right * 0.6f, 0.f, TaegeukTime.X, TaegeukTime.Y);
+	AddTitleInk(Root, TitleBase, TitleSwashPath, FLinearColor(0.f, 0.f, 0.f, 0.7f), false, SumukhwaCenter, FVector2D(0.5f, 0.5f), SwashWidth, 0.f, Right, 0.f, SwashTime.X, SwashTime.Y);
+	AddTitleInk(Root, TitleBase, TitleSumukhwaPath, PaperDim, false, SumukhwaCenter, FVector2D(0.5f, 0.5f), SumukhwaWidth, 0.f, Right, 0.f, SumukhwaTime.X, SumukhwaTime.Y);
+	if (UTexture2D* SealTexture = LoadObject<UTexture2D>(nullptr, TitleSealPath))
 	{
-		if (bTitleInkShadow)
-		{
-			constexpr int32 Copies = 12;
-			for (int32 Index = 0; Index < Copies; ++Index)
-			{
-				const float Angle = UE_TWO_PI * Index / Copies;
-				const FVector2D Offset = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * 9.f + FVector2D(0.f, 3.f);
-				Place(Root, MakeText(WidgetTree, TitleFont, 150, FLinearColor(0.f, 0.f, 0.f, 0.14f), Text), FAnchors(0.f, 0.f), FVector2D(0.f, 0.f), Position + Offset, Size);
-			}
-		}
-		Place(Root, MakeText(WidgetTree, TitleFont, 150, Paper, Text), FAnchors(0.f, 0.f), FVector2D(0.f, 0.f), Position, Size);
-	};
-	PlaceTitle(LOCTEXT("Title", "태극"), FVector2D(150.f, 150.f), FVector2D(420.f, 200.f));
-	PlaceTitle(LOCTEXT("TitleColon", ":"), FVector2D(522.f, 150.f), FVector2D(90.f, 200.f));
-	Place(Root, MakeText(WidgetTree, TitleFont, 46, PaperDim, LOCTEXT("Subtitle", "수  묵  화")), FAnchors(0.f, 0.f), FVector2D(0.f, 0.f), FVector2D(166.f, 400.f), FVector2D(360.f, 64.f));
+		TitleSeal = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TitleSeal"));
+		TitleSeal->SetBrushFromTexture(SealTexture);
+		TitleSeal->SetVisibility(ESlateVisibility::HitTestInvisible);
+		TitleSeal->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		TitleSeal->SetRenderOpacity(0.f);
+		const FVector2D SealSource = TextureSize(SealTexture);
+		const float SealHeight = SealWidth * SealSource.Y / SealSource.X;
+		Place(Root, TitleSeal, FAnchors(0.f, 0.f), FVector2D(0.5f, 0.5f), SealCenter, FVector2D(SealWidth, SealHeight));
+	}
 
 	// 메뉴
 	UVerticalBox* Menu = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Menu"));
-	Place(Root, Menu, FAnchors(0.f, 0.f), FVector2D(0.f, 0.f), FVector2D(150.f, 540.f), FVector2D(520.f, 330.f));
+	Place(Root, Menu, FAnchors(0.f, 0.f), FVector2D(0.f, 0.f), FVector2D(150.f, MenuTop), FVector2D(520.f, 430.f));
 	const TArray<FText> Labels = {
 		LOCTEXT("Start", "게임 시작"),
 		LOCTEXT("Settings", "설정"),
+		LOCTEXT("Credits", "제작진"),
 		LOCTEXT("Quit", "게임 종료")
 	};
 	for (const FText& Label : Labels)
@@ -333,7 +476,8 @@ void UTGMainMenuWidget::BuildTree()
 	}
 	MenuButtons[0]->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleStart);
 	MenuButtons[1]->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleSettings);
-	MenuButtons[2]->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleQuit);
+	MenuButtons[2]->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleCredits);
+	MenuButtons[3]->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleQuit);
 
 	// 설정 판 (오른쪽 한지, 일시정지 설정과 같은 값)
 	USizeBox* PanelSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SettingsSize"));
@@ -352,7 +496,33 @@ void UTGMainMenuWidget::BuildTree()
 
 	UVerticalBox* Settings = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Settings"));
 	Panel->SetContent(Settings);
-	Settings->AddChildToVerticalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("SettingsTitle", "설정")))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
+	// 제목 줄: 설정 + 오른쪽 위 먹 X 닫기 (11/16 QA: ESC로만 닫혀서)
+	UHorizontalBox* TitleRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	UHorizontalBoxSlot* SettingsTitleSlot = TitleRow->AddChildToHorizontalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("SettingsTitle", "설정")));
+	SettingsTitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	SettingsTitleSlot->SetVerticalAlignment(VAlign_Center);
+	UButton* CloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("SettingsClose"));
+	FButtonStyle CloseStyle = CloseButton->GetStyle();
+	FSlateBrush CrossBrush;
+	CrossBrush.SetResourceObject(LoadObject<UTexture2D>(nullptr, CrossPath));
+	CrossBrush.DrawAs = ESlateBrushDrawType::Image;
+	CrossBrush.ImageSize = FVector2D(30.f, 30.f);
+	CrossBrush.TintColor = FSlateColor(InkSoft);
+	FSlateBrush CrossHoverBrush = CrossBrush;
+	CrossHoverBrush.TintColor = FSlateColor(Ink);
+	CloseStyle.Normal = CrossBrush;
+	CloseStyle.Hovered = CrossHoverBrush;
+	CloseStyle.Pressed = CrossHoverBrush;
+	CloseStyle.NormalPadding = FMargin(0.f);
+	CloseStyle.PressedPadding = FMargin(0.f);
+	CloseButton->SetStyle(CloseStyle);
+	CloseButton->OnClicked.AddDynamic(this, &UTGMainMenuWidget::HandleSettingsClose);
+	USizeBox* CloseSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	CloseSize->SetWidthOverride(32.f);
+	CloseSize->SetHeightOverride(32.f);
+	CloseSize->SetContent(CloseButton);
+	TitleRow->AddChildToHorizontalBox(CloseSize)->SetVerticalAlignment(VAlign_Center);
+	Settings->AddChildToVerticalBox(TitleRow)->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
 	// 소리 크기 (전체 · 효과음 · 배경음 · 환경음)
 	VolumeSettings = WidgetTree->ConstructWidget<UTGVolumeSettingsWidget>(UTGVolumeSettingsWidget::StaticClass(), TEXT("VolumeSettings"));
 	Settings->AddChildToVerticalBox(VolumeSettings)->SetPadding(FMargin(0.f, 0.f, 0.f, 22.f));
@@ -396,6 +566,12 @@ void UTGMainMenuWidget::BuildTree()
 	Settings->AddChildToVerticalBox(WidgetTree->ConstructWidget<UTGDisplaySettingsWidget>(UTGDisplaySettingsWidget::StaticClass(), TEXT("DisplaySettings")))
 		->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
 	Settings->AddChildToVerticalBox(MakeText(WidgetTree, BodyFont, 16, InkSoft, LOCTEXT("SettingsClose", "ESC  닫기"), ETextJustify::Right))->SetPadding(FMargin(0.f, 26.f, 0.f, 0.f));
+
+	// 오른쪽 아래 버전 · 저작권 (내용은 UTGCreditsWidget)
+	UTextBlock* Footer = MakeText(WidgetTree, BodyFont, 16, PaperDim,
+		FText::Format(LOCTEXT("Footer", "{0}      {1}"), UTGCreditsWidget::GetVersionText(), UTGCreditsWidget::GetCopyrightText()), ETextJustify::Right);
+	Footer->SetRenderOpacity(0.55f);
+	Place(Root, Footer, FAnchors(1.f, 1.f), FVector2D(1.f, 1.f), FVector2D(-48.f, -30.f), FVector2D(0.f, 0.f))->SetAutoSize(true);
 
 	// 어둠 (처음과 시작할 때)
 	Fade = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Fade"));

@@ -82,25 +82,48 @@ private:
 	float PageTime = 0.f;
 	float OpenTime = 0.f;
 
-	UPROPERTY()
-	TObjectPtr<UBorder> BandTop;
+	/** Line0~2를 LineTexts로 모음 (블루프린트 배치 · BuildTree 둘 다) */
+	void CollectLines();
 
-	UPROPERTY()
-	TObjectPtr<UBorder> BandBottom;
-
-	UPROPERTY()
-	TObjectPtr<UWidget> Box;
-
-	UPROPERTY()
-	TObjectPtr<UImage> PortraitImage;
-
-	UPROPERTY()
-	TObjectPtr<UTextBlock> NameText;
-
-	/** 큰 글 두 줄 + 작은 글 한 줄 */
+	/** 큰 글 두 줄 + 작은 글 한 줄 (Line0 · Line1 · Line2) */
 	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> LineTexts;
 
-	UPROPERTY()
+protected:
+	// WBP_TGDialogue 위젯 연결 (11/17): 위젯 이름 = 변수 이름, 배치 · 글꼴 · 색은 블루프린트에서 고침
+	// 블루프린트 없이 이 클래스만 띄우면 BuildTree가 같은 이름으로 만듦
+
+	/** 위아래 먹 띠 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UBorder> BandTop;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UBorder> BandBottom;
+
+	/** 아래 한지 판 (떠오르며 나타남) */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UWidget> Box;
+
+	/** 초상 (없으면 숨김) */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UImage> PortraitImage;
+
+	/** 붉은 낙관 안 이름 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> NameText;
+
+	/** 큰 글 첫 줄 · 둘째 줄 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> Line0;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> Line1;
+
+	/** 아래 작은 글 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> Line2;
+
+	/** 다음 표시 (먹 화살, 다 쓰면 깜박임) */
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> NextMark;
 };

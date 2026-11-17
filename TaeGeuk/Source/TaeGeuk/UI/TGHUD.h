@@ -17,6 +17,7 @@ class UTGRewardWidget;
 class UTGPromptWidget;
 class UTGVictoryWidget;
 class UTGScreenInkWidget;
+class UTGHurtWidget;
 class UTGWaypointWidget;
 class UTexture2D;
 class USceneComponent;
@@ -164,6 +165,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
 	void HideInteractPromptFor(const UObject* Target);
 
+	/** 방금 F를 눌렀고 이 대상 표시가 떠 있으면 true를 돌려주고 지움 (퀘스트 대화처럼 HUD 밖에서 F를 받을 때) */
+	bool ConsumeInteractPress(const UObject* Target);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -228,6 +232,10 @@ protected:
 	/** 천마강기 화면 먹 위젯 클래스 (비우면 끔) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	TSubclassOf<UTGScreenInkWidget> ScreenInkWidgetClass;
+
+	/** 피격 화면 먹 위젯 클래스 (비우면 끔) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Hurt")
+	TSubclassOf<UTGHurtWidget> HurtWidgetClass;
 
 	/** 화면 먹 시간을 맞출 강기 몽타주 이름에 든 글자 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
@@ -304,6 +312,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Interact")
 	TSubclassOf<UTGPromptWidget> PromptWidgetClass;
+
+	/** 마을 사람 · 촌장에게 말을 걸 수 있는 거리 (cm) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Interact")
+	float TalkRange = 300.f;
 
 	/** 보스 처치 연출 위젯 클래스  */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Victory")
@@ -387,6 +399,19 @@ private:
 
 	/** F: 클리어 · 사망 화면에서 마을로 */
 	void HandleClearKey();
+
+	/** Space: 사망 화면에서 이 레벨 시작 자리로 부활 */
+	void HandleReviveKey();
+
+	/** 마을 사람 · 촌장 평소 대화: 가까운 대상 머리 위에 표시하고 F로 한마디 */
+	void UpdateTalkTarget();
+	bool TryTalk();
+	TWeakObjectPtr<AActor> TalkTarget;
+	int32 TalkCount = 0;
+
+	/** 퀘스트 대화 쪽이 받아 갈 F (누른 프레임) · HUD 밖에서 표시를 마지막으로 띄운 때 */
+	uint64 InteractPressFrame = 0;
+	double ExternalPromptTime = -1.0;
 
 	/** 입던 장비를 세션에 맡기고 마을 맵으로 */
 	void ReturnToVillage();
@@ -496,6 +521,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTGScreenInkWidget> ScreenInkWidget;
+
+	UPROPERTY()
+	TObjectPtr<UTGHurtWidget> HurtWidget;
 
 	UPROPERTY()
 	TObjectPtr<UTGWaypointWidget> WaypointWidget;

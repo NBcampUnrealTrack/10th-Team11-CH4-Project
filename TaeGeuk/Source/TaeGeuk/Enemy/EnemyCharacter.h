@@ -169,6 +169,9 @@ protected:
 	// 공격 범위 표시가 차오르는 동안에만 켜진다.
 	virtual void Tick(float DeltaSeconds) override;
 
+	// 자식 생성자에서 부른다. 종류 태그를 기본값(Melee)에서 그 종류의 것으로 바꾼다. Enemy 태그는 그대로 둔다.
+	void SetEnemyTypeTag(FName TypeTag);
+
 	// 예비동작 동안 바닥에 그릴 판정 모양. 표시하지 않는 적은 false를 돌려준다. 서버 전용.
 	// OutHalfWidth가 0보다 크면 부채꼴 대신 발밑에서 정면으로 뻗는 길이 OutRadius의 직사각형을 그린다.
 	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const;

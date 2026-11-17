@@ -16,6 +16,8 @@ AEnemyCasterCharacter::AEnemyCasterCharacter()
 	// 약해서 붙으면 죽으므로 파고든 타깃에게서 달아난다.
 	RetreatDistance = 450.f;
 	RetreatCooldown = 3.f;
+
+	SetEnemyTypeTag(TEXT("Caster"));
 }
 
 bool AEnemyCasterCharacter::TryAttack(AActor* Target)

@@ -28,6 +28,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetHealth(float Current, float Max);
 
+	/** 맞았을 때 체력바와 수치가 잠깐 흔들림 (Strength 0~1) */
+	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
+	void PlayHurt(float Strength);
+
 	/** 스태미나바 표시 */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetStamina(float Current, float Max);
@@ -80,9 +84,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI|HUD")
 	FText GetQuestTitle() const;
 
-	/** 지금 띄운 퀘스트 진행도 */
+	/** 지금 띄운 퀘스트 진행도 (거리는 빼고) */
 	UFUNCTION(BlueprintPure, Category = "UI|HUD")
 	FText GetQuestProgress() const;
+
+	/** 퀘스트 목표까지 거리(m)를 진행 줄 끝에 붙임 (음수면 뺌) */
+	void SetQuestDistance(int32 Meters);
 
 	/** 보스 체력바 표시 (줄어들면 잔상이 따라 내려감) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
@@ -307,6 +314,19 @@ private:
 	float HPFrac = 0.f;
 	float GhostFrac = 0.f;
 	float GhostHold = 0.f;
+
+	/** 맞은 흔들림 남은 초와 세기 */
+	float HurtShakeTime = 0.f;
+	float HurtShakeStrength = 0.f;
+
+	/** 퀘스트 진행 줄: 거리 없는 본문, 붙인 거리(m), 바뀌었을 때 번쩍임 남은 초 (진행 줄 · 새 퀘스트면 제목도) */
+	FText QuestProgressBase;
+	int32 QuestMeters = -1;
+	float QuestFlashTime = 0.f;
+	float QuestTitleFlashTime = 0.f;
+	bool bQuestAwakeTone = false;
+	void UpdateQuestProgressText();
+
 	float BossFrac = 0.f;
 	float BossGhost = 0.f;
 	float BossHold = 0.f;
