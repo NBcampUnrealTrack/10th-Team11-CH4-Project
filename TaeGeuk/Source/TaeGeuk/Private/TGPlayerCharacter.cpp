@@ -483,7 +483,8 @@ void ATGPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 // 플레이어 이동 처리
 void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 {
-	if (!Controller) return;
+	// 각성 몽타주 중에는 이동 입력 무시
+	if (IsAwakeningMontagePlaying() || !Controller) return;
 	
 	//if (bIsDead || bIsFinalAttacking) return; // 사망 또는 파이널 어택 실행 중에는 행동 불가 -> CanMove로 옮겨짐
 
@@ -521,8 +522,9 @@ void ATGPlayerCharacter::StopMoveInput()
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
-	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
+	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead  || bIsFinalAttacking ||
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		return;
 	}
@@ -593,8 +595,9 @@ void ATGPlayerCharacter::Dodge()
 // 패링 처리
 void ATGPlayerCharacter::Parry()
 {
-	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
+	// 사망, 공격 중, 각성기 시전중, 파이널 어택 또는 피격 경직 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		return;
 	}
@@ -653,6 +656,9 @@ void ATGPlayerCharacter::OnParrySuccess()
 	// 패링 성공 횟수 누적
 	AddDodgeParrySuccess();
 
+	// 패링 성공 시 기 충전
+
+	AddQi(ParryQiGain);
 	CurrentStamina = FMath::Min(
 		CurrentStamina + ParryStaminaCost,
 		MaxStamina
@@ -665,9 +671,16 @@ void ATGPlayerCharacter::OnParrySuccess()
 // 현재 무적 상태인지 확인
 bool ATGPlayerCharacter::IsInvincible() const
 {
+	const UAnimInstance* AnimInstance =
+		GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
 	return DodgeInvincibleRemainingTime > 0.f
 		|| DrawSwordInvincibleRemainingTime > 0.f
-		|| HitInvincibleRemainingTime > 0.f;
+		|| HitInvincibleRemainingTime > 0.f
+		|| bIsFinalAttacking
+		|| (AnimInstance
+			&& AwakeningMontage
+			&& AnimInstance->Montage_IsPlaying(AwakeningMontage));
 }
 
 // 피격 경직 적용
@@ -737,8 +750,9 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 // Q 발도
 void ATGPlayerCharacter::DrawSword()
 {
-	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
+	// 사망, 공격 중, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		return;
 	}
@@ -895,6 +909,8 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 				nullptr
 			);
 
+			AddQi(DrawSwordQiGain);
+
 			bDrawSwordHit = true;
 
 			UE_LOG(LogTemp, Warning,
@@ -927,6 +943,8 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 			this,
 			nullptr
 		);
+
+		AddQi(DrawSwordQiGain);
 
 		bDrawSwordHit = true;
 
@@ -1014,7 +1032,7 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 
 		const float Damage =
 			GetCurrentAttackPower() *
-			NormalDamageMultipliers[EnergyIndex];
+			NormalDamageMultipliers[EnergyIndex] / 10.0f;
 
 		UGameplayStatics::ApplyDamage(
 			Enemy,
@@ -1046,7 +1064,7 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 
 		const float Damage =
 			BossHealth->GetMaxHP() *
-			BossDamageRates[EnergyIndex];
+			BossDamageRates[EnergyIndex] / 10.0f; 
 
 		UGameplayStatics::ApplyDamage(
 			Boss,
@@ -1064,8 +1082,9 @@ void ATGPlayerCharacter::ThrowKunai()
 {
 	UE_LOG(LogTemp, Warning, TEXT("[Kunai] ThrowKunai 진입"));
 
-	// 사망, 공격 중, 파이널 어택 또는 피격 경직 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking || HitStunRemainingTime > 0.f)
+	// 사망, 공격 중, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 행동 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Kunai] 상태 제한 - Dead=%d, Attacking=%d, FinalAttack=%d, HitStun=%.2f"),
 			bIsDead, bIsAttacking, bIsFinalAttacking, HitStunRemainingTime);
@@ -1162,12 +1181,15 @@ void ATGPlayerCharacter::SpawnKunai()
 // 호리병 사용
 void ATGPlayerCharacter::UseHealingPotion()
 {
-	// 사망 중이거나 이미 회복 중이면 사용 불가
-	if (bIsDead || bIsHealing)
+	// 사망, 공격 중, 파이널 어택, 피격 경직,
+// 발도, 쿠나이 투척, 회피, 패링 또는 각성 몽타주 중에는 사용 불가
+	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() ||
+		bIsDrawingSword || KunaiShotsRemaining > 0 ||
+		DodgeRemainingTime > 0.f || IsParrying())
 	{
 		return;
 	}
-
 	// 쿨타임 중이거나 체력이 가득 찼으면 사용 불가
 	if (HealCooldownRemainingTime > 0.f || CurrentHealth >= MaxHealth)
 	{
@@ -1257,6 +1279,9 @@ float ATGPlayerCharacter::TakeDamage(
 
 			// 회피 및 패링 성공 횟수 누적
 			AddDodgeParrySuccess();
+
+			// 저스트 회피 성공 시 기 충전
+			AddQi(DodgeQiGain);
 
 			// 저스트 회피 연출
 			PlayEffects(JustDodgeMontage, JustDodgeSound);
@@ -1451,6 +1476,22 @@ void ATGPlayerCharacter::RespawnPlayer()
 	// 사망 상태 해제
 	bIsDead = false;
 }
+
+// 기 충전 처리
+void ATGPlayerCharacter::AddQi(float Amount)
+{
+	if (Amount <= 0.f)
+	{
+		return;
+	}
+
+	CurrentQi = FMath::Clamp(
+		CurrentQi + Amount,
+		0.f,
+		MaxQi
+	);
+}
+
 // 검기 충전 처리
 void ATGPlayerCharacter::AddSwordEnergy(float Amount)
 {
@@ -1638,13 +1679,13 @@ void ATGPlayerCharacter::ActivateFinalAttack()
 	DodgeParrySuccessCount = 0;
 
 	// 파이널 어택 종료 타이머 설정
-	GetWorldTimerManager().SetTimer(
-		FinalAttackTimerHandle,
-		this,
-		&ATGPlayerCharacter::EndFinalAttack,
-		FinalAttackDuration,
-		false
-	);
+	//GetWorldTimerManager().SetTimer(
+		//FinalAttackTimerHandle,
+		//this,
+		//&ATGPlayerCharacter::EndFinalAttack,
+		//FinalAttackDuration,
+	//	false
+	//);
 }
 // 파이널 어택 종료
 void ATGPlayerCharacter::EndFinalAttack()
@@ -1655,6 +1696,9 @@ void ATGPlayerCharacter::EndFinalAttack()
 }
 void ATGPlayerCharacter::OnFinalAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
+	// 파이널 어택 종료
+	bIsFinalAttacking = false;
+
 	if (!bIsAwakened)
 	{
 		OnAwakeningStateChanged.Broadcast(false);
@@ -1664,7 +1708,9 @@ void ATGPlayerCharacter::OnFinalAttackMontageEnded(UAnimMontage* Montage, bool b
 void ATGPlayerCharacter::TryBasicAttack()
 {
 	// 사망, 파이널 어택 또는 피격 경직 중에는 공격 불가
-	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f) return;
+	// 사망, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 공격 불가
+	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f ||
+		IsAwakeningMontagePlaying()) return;
 	UpdateComboMontage();
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
@@ -1881,6 +1927,9 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 			BossHealth->GetMaxHP());
 	}
 
+	// 평타 적중 대상 수만큼 기 충전
+	AddQi(BasicAttackQiGain * DamagedActors.Num());
+
 	return DamagedActors.Num();
 }
 
@@ -1962,9 +2011,21 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	if (bIsDead) return;
 
 	// 파이널 어택 공격 판정
+	//if (bIsFinalAttacking
+	//	&& NotifyName == FinalAttackNotify
+	//	&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
+	//{
+	//	ApplyFinalAttackDamage();
+	//	return;
+	//}
+
+	// 파이널 어택 공격 판정
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
 	if (bIsFinalAttacking
 		&& NotifyName == FinalAttackNotify
-		&& BranchingPointPayload.SequenceAsset == FinalAttackMontage)
+		&& AnimInstance
+		&& AnimInstance->Montage_IsPlaying(FinalAttackMontage))
 	{
 		ApplyFinalAttackDamage();
 		return;
@@ -2002,6 +2063,18 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	}
 	
 }
+
+// 각성 몽타주 재생 여부 확인
+bool ATGPlayerCharacter::IsAwakeningMontagePlaying() const
+{
+	const UAnimInstance* AnimInstance =
+		GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+
+	return AnimInstance
+		&& AwakeningMontage
+		&& AnimInstance->Montage_IsPlaying(AwakeningMontage);
+}
+
 // 몽타주 중 움직임 판정
 bool ATGPlayerCharacter::CanMove() const
 {

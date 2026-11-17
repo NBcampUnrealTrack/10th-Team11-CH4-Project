@@ -139,6 +139,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float CurrentQi = 0.f;
 
+	// Qi 충전량 설정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float BasicAttackQiGain = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float KunaiQiGain = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float DrawSwordQiGain = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float DodgeQiGain = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
+	float ParryQiGain = 3.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
 	float MaxQi = 100.f;
 
@@ -488,6 +504,9 @@ public:
 	// 기 충전
 	void AddQi(float Amount);
 
+	// 쿠나이프로젝타일에서의 접근 권한
+	float GetKunaiQiGain() const { return KunaiQiGain; }
+
 	// 검기 충전
 	void AddSwordEnergy(float Amount);
 
@@ -625,6 +644,8 @@ public:
 	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
 
 	bool CanMove() const; // 몽타주 중 움직임 판정
+
+	bool IsAwakeningMontagePlaying() const; // 각성 몽타주 재생 여부
 	FVector MoveInputDirection = FVector::ZeroVector; // 못 움직일 때 누르고 있는 입력 방향 저장용
 	void StopMoveInput(); // 이동키 땠을 때 초기화
 #pragma endregion

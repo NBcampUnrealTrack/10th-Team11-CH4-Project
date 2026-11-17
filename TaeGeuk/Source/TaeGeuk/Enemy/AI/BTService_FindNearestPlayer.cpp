@@ -76,7 +76,7 @@ void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerCom
 	float NearestDistance = Self->GetDetectRadius();
 	auto ConsiderTarget = [&](AActor* Candidate)
 	{
-		if (!Candidate)
+		if (!Candidate || !CombatSubsystem->IsEnemyTarget(Candidate))
 		{
 			return;
 		}
