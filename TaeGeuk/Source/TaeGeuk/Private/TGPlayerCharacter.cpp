@@ -23,6 +23,7 @@
 #include "Camera/CameraShakeBase.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Notifies/TGAnimNotify_AttackHit.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -955,7 +956,7 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 		{
 			Damage *= 1.5f;
 		}
-
+		Damage = GetRandomizedDamage(Damage);
 		// 일반 몬스터인지 확인
 		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(HitActor);
 
@@ -1096,10 +1097,9 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 		}
 
 		DamagedActors.Add(Enemy);
-
-		const float Damage =
+		const float Damage = GetRandomizedDamage(
 			GetCurrentAttackPower() *
-			NormalDamageMultipliers[EnergyIndex] / 10.0f;
+			NormalDamageMultipliers[EnergyIndex] / 10.0f);
 
 		UGameplayStatics::ApplyDamage(
 			Enemy,
@@ -1129,9 +1129,9 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 			continue;
 		}
 
-		const float Damage =
+		const float Damage = GetRandomizedDamage(
 			BossHealth->GetMaxHP() *
-			BossDamageRates[EnergyIndex] / 10.0f; 
+			BossDamageRates[EnergyIndex] / 10.0f);
 
 		UGameplayStatics::ApplyDamage(
 			Boss,
@@ -2044,7 +2044,12 @@ float ATGPlayerCharacter::GetCurrentAttackPower() const
 
 	return BaseAttackPower + (CurrentLevel * 2.f) + BonusAttackPower + EquipmentComponent->GetBonusAttack();
 }
-int32 ATGPlayerCharacter::ApplyBasicAttack()
+float ATGPlayerCharacter::GetRandomizedDamage(float BaseDamage) const
+{
+	const float Range = RandomDamageValue;
+	return BaseDamage * FMath::FRandRange(1.f - Range, 1.f + Range);
+}
+int32 ATGPlayerCharacter::ApplyBasicAttack(float DamageScale)
 {
 	UE_LOG(LogTemp, Warning, TEXT("[BasicAttack] Function Called"));
 
@@ -2069,7 +2074,7 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 		FCollisionShape::MakeSphere(AttackRadius),
 		QueryParams
 	);
-	DrawDebugSphere(GetWorld(), AttackLocation, AttackRadius, 16, FColor::Red, false, 1.f);
+	//DrawDebugSphere(GetWorld(), AttackLocation, AttackRadius, 16, FColor::Red, false, 1.f);
 	// 이미 데미지를 적용한 대상 목록
 	TSet<AActor*> DamagedActors;
 
@@ -2085,14 +2090,13 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 		}
 
 		// 현재 공격력을 기본 피해량으로 사용
-		float Damage = GetCurrentAttackPower();
-
+		float Damage = GetCurrentAttackPower() * DamageScale;
 		// 각성 중에는 기본 공격 피해량 1.3배
 		if (bIsAwakened)
 		{
 			Damage *= 1.3f;
 		}
-
+		Damage = GetRandomizedDamage(Damage);
 		// 일반 몬스터인지 확인
 		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(HitActor);
 
@@ -2293,9 +2297,17 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	{
 		BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 	}
-
+	float DamageScale = 1.f;
+	if (BranchingPointPayload.NotifyEvent)
+	{
+		if (const UTGAnimNotify_AttackHit* HitNotify =
+			Cast<UTGAnimNotify_AttackHit>(BranchingPointPayload.NotifyEvent->Notify))
+		{
+			DamageScale = HitNotify->DamagePercent * 0.01f;
+		}
+	}
 	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
-	const int32 bHitCount = ApplyBasicAttack();
+	const int32 bHitCount = ApplyBasicAttack(DamageScale);
 
 	if (bHitCount > 0 && BasicAttackEnemyHitShake)
 	{
