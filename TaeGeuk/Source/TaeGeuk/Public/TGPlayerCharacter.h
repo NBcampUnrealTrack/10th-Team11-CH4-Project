@@ -331,11 +331,9 @@ public:
 	// 부활까지 대기 시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float RespawnDelay = 3.f;
-
 	// 사망 뒤 저절로 부활할지 (끄면 사망 화면에서 Space 부활 · F 마을로를 고름)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	bool bAutoRespawn = false;
-
 	// 사망 애니메이션 몽타주
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Animation")
 	TObjectPtr<UAnimMontage> DeathMontage = nullptr;
@@ -501,7 +499,8 @@ public:
 	void ApplyHitStun(
 		float StunDuration,
 		const FVector& KnockbackDirection = FVector::ZeroVector,
-		float KnockbackStrength = 0.f
+		float KnockbackStrength = 0.f,
+		bool bInterruptMontage = true
 	);
 
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
@@ -573,7 +572,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
 	float EnemyHitSoundInterval = 0.06f; // 여러 적 타격시 사운드 간격
 	void PlayEnemyHitSounds(int32 HitCount);
-	void PlayHitFeedback(AActor* HitActor) const;
+	void PlayHitFeedback(AActor* HitActor, const AActor* SourceActor = nullptr) const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 콤보 공격 몽타주
@@ -647,7 +646,10 @@ public:
 	TObjectPtr<class UAnimMontage> SuccessParryMontage; // 패링 성공 몽타주
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
 	TObjectPtr<class USoundBase> SuccessParrySound; // 패링 성공 사운드
-
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Animation")
+	TObjectPtr<class UAnimMontage> HitReactMontage = nullptr; // 피격 몽타주 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
+	TObjectPtr<class USoundBase> HitReactSound; // 패링 성공 사운드
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	int32 BasicAttackComboIndex = INDEX_NONE; // 이 전에 몇번째 콤보였는지 체크 (Index_None = 없음)
 	
