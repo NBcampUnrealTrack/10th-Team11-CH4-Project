@@ -12,6 +12,10 @@ AEnemyRangedCharacter::AEnemyRangedCharacter()
 	// 사거리 안쪽 링에서 기다려야 공격권을 잡았을 때 다가가지 않고 바로 던진다.
 	Spacing.PreferredDistanceMin = 650.f;
 	Spacing.PreferredDistanceMax = 780.f;
+
+	// 던지는 적이라 타깃이 파고들면 거리를 다시 벌린다.
+	RetreatDistance = 350.f;
+	RetreatCooldown = 4.f;
 }
 
 void AEnemyRangedCharacter::DoAttackHit()

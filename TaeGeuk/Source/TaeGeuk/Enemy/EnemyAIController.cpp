@@ -12,9 +12,12 @@ void AEnemyAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
-	if (BehaviorTree)
+	// 적 종류마다 행동이 달라서 적 BP가 고른 트리가 있으면 그것을 돌린다.
+	const AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(InPawn);
+	UBehaviorTree* Tree = Enemy && Enemy->GetBehaviorTreeOverride() ? Enemy->GetBehaviorTreeOverride() : BehaviorTree.Get();
+	if (Tree)
 	{
-		RunBehaviorTree(BehaviorTree);
+		RunBehaviorTree(Tree);
 	}
 }
 
@@ -127,7 +130,6 @@ void AEnemyAIController::NotifyDamagedBy(AActor* Attacker)
 		return;
 	}
 
-	// 너무 먼 공격자는 Find Nearest Player 서비스가 LoseRadius로 다시 걸러낸다.
 	BlackboardComponent->SetValueAsObject(TargetKeyName, Attacker);
 	NextAggroSwitchTime = Now + AggroSwitchCooldown;
 }

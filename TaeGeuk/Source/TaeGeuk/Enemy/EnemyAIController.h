@@ -7,9 +7,9 @@
 
 class UBehaviorTree;
 
-// 일반 적 AI 컨트롤러. 빙의하면 BehaviorTree를 실행한다.
+// 일반 적 AI 컨트롤러. 빙의하면 적 BP가 고른 트리(AEnemyCharacter의 BehaviorTreeOverride)를, 없으면 BehaviorTree를 실행한다.
 // 플레이어별 공격 규칙은 적 종류가 섞여도 일관돼야 해서, 모든 적 종류가 이 컨트롤러 BP 하나를 공유한다.
-// BT를 바꾸려고 자식 BP를 만들더라도 EngageRules는 건드리지 않는다.
+// 종류별 행동은 컨트롤러 자식 BP가 아니라 적 BP의 트리로 나눈다.
 UCLASS()
 class TAEGEUK_API AEnemyAIController : public AAIController
 {

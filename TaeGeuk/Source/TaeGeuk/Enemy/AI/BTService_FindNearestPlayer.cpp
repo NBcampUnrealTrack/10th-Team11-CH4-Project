@@ -67,7 +67,7 @@ void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerCom
 	const FVector SelfLocation = Self->GetActorLocation();
 
 	const AActor* CurrentTarget = Cast<AActor>(Blackboard->GetValueAsObject(TargetKey.SelectedKeyName));
-	if (CurrentTarget && CombatSubsystem->IsEnemyTarget(CurrentTarget) && FVector::Dist2D(SelfLocation, CurrentTarget->GetActorLocation()) <= Self->GetLoseRadius())
+	if (CurrentTarget && CombatSubsystem->IsEnemyTarget(CurrentTarget))
 	{
 		return;
 	}
@@ -76,7 +76,7 @@ void UBTService_FindNearestPlayer::UpdateTarget(UBehaviorTreeComponent& OwnerCom
 	float NearestDistance = Self->GetDetectRadius();
 	auto ConsiderTarget = [&](AActor* Candidate)
 	{
-		if (!Candidate)
+		if (!Candidate || !CombatSubsystem->IsEnemyTarget(Candidate))
 		{
 			return;
 		}

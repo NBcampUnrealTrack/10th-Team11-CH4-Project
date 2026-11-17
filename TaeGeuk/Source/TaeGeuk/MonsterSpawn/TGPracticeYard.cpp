@@ -334,3 +334,9 @@ void ATGPracticeYard::EndPlay(const EEndPlayReason::Type Reason)
 	HideBoard();
 	Super::EndPlay(Reason);
 }
+
+FVector ATGPracticeYard::GetElderGuideLocation() const
+{
+	AActor* Chief = Practice::FindVillageChief(GetWorld(), Elder->GetComponentLocation());
+	return Chief ? Chief->GetActorLocation() : Elder->GetComponentLocation();
+}
