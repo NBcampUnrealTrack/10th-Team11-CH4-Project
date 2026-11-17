@@ -551,7 +551,22 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> GourdMesh;
 
-#pragma region AnimAndSFX
+#pragma region AnimVFXAndSFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	TObjectPtr<class UNiagaraSystem> HitFX; // 적 타격시 나올 VFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	TMap<FName, float> HitFXOffsetByTag;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
+	TSubclassOf<class UCameraShakeBase> BasicAttackEnemyHitShake; // 타격시 재생될 쉐이크
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> EnemyHitSound; // 타격시 재생될 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	int32 MaxEnemyHitSounds = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float EnemyHitSoundInterval = 0.06f; // 여러 적 타격시 사운드 간격
+	void PlayEnemyHitSounds(int32 HitCount);
+	void PlayHitFeedback(AActor* HitActor) const;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 콤보 공격 몽타주
 	void BuildBasicAttackSections(); // 
@@ -571,6 +586,17 @@ public:
 	TObjectPtr<UAnimMontage> AwakenAttackComboMontage; // 각성상태일 때, 기본공격 콤보
 
 	void UpdateComboMontage(); // 기본공격 콤보 전환
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> DodgeAttackMontage; // 회피공격 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
+	float DodgeAttackInputWindow = 0.2f;
+	bool bDodgeAttackUsed = false;
+	bool bComboQueuedAfterDodgeAttack = false;
+
+	bool CanDodgeAttack() const;
+	void StartDodgeAttack();
+	void OnDodgeAttackBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
@@ -667,4 +693,5 @@ public:
 		UFUNCTION()
 		void RecalcStats();
 #pragma endregion
+
 };

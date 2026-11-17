@@ -15,7 +15,9 @@ class TAEGEUK_API ATGKunaiProjectile : public AActor
 
 public:
 	ATGKunaiProjectile();
-
+	// 피격음
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kunai")
+	TObjectPtr<class USoundBase> KunaiHitSound;
 protected:
 	virtual void BeginPlay() override;
 

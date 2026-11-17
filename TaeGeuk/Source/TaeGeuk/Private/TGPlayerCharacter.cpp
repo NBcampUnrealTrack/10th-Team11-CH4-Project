@@ -22,6 +22,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Camera/CameraShakeBase.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "NiagaraFunctionLibrary.h"
 // Sets default values
 ATGPlayerCharacter::ATGPlayerCharacter()
 {
@@ -549,14 +550,23 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	//이동 안되도 방향은 기록
 	MoveInputDirection = (ForwardDirection * MovementVector.X + RightDirection * MovementVector.Y).GetSafeNormal();
 
-	// 기본 공격 복귀 모션 중 이동 입력 → 복귀 모션 취소
+	// 공격 중 복귀 모션 중 이동 입력 → 복귀 모션 취소
 	if (IsRecoverySection(GetBasicAttackSection()))
 	{
 		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
+			if (IsRecoverySection(GetBasicAttackSection()))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
+			}
+			else if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)
+				&& IsRecoverySection(AnimInstance->Montage_GetCurrentSection(DodgeAttackMontage)))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, DodgeAttackMontage);
+			}
 		}
 	}
+
 	if (!CanMove()) return;
 	// 실제 이동 입력 전달
 	AddMovementInput(ForwardDirection, MovementVector.X);
@@ -640,7 +650,7 @@ void ATGPlayerCharacter::Dodge()
 	);
 	bJustDodgeHandled = false;
 	//회피 이펙트 재생
-
+	bDodgeAttackUsed = false;
 	PlayEffects(DodgeMontage, DodgeSound);
 }
 
@@ -1332,6 +1342,7 @@ void ATGPlayerCharacter::SpawnKunai()
 
 		// 발사 시 각성 상태라면 관통 활성화
 		Kunai->bCanPierce = bIsAwakened;
+		Kunai->KunaiHitSound = KunaiSound;
 	}
 }
 
@@ -1472,6 +1483,7 @@ float ATGPlayerCharacter::TakeDamage(
 	bIsAttacking = false;
 	BasicAttackComboIndex = INDEX_NONE;
 	QueuedComboIndex = INDEX_NONE;
+	bComboQueuedAfterDodgeAttack = false;
 
 	bIsDrawingSword = false;
 	DrawSwordElapsedTime = 0.f;
@@ -1606,7 +1618,7 @@ void ATGPlayerCharacter::RespawnPlayer()
 	bIsFinalAttacking = false;
 	BasicAttackComboIndex = INDEX_NONE;
 	QueuedComboIndex = INDEX_NONE;
-
+	bComboQueuedAfterDodgeAttack = false;
 	// 전투 관련 시간 초기화
 	DodgeRemainingTime = 0.f;
 	DodgeInvincibleRemainingTime = 0.f;
@@ -1868,7 +1880,33 @@ void ATGPlayerCharacter::TryBasicAttack()
 	UpdateComboMontage();
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
+	if (CanDodgeAttack())
+	{
+		LastBasicAttackInputTime = GetWorld()->GetTimeSeconds();
+		StartDodgeAttack();
+		return;
+	}
 
+	// 회피 공격 중 입력 → 끝날 때 다음 콤보로 이어지게 예약
+	if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage))
+	{
+		LastBasicAttackInputTime = GetWorld()->GetTimeSeconds();
+		const FName DashSection = AnimInstance->Montage_GetCurrentSection(DodgeAttackMontage);
+
+		// 복귀 모션 중 → 바로 다음 콤보
+		if (IsRecoverySection(DashSection))
+		{
+			bComboQueuedAfterDodgeAttack = false;
+			StartBasicAttack((BasicAttackComboIndex + 1) % BasicAttackMontages.Num());
+			return;
+		}
+		if (!bComboQueuedAfterDodgeAttack)
+		{
+			bComboQueuedAfterDodgeAttack = true;
+			AnimInstance->Montage_SetNextSection(DashSection, NAME_None, DodgeAttackMontage);
+		}
+		return;
+	}
 	// 회피/패링 중에는 공격 불가
 	if (DodgeRemainingTime > 0.f || ParryRemainingTime > 0.f) return;
 
@@ -2040,7 +2078,7 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 				this,
 				nullptr
 			);
-
+			PlayHitFeedback(HitActor);
 			UE_LOG(LogTemp, Warning,
 				TEXT("[BasicAttack] Target: %s | Damage: %.1f | HP: %.1f / %.1f"),
 				*Enemy->GetName(),
@@ -2072,7 +2110,7 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 			this,
 			nullptr
 		);
-
+		PlayHitFeedback(HitActor);
 		UE_LOG(LogTemp, Warning,
 			TEXT("[BasicAttack] Boss: %s | Damage: %.1f | HP: %.1f / %.1f"),
 			*HitActor->GetName(),
@@ -2145,7 +2183,7 @@ FName ATGPlayerCharacter::GetBasicAttackSection() const
 void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
 {
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (AnimInstance && AnimInstance->Montage_IsActive(BasicAttackMontage)) return;
+	if (AnimInstance && (AnimInstance->Montage_IsActive(BasicAttackMontage) || (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)))) return;
 
 	// 회피/패링 시 콤보 초기화
 	bIsAttacking = false;
@@ -2172,7 +2210,18 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	//	ApplyFinalAttackDamage();
 	//	return;
 	//}
+	//회피 공격 몽타주
+	const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
 
+	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
+	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
+		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
+
+	// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
+	if (!bIsDodgeAttackHit)
+	{
+		BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+	}
 	// 파이널 어택 공격 판정
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 
@@ -2199,22 +2248,38 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	}
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
 	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
-	PlayBasicAttackHitShake(IsFinalBasicAttackHit(BranchingPointPayload));
+
 	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 
 	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
 	const int32 bHitCount = ApplyBasicAttack();
+	if (bHitCount > 0 && BasicAttackEnemyHitShake)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			PC->ClientStartCameraShake(BasicAttackEnemyHitShake, BasicAttackShakeScale);
+		}
+	}
+	else
+	{
+		PlayBasicAttackHitShake(!bIsDodgeAttackHit && IsFinalBasicAttackHit(BranchingPointPayload));
+	}
 	// 각성 중 평타 적중 시 검기 충전
 	if (bHitCount > 0)
 	{
 		AddSwordEnergy(0.25f);
 	}
+
+	// 공격음
 	if (bHitCount > 0 && BasicAttackHitSound)
 	{
 		for (int i = 0; i < bHitCount; i++) {
 			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
 		}
 	}
+
+	// 적 피격음
+	PlayEnemyHitSounds(bHitCount);
 	
 }
 
@@ -2269,6 +2334,96 @@ void ATGPlayerCharacter::PlayBasicAttackHitShake(bool bFinalHit) const
 		PC->ClientStartCameraShake(ShakeClass, BasicAttackShakeScale);
 	}
 }
+
+void ATGPlayerCharacter::PlayHitFeedback(AActor* HitActor) const
+{
+	if (!HitActor) return;
+
+	const UPrimitiveComponent* EnemyCollision = Cast<UPrimitiveComponent>(HitActor->GetRootComponent());
+	if (!EnemyCollision) return;
+
+	FVector HitPoint = FVector::ZeroVector;
+	if (EnemyCollision->GetClosestPointOnCollision(GetActorLocation(), HitPoint) < 0.f) return;
+
+	const FRotator FXRotation = (GetActorLocation() - HitPoint).Rotation();
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), HitFX, HitPoint, FXRotation);
+}
+void ATGPlayerCharacter::PlayEnemyHitSounds(int32 HitCount)
+{
+	if (!EnemyHitSound || HitCount <= 0) return;
+
+	const int32 SoundCount = FMath::Min(HitCount, MaxEnemyHitSounds);
+
+	for (int32 Index = 0; Index < SoundCount; ++Index)
+	{
+		if (Index == 0)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, EnemyHitSound, GetActorLocation());
+			continue;
+		}
+		FTimerHandle TimerHandle;
+		GetWorldTimerManager().SetTimer(
+			TimerHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+				{
+					UGameplayStatics::PlaySoundAtLocation(this, EnemyHitSound, GetActorLocation());
+				}),
+			EnemyHitSoundInterval * Index,
+			false);
+	}
+}
+// 회피 시작 ~ 회피 종료 + 입력 허용 시간  체크
+bool ATGPlayerCharacter::CanDodgeAttack() const
+{
+	if (!DodgeAttackMontage || bDodgeAttackUsed) return false;
+
+	const float ElapsedSinceDodge = GetWorld()->GetTimeSeconds() - LastDodgeTime;
+	return ElapsedSinceDodge <= DodgeDuration + DodgeAttackInputWindow;
+}
+
+void ATGPlayerCharacter::StartDodgeAttack()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || PlayAnimMontage(DodgeAttackMontage) <= 0.f) return;
+
+	bDodgeAttackUsed = true;
+	bIsAttacking = true;
+	QueuedComboIndex = INDEX_NONE;
+	bComboQueuedAfterDodgeAttack = false;
+
+	if (BasicAttackComboIndex == INDEX_NONE || BasicAttackComboIndex >= BasicAttackMontages.Num() - 1)
+	{
+		BasicAttackComboIndex = 0;
+	}
+
+	// 블렌드 아웃이 시작될 때 다음 콤보로 바로 연결
+	FOnMontageBlendingOutStarted BlendOutDelegate;
+	BlendOutDelegate.BindUObject(this, &ATGPlayerCharacter::OnDodgeAttackBlendingOut);
+	AnimInstance->Montage_SetBlendingOutDelegate(BlendOutDelegate, DodgeAttackMontage);
+
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
+}
+
+void ATGPlayerCharacter::OnDodgeAttackBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 회피, 피격 등으로 끊겼으면 예약 취소
+	const bool bContinueCombo = bComboQueuedAfterDodgeAttack && !bInterrupted;
+	bComboQueuedAfterDodgeAttack = false;
+
+	if (bContinueCombo && BasicAttackMontages.Num() > 0)
+	{
+		StartBasicAttack((BasicAttackComboIndex + 1) % BasicAttackMontages.Num());
+		return;
+	}
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance && AnimInstance->Montage_IsActive(BasicAttackMontage)) return;
+
+	bIsAttacking = false;
+}
+
 #pragma endregion
 #pragma region Equipment
 void ATGPlayerCharacter::HandleEquipChanged()
