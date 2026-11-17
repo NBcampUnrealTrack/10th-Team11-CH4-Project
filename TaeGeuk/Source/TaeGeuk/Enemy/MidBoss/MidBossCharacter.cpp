@@ -10,6 +10,8 @@ AMidBossCharacter::AMidBossCharacter()
 
 	// 플레이어 타격마다 패턴이 끊기지 않게 한다.
 	bSuperArmorWhileAttacking = true;
+
+	Tags.Add(TEXT("MiniBoss"));
 }
 
 void AMidBossCharacter::BeginPlay()

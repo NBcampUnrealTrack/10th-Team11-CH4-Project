@@ -44,6 +44,9 @@ AEnemyCharacter::AEnemyCharacter()
 	AIControllerClass = AEnemyAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
+	// 다른 파트가 ActorHasTag로 적을 가려낸다. 종류를 알아봐야 하는 적은 자식 생성자에서 하나 더 붙인다.
+	Tags.Add(TEXT("Enemy"));
+
 	// 이동 중엔 Move 포커스로 진행 방향을, 전투 이동 중엔 Gameplay 포커스로 타깃을 본다.
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = false;

@@ -30,6 +30,8 @@ AEnemyChargerCharacter::AEnemyChargerCharacter()
 	// 기를 모으거나 달리는 중에 맞아도 끊기지 않는다.
 	bSuperArmorWhileAttacking = true;
 
+	Tags.Add(TEXT("Armored"));
+
 	GetCharacterMovement()->MaxWalkSpeed = 250.f;
 
 	ShieldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldMesh"));
