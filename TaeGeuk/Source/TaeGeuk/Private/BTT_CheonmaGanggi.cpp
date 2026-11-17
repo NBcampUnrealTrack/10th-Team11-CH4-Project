@@ -1,16 +1,15 @@
 ﻿
 #include "BTT_CheonmaGanggi.h"
 
-// AI / BT
+// AI / Behavior Tree
 #include "AIController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 
 // 천마 페이즈
 #include "CheonmaHealthComponent.h"
 
-// 캐릭터 / 컴포넌트
+// 캐릭터 / 메시
 #include "GameFramework/Character.h"
-#include "GameFramework/Pawn.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -34,20 +33,22 @@ UBTT_CheonmaGanggi::UBTT_CheonmaGanggi()
 {
 	NodeName = TEXT("Cheonma Ganggi");
 
-	// 보스마다 별도의 Task 인스턴스 사용
+	// 보스별로 실행 상태를 독립적으로 유지
 	bCreateNodeInstance = true;
+
+	// 확대 / 축소 / 이펙트 타이밍을 Tick에서 처리
 	bNotifyTick = true;
 }
 
 // =====================================================
-// 강기 실행
+// BT 실행
 // =====================================================
 
 EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 	UBehaviorTreeComponent& OwnerComp,
 	uint8* NodeMemory)
 {
-	// 이전 실행의 잔여 상태 정리
+	// 이전 실행 상태 정리
 	Cleanup(true);
 
 	AAIController* AI = OwnerComp.GetAIOwner();
@@ -74,21 +75,30 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 		return EBTNodeResult::Failed;
 	}
 
-	// 필수 몽타주 검사
+	// ========================================
+	// 1. 필수 설정 검사
+	// ========================================
+
 	if (!IsValid(GanggiMontage.Get()) ||
 		MontagePlayRate <= 0.f)
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Ganggi] Invalid montage settings"));
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Ganggi] Invalid montage settings")
+		);
 
 		return EBTNodeResult::Failed;
 	}
 
-	// 타이밍 검사
+	const float GrowEndTime =
+		SphereStartTime + SphereGrowDuration;
+
 	if (TotalDuration <= 0.f ||
 		SphereStartTime < 0.f ||
 		SphereGrowDuration <= 0.f ||
-		SphereHideTime <= SphereStartTime ||
+		SphereShrinkStartTime < GrowEndTime ||
+		SphereHideTime <= SphereShrinkStartTime ||
 		SphereHideTime > TotalDuration ||
 		EnergySphereEndTime < 0.f ||
 		EnergySphereEndTime > TotalDuration ||
@@ -97,13 +107,25 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 		ExplosionTime <= ChargeStartTime ||
 		ExplosionTime >= TotalDuration)
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Ganggi] Invalid timing settings"));
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT(
+				"[Ganggi] Invalid timing | "
+				"GrowEnd=%.2f ShrinkStart=%.2f Hide=%.2f"
+			),
+			GrowEndTime,
+			SphereShrinkStartTime,
+			SphereHideTime
+		);
 
 		return EBTNodeResult::Failed;
 	}
 
-	// 실행 상태 초기화
+	// ========================================
+	// 2. 실행 상태 초기화
+	// ========================================
+
 	BossCharacter = Boss;
 	StartWorldTime = World->GetTimeSeconds();
 
@@ -111,17 +133,20 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 	bSphereHidden = false;
 	bSphereFinishedGrowing = false;
 
+	bEnergySphereStopped = false;
 	bChargeStarted = false;
 	bExplosionTriggered = false;
-	bEnergySphereStopped = false;
 
-	// SM_Sphere 검색 및 pelvis 본 부착
+	// Static Mesh 구체를 pelvis에 부착
 	SetupSphere();
 
-	// 강기 중 이동 중단
+	// 강기 중 일반 이동 중단
 	AI->StopMovement();
 
-	// 기존 몽타주 재생
+	// ========================================
+	// 3. 애니메이션 시작
+	// ========================================
+
 	const float PlayedDuration =
 		Boss->PlayAnimMontage(
 			GanggiMontage.Get(),
@@ -134,29 +159,35 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 		return EBTNodeResult::Failed;
 	}
 
-	// 몽타주 길이와 Task 시간이 다르면 경고
 	if (PlayedDuration + 0.05f < TotalDuration)
 	{
-		UE_LOG(LogTemp, Warning,
+		UE_LOG(
+			LogTemp,
+			Warning,
 			TEXT(
-				"[Ganggi] Montage %.2fs / Task %.2fs"
+				"[Ganggi] Montage shorter than task: %.2f / %.2f"
 			),
 			PlayedDuration,
 			TotalDuration
 		);
 	}
 
-	// 기존 Niagara 구체 시작
+	// 기존 에너지 Niagara 구체 생성
 	SpawnEnergySphere();
 
-	UE_LOG(LogTemp, Warning,
+	UE_LOG(
+		LogTemp,
+		Log,
 		TEXT(
 			"[Ganggi] Started | "
-			"Sphere %.2f~%.2f | "
-			"Explosion %.2f | End %.2f"
+			"Grow=%.2f~%.2f Shrink=%.2f~%.2f "
+			"Charge=%.2f Explosion=%.2f End=%.2f"
 		),
 		SphereStartTime,
+		GrowEndTime,
+		SphereShrinkStartTime,
 		SphereHideTime,
+		ChargeStartTime,
 		ExplosionTime,
 		TotalDuration
 	);
@@ -165,7 +196,7 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::ExecuteTask(
 }
 
 // =====================================================
-// 강기 진행
+// BT Tick
 // =====================================================
 
 void UBTT_CheonmaGanggi::TickTask(
@@ -178,11 +209,7 @@ void UBTT_CheonmaGanggi::TickTask(
 	if (!IsValid(Boss))
 	{
 		Cleanup(true);
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Failed
-		);
+		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
@@ -191,25 +218,28 @@ void UBTT_CheonmaGanggi::TickTask(
 	if (!IsValid(World))
 	{
 		Cleanup(true);
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Failed
-		);
+		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
-	const float ElapsedTime =
-		World->GetTimeSeconds() - StartWorldTime;
+	// 강기 시작 후 경과 시간
+	const float ElapsedTime = static_cast<float>(
+		World->GetTimeSeconds() - StartWorldTime
+		);
 
-	// SM_Sphere 연출
-	// 확대가 완료된 이후에는 Transform 갱신하지 않음
+	// ========================================
+	// 1. Static Mesh 구체 확대 / 유지 / 축소
+	// ========================================
+
 	if (!bSphereHidden)
 	{
 		UpdateSphere(ElapsedTime);
 	}
 
-	// 6초: Niagara 구체 소멸
+	// ========================================
+	// 2. 기존 에너지 Niagara 종료
+	// ========================================
+
 	if (!bEnergySphereStopped &&
 		ElapsedTime >= EnergySphereEndTime)
 	{
@@ -217,7 +247,10 @@ void UBTT_CheonmaGanggi::TickTask(
 		StopEnergySphere();
 	}
 
-	// 7.3초: 기 충전
+	// ========================================
+	// 3. spine_01 기 충전
+	// ========================================
+
 	if (!bChargeStarted &&
 		ElapsedTime >= ChargeStartTime)
 	{
@@ -225,7 +258,10 @@ void UBTT_CheonmaGanggi::TickTask(
 		StartCharging();
 	}
 
-	// 8.9초: 충격파
+	// ========================================
+	// 4. spine_01 폭발 + 기존 충격파
+	// ========================================
+
 	if (!bExplosionTriggered &&
 		ElapsedTime >= ExplosionTime)
 	{
@@ -235,24 +271,22 @@ void UBTT_CheonmaGanggi::TickTask(
 		ExecuteShockwave();
 	}
 
-	// 강기 진행 중
+	// ========================================
+	// 5. 페이즈 전환 완료
+	// ========================================
+
 	if (ElapsedTime < TotalDuration)
 	{
 		return;
 	}
 
-	// 10.33초: 페이즈 전환 완료
 	UCheonmaHealthComponent* Health =
 		Boss->FindComponentByClass<UCheonmaHealthComponent>();
 
 	if (!IsValid(Health) || Health->IsDead())
 	{
 		Cleanup(true);
-
-		FinishLatentTask(
-			OwnerComp,
-			EBTNodeResult::Failed
-		);
+		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
@@ -261,12 +295,13 @@ void UBTT_CheonmaGanggi::TickTask(
 	const bool bSuccess =
 		Health->GetCurrentPhase() >= 2;
 
-	UE_LOG(LogTemp, Warning,
+	UE_LOG(
+		LogTemp,
+		Log,
 		TEXT("[Ganggi] Finished | Phase=%d"),
 		Health->GetCurrentPhase()
 	);
 
-	// 성공 시 몽타주는 자연 종료
 	Cleanup(!bSuccess);
 
 	FinishLatentTask(
@@ -296,13 +331,18 @@ void UBTT_CheonmaGanggi::SetupSphere()
 
 	if (!IsValid(Mesh))
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Ganggi] Boss Mesh missing"));
-
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Ganggi] Boss mesh missing")
+		);
 		return;
 	}
 
-	// BP_Cheonma에 배치한 Static Mesh 검색
+	// ========================================
+	// 1. 구체 컴포넌트 검색
+	// ========================================
+
 	TArray<UStaticMeshComponent*> Components;
 	Boss->GetComponents<UStaticMeshComponent>(Components);
 
@@ -320,22 +360,21 @@ void UBTT_CheonmaGanggi::SetupSphere()
 
 	if (!IsValid(Sphere))
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Ganggi] Cannot find sphere: %s"),
-			*SphereComponentName.ToString());
-
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Ganggi] SM_Sphere not found: %s"),
+			*SphereComponentName.ToString()
+		);
 		return;
 	}
 
 	SphereRef = Sphere;
 
-	// =========================================
-	// 1. 최종 월드 크기 보관
-	// =========================================
+	// ========================================
+	// 2. 최종 월드 크기 보관
+	// ========================================
 
-	// 본 부착 전 실제 월드 크기를 보관한다.
-	// BP에서 스케일 상속 때문에 이미 크게 보인다면
-	// bOverrideSphereWorldScale을 사용하면 된다.
 	SphereTargetWorldScale =
 		bOverrideSphereWorldScale
 		? SphereWorldScaleOverride.GetAbs()
@@ -350,30 +389,30 @@ void UBTT_CheonmaGanggi::SetupSphere()
 	SphereTargetWorldScale.Z =
 		FMath::Max(0.001f, SphereTargetWorldScale.Z);
 
-	// =========================================
-	// 2. 부착할 본 확인
-	// =========================================
+	// ========================================
+	// 3. pelvis 본 존재 여부 확인
+	// ========================================
 
-	const bool bHasBone =
+	const bool bHasAttachPoint =
 		!SphereAttachBone.IsNone() &&
-		Mesh->GetBoneIndex(SphereAttachBone) != INDEX_NONE;
-
-	const bool bHasSocket =
-		!SphereAttachBone.IsNone() &&
-		Mesh->DoesSocketExist(SphereAttachBone);
-
-	const bool bUseBone = bHasBone || bHasSocket;
+		(
+			Mesh->GetBoneIndex(SphereAttachBone) != INDEX_NONE ||
+			Mesh->DoesSocketExist(SphereAttachBone)
+			);
 
 	const FName AttachPoint =
-		bUseBone ? SphereAttachBone : NAME_None;
+		bHasAttachPoint
+		? SphereAttachBone
+		: NAME_None;
 
-	// 본이 없으면 Mesh 자체를 따라가도록 대체
 	const FVector AttachOffset =
-		bUseBone ? SphereBoneOffset : SphereMeshOffset;
+		bHasAttachPoint
+		? SphereBoneOffset
+		: SphereMeshOffset;
 
-	// =========================================
-	// 3. 런타임 본 부착
-	// =========================================
+	// ========================================
+	// 4. 메시 본에 부착
+	// ========================================
 
 	const bool bAttached = Sphere->AttachToComponent(
 		Mesh,
@@ -383,41 +422,34 @@ void UBTT_CheonmaGanggi::SetupSphere()
 
 	if (!bAttached)
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("[Ganggi] SM_Sphere attachment failed"));
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[Ganggi] SM_Sphere attachment failed")
+		);
 
 		SphereRef.Reset();
 		return;
 	}
 
-	// 위치는 본을 따라가되
-	// 회전 및 크기는 본으로부터 독립시킨다.
-	//
-	// 특히 천마 본의 비정상적인 Scale을
-	// 상속받지 않도록 설정한다.
+	// 본 위치만 따라가고 월드 회전 / 크기는 독립
 	Sphere->SetAbsolute(
-		false,  // Location: 부모 추적
-		true,   // Rotation: 월드 회전 유지
-		true    // Scale: 월드 크기 유지
+		false,  // 위치는 부모 추적
+		true,   // 회전 독립
+		true    // 스케일 독립
 	);
 
-	// 부착 기준 상대 위치 설정
 	Sphere->SetRelativeLocation(AttachOffset);
-
-	// 구체 자체는 회전할 필요 없음
 	Sphere->SetWorldRotation(FRotator::ZeroRotator);
 
-	// 최종 월드 크기 보정
 	Sphere->SetWorldScale3D(SphereTargetWorldScale);
 
-	// 물리 충돌 및 그림자 비활성화
+	// 이펙트용 컴포넌트이므로 충돌 / 그림자 제거
 	Sphere->SetCollisionEnabled(
 		ECollisionEnabled::NoCollision
 	);
 
 	Sphere->SetCastShadow(false);
-
-	// 평소에는 숨김
 	Sphere->SetVisibility(true);
 	Sphere->SetHiddenInGame(true);
 
@@ -425,23 +457,26 @@ void UBTT_CheonmaGanggi::SetupSphere()
 	bSphereHidden = false;
 	bSphereFinishedGrowing = false;
 
-	UE_LOG(LogTemp, Warning,
+	UE_LOG(
+		LogTemp,
+		Log,
 		TEXT(
-			"[Ganggi] Sphere attached | "
-			"Parent=%s | Socket=%s | "
-			"WorldScale=%s"
+			"[Ganggi] SM_Sphere attached | "
+			"Parent=%s | Bone=%s | Scale=%s"
 		),
 		*GetNameSafe(Sphere->GetAttachParent()),
 		*Sphere->GetAttachSocketName().ToString(),
 		*SphereTargetWorldScale.ToString()
 	);
 
-	if (!bUseBone)
+	if (!bHasAttachPoint)
 	{
-		UE_LOG(LogTemp, Warning,
+		UE_LOG(
+			LogTemp,
+			Warning,
 			TEXT(
-				"[Ganggi] Bone '%s' not found. "
-				"Fallback to Mesh."
+				"[Ganggi] Sphere bone '%s' missing. "
+				"Using Mesh origin."
 			),
 			*SphereAttachBone.ToString()
 		);
@@ -449,11 +484,10 @@ void UBTT_CheonmaGanggi::SetupSphere()
 }
 
 // =====================================================
-// SM_Sphere 표시 및 확대
+// SM_Sphere 확대 / 유지 / 축소
 // =====================================================
 
-void UBTT_CheonmaGanggi::UpdateSphere(
-	float ElapsedTime)
+void UBTT_CheonmaGanggi::UpdateSphere(float ElapsedTime)
 {
 	UStaticMeshComponent* Sphere = SphereRef.Get();
 
@@ -462,23 +496,37 @@ void UBTT_CheonmaGanggi::UpdateSphere(
 		return;
 	}
 
-	// 2초 이전에는 숨김
+	// 구체 등장 이전
 	if (ElapsedTime < SphereStartTime)
 	{
 		return;
 	}
 
-	// 8초: 즉시 숨김 및 크기 복구
+	// ========================================
+	// 1. 구체 완전 소멸
+	// ========================================
+
 	if (ElapsedTime >= SphereHideTime)
 	{
 		Sphere->SetHiddenInGame(true);
+
+		// 다음 실행에 대비해 크기 복원
 		Sphere->SetWorldScale3D(SphereTargetWorldScale);
 
 		bSphereHidden = true;
+
+		UE_LOG(
+			LogTemp,
+			Log,
+			TEXT("[Ganggi] SM_Sphere hidden")
+		);
 		return;
 	}
 
-	// 2초: 처음 한 번만 표시
+	// ========================================
+	// 2. 구체 최초 표시
+	// ========================================
+
 	if (!bSphereStarted)
 	{
 		bSphereStarted = true;
@@ -488,63 +536,99 @@ void UBTT_CheonmaGanggi::UpdateSphere(
 		);
 
 		Sphere->SetHiddenInGame(false);
-
-		UE_LOG(LogTemp, Log,
-			TEXT("[Ganggi] SM_Sphere shown"));
+		Sphere->SetVisibility(true);
 	}
 
-	// 이미 최종 크기에 도달했다면
-	// 매 프레임 크기를 다시 설정할 필요가 없다.
-	if (bSphereFinishedGrowing)
+	float ScaleAlpha = 1.0f;
+
+	const float GrowEndTime =
+		SphereStartTime + SphereGrowDuration;
+
+	// ========================================
+	// 3. 확대 구간
+	// ========================================
+
+	if (ElapsedTime < GrowEndTime)
 	{
+		const float Alpha = FMath::Clamp(
+			(ElapsedTime - SphereStartTime) /
+			SphereGrowDuration,
+			0.0f,
+			1.0f
+		);
+
+		ScaleAlpha = FMath::InterpEaseOut(
+			0.0f,
+			1.0f,
+			Alpha,
+			FMath::Max(1.0f, SphereGrowExponent)
+		);
+	}
+	// ========================================
+	// 4. 축소 구간
+	// ========================================
+
+	else if (ElapsedTime >= SphereShrinkStartTime)
+	{
+		const float Alpha = FMath::Clamp(
+			(ElapsedTime - SphereShrinkStartTime) /
+			(SphereHideTime - SphereShrinkStartTime),
+			0.0f,
+			1.0f
+		);
+
+		// 점점 빠르게 작아지도록 Ease In 사용
+		ScaleAlpha = FMath::InterpEaseIn(
+			1.0f,
+			0.0f,
+			Alpha,
+			FMath::Max(1.0f, SphereShrinkExponent)
+		);
+	}
+	// ========================================
+	// 5. 크기 유지 구간
+	// ========================================
+
+	else
+	{
+		// 최종 크기를 한 번만 적용
+		if (!bSphereFinishedGrowing)
+		{
+			Sphere->SetWorldScale3D(
+				SphereTargetWorldScale
+			);
+
+			bSphereFinishedGrowing = true;
+		}
+
 		return;
 	}
 
-	// 2~2.3초: 확대 진행도
-	const float Alpha = FMath::Clamp(
-		(ElapsedTime - SphereStartTime) /
-		SphereGrowDuration,
-		0.f,
-		1.f
-	);
-
-	// 처음 빠르게 확대하고 마지막에 감속
-	const float SmoothAlpha =
-		FMath::InterpEaseOut(
-			0.f,
-			1.f,
-			Alpha,
-			FMath::Max(1.f, SphereGrowExponent)
-		);
+	// ========================================
+	// 6. 현재 크기 반영
+	// ========================================
 
 	Sphere->SetWorldScale3D(
 		SphereTargetWorldScale *
-		FMath::Max(0.001f, SmoothAlpha)
+		FMath::Max(0.001f, ScaleAlpha)
 	);
-
-	// 확대 완료 후 추가 Transform 갱신 방지
-	if (Alpha >= 1.f)
-	{
-		Sphere->SetWorldScale3D(SphereTargetWorldScale);
-		bSphereFinishedGrowing = true;
-
-		UE_LOG(LogTemp, Log,
-			TEXT("[Ganggi] SM_Sphere fully grown"));
-	}
 }
 
 // =====================================================
-// SM_Sphere 숨김 및 복구
+// SM_Sphere 초기화
 // =====================================================
 
 void UBTT_CheonmaGanggi::ResetSphere()
 {
 	if (UStaticMeshComponent* Sphere = SphereRef.Get())
 	{
+		// BT 중단 / 정상 종료 시 구체 숨김
 		Sphere->SetHiddenInGame(true);
 
-		// 월드 크기 원상복구
-		Sphere->SetWorldScale3D(SphereTargetWorldScale);
+		// 크기를 원래 값으로 복구
+		Sphere->SetWorldScale3D(
+			SphereTargetWorldScale
+		);
 	}
 
 	SphereRef.Reset();
@@ -557,7 +641,7 @@ void UBTT_CheonmaGanggi::ResetSphere()
 }
 
 // =====================================================
-// Niagara 구체 생성
+// 기존 EnergySphere Niagara 생성
 // =====================================================
 
 void UBTT_CheonmaGanggi::SpawnEnergySphere()
@@ -582,8 +666,7 @@ void UBTT_CheonmaGanggi::SpawnEnergySphere()
 	const bool bHasAttachPoint =
 		!EnergySphereAttachBone.IsNone() &&
 		(
-			Mesh->GetBoneIndex(EnergySphereAttachBone)
-			!= INDEX_NONE ||
+			Mesh->GetBoneIndex(EnergySphereAttachBone) != INDEX_NONE ||
 			Mesh->DoesSocketExist(EnergySphereAttachBone)
 			);
 
@@ -611,23 +694,21 @@ void UBTT_CheonmaGanggi::SpawnEnergySphere()
 			false
 		);
 
-	if (!IsValid(Effect))
+	if (IsValid(Effect))
 	{
-		return;
+		// 본의 큰 스케일 상속 차단
+		Effect->SetAbsolute(false, false, true);
+
+		Effect->SetWorldScale3D(
+			FVector(FMath::Max(0.01f, EnergySphereScale))
+		);
+
+		EnergySphereComponent = Effect;
 	}
-
-	// 부모 본의 Scale을 상속하지 않음
-	Effect->SetAbsolute(false, false, true);
-
-	Effect->SetWorldScale3D(
-		FVector(FMath::Max(0.01f, EnergySphereScale))
-	);
-
-	EnergySphereComponent = Effect;
 }
 
 // =====================================================
-// Niagara 구체 종료
+// 기존 EnergySphere Niagara 종료
 // =====================================================
 
 void UBTT_CheonmaGanggi::StopEnergySphere()
@@ -642,7 +723,7 @@ void UBTT_CheonmaGanggi::StopEnergySphere()
 }
 
 // =====================================================
-// 기 충전 시작
+// spine_01 기 충전 Niagara 시작
 // =====================================================
 
 void UBTT_CheonmaGanggi::StartCharging()
@@ -664,28 +745,82 @@ void UBTT_CheonmaGanggi::StartCharging()
 
 	StopCharging();
 
+	// ========================================
+	// 1. 본 / 소켓 확인
+	// ========================================
+
+	const bool bHasAttachPoint =
+		!EffectAttachBone.IsNone() &&
+		(
+			Mesh->GetBoneIndex(EffectAttachBone) != INDEX_NONE ||
+			Mesh->DoesSocketExist(EffectAttachBone)
+			);
+
+	const FName AttachPoint =
+		bHasAttachPoint
+		? EffectAttachBone
+		: NAME_None;
+
+	if (!bHasAttachPoint)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT(
+				"[Ganggi] Charge bone '%s' missing. "
+				"Using Mesh origin."
+			),
+			*EffectAttachBone.ToString()
+		);
+	}
+
+	// ========================================
+	// 2. spine_01에 Niagara 부착
+	// ========================================
+
 	UNiagaraComponent* Effect =
 		UNiagaraFunctionLibrary::SpawnSystemAttached(
 			ChargeEffect.Get(),
 			Mesh,
-			NAME_None,
-			FVector::ZeroVector,
+			AttachPoint,
+			EffectOffset,
 			FRotator::ZeroRotator,
 			EAttachLocation::KeepRelativeOffset,
-			true,
-			true,
+			true,  // 자동 제거
+			true,  // 자동 활성화
 			ENCPoolMethod::None,
 			false
 		);
 
-	if (IsValid(Effect))
+	if (!IsValid(Effect))
 	{
-		ChargeEffectComponent = Effect;
+		return;
 	}
+
+	// 위치 및 회전은 본을 따라가고
+	// 크기만 독립적으로 유지
+	Effect->SetAbsolute(false, false, true);
+
+	Effect->SetWorldScale3D(
+		FVector(FMath::Max(0.01f, ChargeEffectWorldScale))
+	);
+
+	ChargeEffectComponent = Effect;
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT(
+			"[Ganggi] Charge started | "
+			"Bone=%s | Location=%s"
+		),
+		*AttachPoint.ToString(),
+		*Effect->GetComponentLocation().ToString()
+	);
 }
 
 // =====================================================
-// 기 충전 종료
+// 기 충전 Niagara 종료
 // =====================================================
 
 void UBTT_CheonmaGanggi::StopCharging()
@@ -700,14 +835,69 @@ void UBTT_CheonmaGanggi::StopCharging()
 }
 
 // =====================================================
-// 광역 충격파
+// spine_01 기준 폭발 월드 위치 계산
+// =====================================================
+
+FVector UBTT_CheonmaGanggi::GetEffectWorldLocation(
+	const ACharacter* Boss) const
+{
+	if (!IsValid(Boss))
+	{
+		return FVector::ZeroVector;
+	}
+
+	USkeletalMeshComponent* Mesh = Boss->GetMesh();
+
+	if (!IsValid(Mesh))
+	{
+		return Boss->GetActorLocation();
+	}
+
+	const bool bHasAttachPoint =
+		!EffectAttachBone.IsNone() &&
+		(
+			Mesh->GetBoneIndex(EffectAttachBone) != INDEX_NONE ||
+			Mesh->DoesSocketExist(EffectAttachBone)
+			);
+
+	if (bHasAttachPoint)
+	{
+		// 본의 위치와 회전 기준으로
+		// 로컬 오프셋을 월드 좌표로 변환
+		const FTransform BoneTransform =
+			Mesh->GetSocketTransform(
+				EffectAttachBone,
+				RTS_World
+			);
+
+		return BoneTransform.TransformPosition(EffectOffset);
+	}
+
+	// 본이 없으면 Mesh 원점 기준으로 오프셋 적용
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT(
+			"[Ganggi] Explosion bone '%s' missing. "
+			"Using Mesh transform."
+		),
+		*EffectAttachBone.ToString()
+	);
+
+	return Mesh->GetComponentTransform().TransformPosition(
+		EffectOffset
+	);
+}
+
+// =====================================================
+// spine_01 폭발 및 광역 충격파
 // =====================================================
 
 void UBTT_CheonmaGanggi::ExecuteShockwave()
 {
 	ACharacter* Boss = BossCharacter.Get();
 
-	// 공격 판정은 서버에서만 수행
+	// 공격 판정은 서버에서만 실행
 	if (!IsValid(Boss) || !Boss->HasAuthority())
 	{
 		return;
@@ -720,35 +910,48 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 		return;
 	}
 
-	const FVector Origin = Boss->GetActorLocation();
+	// ========================================
+	// 1. 폭발 이펙트와 판정 위치 분리
+	// ========================================
 
-	// =========================================
-	// 1. 폭발 Niagara
-	// =========================================
+	// 기존 공격 판정은 천마 Actor 중심 사용
+	const FVector ShockwaveOrigin =
+		Boss->GetActorLocation();
+
+	// 이펙트만 spine_01 기준으로 생성
+	const FVector ExplosionLocation =
+		GetEffectWorldLocation(Boss);
+
+	// ========================================
+	// 2. spine_01 폭발 Niagara
+	// ========================================
 
 	if (IsValid(ExplosionEffect.Get()))
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 			World,
 			ExplosionEffect.Get(),
-			Origin,
+			ExplosionLocation,
 			FRotator::ZeroRotator,
-			FVector::OneVector,
-			true,
-			true,
+			FVector(
+				FMath::Max(0.01f, ExplosionEffectWorldScale)
+			),
+			true,   // 자동 제거
+			true,   // 자동 활성화
 			ENCPoolMethod::None,
 			false
 		);
 	}
 
+	// 충격파 범위가 0이면 공격 판정 생략
 	if (KnockbackRadius <= 0.f)
 	{
 		return;
 	}
 
-	// =========================================
-	// 2. 충격파 범위 탐색
-	// =========================================
+	// ========================================
+	// 3. 범위 내 Pawn 검색
+	// ========================================
 
 	TArray<FOverlapResult> Overlaps;
 
@@ -760,21 +963,19 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 
 	World->OverlapMultiByObjectType(
 		Overlaps,
-		Origin,
+		ShockwaveOrigin,
 		FQuat::Identity,
 		ObjectParams,
 		FCollisionShape::MakeSphere(KnockbackRadius),
 		QueryParams
 	);
 
-	// 중복 타격 방지
+	// 동일 캐릭터에 중복 적용하지 않도록 처리
 	TSet<AActor*> ProcessedActors;
 
-	int32 HitCount = 0;
-
-	// =========================================
-	// 3. 플레이어 넉백
-	// =========================================
+	// ========================================
+	// 4. 플레이어 넉백
+	// ========================================
 
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -791,13 +992,14 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 
 		ProcessedActors.Add(HitCharacter);
 
+		// 플레이어 방향으로 넉백
 		FVector Direction =
-			HitCharacter->GetActorLocation() - Origin;
+			HitCharacter->GetActorLocation() - ShockwaveOrigin;
 
-		// 수평으로만 밀어내기
 		Direction.Z = 0.f;
 		Direction = Direction.GetSafeNormal();
 
+		// 위치가 겹쳐 있다면 천마 정면으로 밀기
 		if (Direction.IsNearlyZero())
 		{
 			Direction =
@@ -813,17 +1015,22 @@ void UBTT_CheonmaGanggi::ExecuteShockwave()
 			true,
 			true
 		);
-
-		++HitCount;
 	}
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Shockwave HitCount=%d"),
-		HitCount);
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT(
+			"[Ganggi] Shockwave | "
+			"EffectLocation=%s | HitCount=%d"
+		),
+		*ExplosionLocation.ToString(),
+		ProcessedActors.Num()
+	);
 }
 
 // =====================================================
-// 강기 몽타주 중지
+// 강기 몽타주 정지
 // =====================================================
 
 void UBTT_CheonmaGanggi::StopGanggiMontage()
@@ -840,19 +1047,19 @@ void UBTT_CheonmaGanggi::StopGanggiMontage()
 }
 
 // =====================================================
-// 상태 정리
+// 강기 상태 정리
 // =====================================================
 
 void UBTT_CheonmaGanggi::Cleanup(bool bStopMontage)
 {
-	// SM_Sphere 숨김 및 크기 복구
+	// Static Mesh 구체 숨김 및 크기 복원
 	ResetSphere();
 
-	// Niagara 종료
+	// Niagara 정리
 	StopEnergySphere();
 	StopCharging();
 
-	// 중단 / 실패 시 몽타주 중지
+	// 중단 또는 실패 시 몽타주 정지
 	if (bStopMontage)
 	{
 		StopGanggiMontage();
@@ -860,11 +1067,11 @@ void UBTT_CheonmaGanggi::Cleanup(bool bStopMontage)
 
 	BossCharacter.Reset();
 
-	StartWorldTime = 0.f;
+	StartWorldTime = 0.0;
 
+	bEnergySphereStopped = false;
 	bChargeStarted = false;
 	bExplosionTriggered = false;
-	bEnergySphereStopped = false;
 }
 
 // =====================================================
@@ -877,8 +1084,11 @@ EBTNodeResult::Type UBTT_CheonmaGanggi::AbortTask(
 {
 	Cleanup(true);
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("[Ganggi] Task Aborted"));
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[Ganggi] Task Aborted")
+	);
 
 	return EBTNodeResult::Aborted;
 }
