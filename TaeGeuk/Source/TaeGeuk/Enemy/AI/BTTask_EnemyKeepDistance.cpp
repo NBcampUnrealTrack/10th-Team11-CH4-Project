@@ -87,7 +87,15 @@ void UBTTask_EnemyKeepDistance::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 		return;
 	}
 
-	if (Memory->TimeLeft <= 0.f)
+	// 가려져 있으면 응시하고 서 있어 봐야 던질 수 없으므로 돌기 시작한다.
+	const bool bSightBlocked = bRequireLineOfSight && !Enemy->HasLineOfSightTo(Target);
+	if (bSightBlocked && Memory->OrbitSign == 0)
+	{
+		Memory->OrbitSign = FMath::RandBool() ? 1 : -1;
+	}
+
+	// 가려진 동안 끝내면 다음 실행이 도는 방향을 다시 뽑아서 벽 뒤에서 왔다 갔다 하므로, 보일 때까지 같은 방향으로 돈다.
+	if (Memory->TimeLeft <= 0.f && !bSightBlocked)
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;
@@ -96,7 +104,7 @@ void UBTTask_EnemyKeepDistance::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 	// 원을 조금이라도 돈 뒤에는 공격권이 비는 즉시 덤빈다.
 	const FEnemySpacingSettings& Spacing = Enemy->GetSpacing();
 	const AEnemyAIController* EnemyController = Cast<AEnemyAIController>(AIController);
-	if (Memory->Elapsed >= Spacing.MinCircleTimeBeforeEngage && EnemyController && EnemyController->CanStartStrike(Target))
+	if (!bSightBlocked && Memory->Elapsed >= Spacing.MinCircleTimeBeforeEngage && EnemyController && EnemyController->CanStartStrike(Target))
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;

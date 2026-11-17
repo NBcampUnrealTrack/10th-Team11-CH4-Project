@@ -46,6 +46,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy")
 	FBlackboardKeySelector TargetKey;
 
+	// 투사체를 던지는 적용. 켜면 타깃이 지형에 가려진 동안은 서 있지 않고 돌아서 보이는 자리를 찾고,
+	// 보일 때까지는 공격권이 비어도 덤비러 나가지 않는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy")
+	bool bRequireLineOfSight = false;
+
 private:
 	void UpdateMove(AAIController& AIController, AEnemyCharacter& Enemy, AActor& Target, FBTEnemyKeepDistanceMemory& Memory, float DeltaSeconds, bool bCheckBlocked) const;
 };

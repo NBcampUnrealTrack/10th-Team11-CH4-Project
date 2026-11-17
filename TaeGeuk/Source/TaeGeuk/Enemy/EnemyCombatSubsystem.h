@@ -66,7 +66,7 @@ public:
 	void RegisterTarget(AActor* Target);
 	void UnregisterTarget(const AActor* Target);
 
-	// 적이 노리고 때릴 수 있는 대상인지. 플레이어 폰이거나 등록된 액터다.
+	// 적이 노리고 때릴 수 있는 대상인지. 살아 있는 플레이어 폰이거나 등록된 액터다.
 	bool IsEnemyTarget(const AActor* Actor) const;
 
 	const TArray<TWeakObjectPtr<AActor>>& GetRegisteredTargets() const { return RegisteredTargets; }

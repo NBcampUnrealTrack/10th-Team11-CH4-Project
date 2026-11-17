@@ -55,6 +55,8 @@ enum class ETGSoundCue : uint8
 	EnemyDie,
 	BossDie,
 	BossPhase2,
+	EnemyHit,
+	EnemyHitHeavy,
 	Count UMETA(Hidden)
 };
 
@@ -148,6 +150,9 @@ public:
 	/** BGM을 서서히 끔 */
 	UFUNCTION(BlueprintCallable, Category = "Sound|BGM")
 	void StopMusic(float FadeSeconds = 2.f);
+
+	/** 배경음 · 환경음을 Seconds초 동안 줄여 끔 (레벨 이동 때, 게임을 멈춘 채여도 줄어듦) */
+	void FadeOutBackground(float Seconds);
 
 	/** 소리를 화면 소리로 틂 */
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")

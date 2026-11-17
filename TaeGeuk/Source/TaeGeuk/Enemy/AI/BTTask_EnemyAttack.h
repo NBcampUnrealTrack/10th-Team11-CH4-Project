@@ -27,6 +27,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy")
 	FBlackboardKeySelector TargetKey;
 
+	// 켜면 기본 공격 대신 특수 공격(AEnemyCharacter::TrySpecialAttack)을 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy")
+	bool bSpecial = false;
+
 private:
 	UFUNCTION()
 	void HandleAttackFinished(bool bInterrupted);

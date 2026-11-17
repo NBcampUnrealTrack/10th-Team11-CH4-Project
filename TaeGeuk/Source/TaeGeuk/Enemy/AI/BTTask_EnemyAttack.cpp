@@ -33,7 +33,7 @@ EBTNodeResult::Type UBTTask_EnemyAttack::ExecuteTask(UBehaviorTreeComponent& Own
 	CachedEnemy = Enemy;
 	Enemy->OnAttackFinished.AddDynamic(this, &UBTTask_EnemyAttack::HandleAttackFinished);
 
-	if (!Enemy->TryAttack(Target))
+	if (!(bSpecial ? Enemy->TrySpecialAttack(Target) : Enemy->TryAttack(Target)))
 	{
 		Unbind();
 		return EBTNodeResult::Failed;
@@ -68,7 +68,7 @@ void UBTTask_EnemyAttack::InitializeFromAsset(UBehaviorTree& Asset)
 
 FString UBTTask_EnemyAttack::GetStaticDescription() const
 {
-	return FString::Printf(TEXT("Target: %s"), *TargetKey.SelectedKeyName.ToString());
+	return FString::Printf(TEXT("%sTarget: %s"), bSpecial ? TEXT("Special attack\n") : TEXT(""), *TargetKey.SelectedKeyName.ToString());
 }
 
 void UBTTask_EnemyAttack::HandleAttackFinished(bool bInterrupted)
