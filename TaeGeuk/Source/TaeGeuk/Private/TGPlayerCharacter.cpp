@@ -139,7 +139,7 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
 
-	const bool bShouldFaceCamera = bIsAttacking || IsParrying() || bIsThrowingKunai;
+	const bool bShouldFaceCamera = !bIsDodging && (bIsAttacking || IsParrying() || bIsThrowingKunai);
 	const bool bShouldLockRotation =
 		bShouldFaceCamera || bIsDodging ||
 		bIsDrawingSword || bIsDrawSwordCameraTurning;
@@ -205,8 +205,9 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			{
 				ApplyHitStun(
 					HeavyHitStunDuration,
-					-GetActorForwardVector(),
-					500.f
+					FVector::ZeroVector,
+					0.f,
+					false
 				);
 			}
 
@@ -539,9 +540,9 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	MoveInputDirection = (ForwardDirection * MovementVector.X + RightDirection * MovementVector.Y).GetSafeNormal();
 
 	// 공격 중 복귀 모션 중 이동 입력 → 복귀 모션 취소
-	if (IsRecoverySection(GetBasicAttackSection()))
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
-		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+		if (IsRecoverySection(GetBasicAttackSection()))
 		{
 			if (IsRecoverySection(GetBasicAttackSection()))
 			{
@@ -552,6 +553,11 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 			{
 				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, DodgeAttackMontage);
 			}
+		}
+		else if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)
+			&& IsRecoverySection(AnimInstance->Montage_GetCurrentSection(DodgeAttackMontage)))
+		{
+			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, DodgeAttackMontage);
 		}
 	}
 
@@ -640,6 +646,8 @@ void ATGPlayerCharacter::Dodge()
 	bJustDodgeHandled = false;
 	//회피 이펙트 재생
 	bDodgeAttackUsed = false;
+	bIsAttacking = false;
+	QueuedComboIndex = INDEX_NONE;
 	PlayEffects(DodgeMontage, DodgeSound);
 }
 
@@ -738,7 +746,9 @@ bool ATGPlayerCharacter::IsInvincible() const
 void ATGPlayerCharacter::ApplyHitStun(
 	float StunDuration,
 	const FVector& KnockbackDirection,
-	float KnockbackStrength)
+	float KnockbackStrength,
+	bool bInterruptMontage
+)
 {
 	// 사망 상태에서는 적용하지 않음
 	if (bIsDead)
@@ -751,13 +761,13 @@ void ATGPlayerCharacter::ApplyHitStun(
 		HitStunRemainingTime,
 		StunDuration
 	);
-
-	// 기존 행동 몽타주 중단
-	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	if (bInterruptMontage)
 	{
-		AnimInstance->Montage_Stop(0.1f);
+		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+		{
+			AnimInstance->Montage_Stop(0.1f);
+		}
 	}
-
 	// 넉백 적용
 	if (KnockbackStrength > 0.f)
 	{
@@ -1212,7 +1222,11 @@ void ATGPlayerCharacter::OnKunaiMontageEnded(
 		bIsThrowingKunai = false;
 	}
 }
-
+static FVector GetKunaiAimPoint(const AActor* Target)
+{
+	const USceneComponent* Root = Target ? Target->GetRootComponent() : nullptr;
+	return Root ? Root->Bounds.Origin : FVector::ZeroVector;
+}
 // 화면 중앙 기준으로 쿠나이 타깃 탐색
 AActor* ATGPlayerCharacter::FindKunaiTarget() const
 {
@@ -1270,9 +1284,7 @@ AActor* ATGPlayerCharacter::FindKunaiTarget() const
 		}
 
 		// 적의 화면상 위치 확인
-		FVector BoundsOrigin;
-		FVector BoundsExtent;
-		Candidate->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+		const FVector BoundsOrigin = GetKunaiAimPoint(Candidate);
 
 		FVector2D ScreenPosition;
 		if (!PC->ProjectWorldLocationToScreen(BoundsOrigin, ScreenPosition))
@@ -1312,10 +1324,7 @@ void ATGPlayerCharacter::SpawnKunai()
 	// 조준점에 가까운 적이 있으면 해당 적을 조준
 	if (AActor* Target = FindKunaiTarget())
 	{
-		FVector TargetLocation;
-		FVector TargetExtent;
-		Target->GetActorBounds(false, TargetLocation, TargetExtent);
-
+		const FVector TargetLocation = GetKunaiAimPoint(Target);
 		const FVector KunaiOrigin =
 			GetActorLocation() + FVector(0.f, 0.f, 60.f);
 
@@ -1360,7 +1369,10 @@ void ATGPlayerCharacter::SpawnKunai()
 
 		// 발사 시 각성 상태라면 관통 활성화
 		Kunai->bCanPierce = bIsAwakened;
-		Kunai->KunaiHitSound = KunaiSound;
+		if (KunaiSound)
+		{
+			Kunai->KunaiHitSound = KunaiSound;
+		}
 	}
 }
 
@@ -1574,7 +1586,7 @@ float ATGPlayerCharacter::TakeDamage(
 			PlayAnimMontage(DeathMontage);
 		}
 
-		// 일정 시간 후 부활 함수 호출 (저절로 부활할 때만, 아니면 사망 화면에서 고름)
+		// 일정 시간 후 부활 함수 호출
 		if (bAutoRespawn)
 		{
 			GetWorldTimerManager().SetTimer(
@@ -1591,6 +1603,7 @@ float ATGPlayerCharacter::TakeDamage(
 	else if (ActualDamage > 0.f)
 	{
 		ApplyHitStun(HitStunDuration);
+		PlayEffects(HitReactMontage, HitReactSound);
 	}
 
 	// 체력 변경 이벤트 전달
@@ -2232,14 +2245,16 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	//	return;
 	//}
 	//회피 공격 몽타주
-	const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
-
-
-	// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
-	if (!bIsDodgeAttackHit)
-	{
-		BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
-	}
+	//const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
+	//
+	//// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
+	//if (!bIsAttacking || NotifyName != BasicAttackNotify ||	(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
+	//
+	//// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
+	//if (!bIsDodgeAttackHit)
+	//{
+	//	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+	//}
 	// 파이널 어택 공격 판정
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 
@@ -2267,15 +2282,21 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		SpawnKunai();
 		return;
 	}
+	//회피 공격 몽타주
+	const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
 
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
-		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
+	if (!bIsAttacking || NotifyName != BasicAttackNotify ||	(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
 
-	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+	// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
+	if (!bIsDodgeAttackHit)
+	{
+		BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
+	}
 
 	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
 	const int32 bHitCount = ApplyBasicAttack();
+
 	if (bHitCount > 0 && BasicAttackEnemyHitShake)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -2358,18 +2379,24 @@ void ATGPlayerCharacter::PlayBasicAttackHitShake(bool bFinalHit) const
 	}
 }
 
-void ATGPlayerCharacter::PlayHitFeedback(AActor* HitActor) const
+void ATGPlayerCharacter::PlayHitFeedback(AActor* HitActor, const AActor* SourceActor) const
 {
 	if (!HitActor) return;
 
 	const UPrimitiveComponent* EnemyCollision = Cast<UPrimitiveComponent>(HitActor->GetRootComponent());
 	if (!EnemyCollision) return;
 
-	FVector HitPoint = FVector::ZeroVector;
-	if (EnemyCollision->GetClosestPointOnCollision(GetActorLocation(), HitPoint) < 0.f) return;
+	const FVector SourceLocation = SourceActor ? SourceActor->GetActorLocation() : GetActorLocation();
 
-	const FRotator FXRotation = (GetActorLocation() - HitPoint).Rotation();
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), HitFX, HitPoint, FXRotation);
+	FVector HitPoint = FVector::ZeroVector;
+	if (EnemyCollision->GetClosestPointOnCollision(SourceLocation, HitPoint) < 0.f) return;
+	FVector ToSource = SourceLocation - HitPoint;
+	if (ToSource.IsNearlyZero() && SourceActor)
+	{
+		ToSource = -SourceActor->GetActorForwardVector();
+	}
+
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), HitFX, HitPoint, ToSource.Rotation());
 }
 void ATGPlayerCharacter::PlayEnemyHitSounds(int32 HitCount)
 {
