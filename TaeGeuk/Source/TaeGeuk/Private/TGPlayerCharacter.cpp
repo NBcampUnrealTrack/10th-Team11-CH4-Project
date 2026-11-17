@@ -56,17 +56,6 @@ void ATGPlayerCharacter::BeginPlay()
 	if (GameInstance)
 	{
 		GameInstance->OnLevelUp.AddUniqueDynamic(this, &ATGPlayerCharacter::OnPlayerLevelUp);
-
-		// 테스트용 시작 레벨 설정
-		GameInstance->DebugSetLevel(10);
-
-		// 변경된 레벨 확인
-		UE_LOG(LogTemp, Warning,
-			TEXT("[LevelCheck] Level=%d, Exp=%d, E_Unlocked=%d, R_Unlocked=%d"),
-			GameInstance->GetLevel(),
-			GameInstance->GetCurrentExp(),
-			GameInstance->IsSkillUnlocked(ETGSkillSlot::E),
-			GameInstance->IsSkillUnlocked(ETGSkillSlot::R));
 	}
 
 	// 변경된 현재 레벨 가져오기
@@ -150,8 +139,6 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
 
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	const bool bIsThrowingKunai = AnimInstance && KunaiMontage && AnimInstance->Montage_IsActive(KunaiMontage);
 	const bool bShouldFaceCamera = bIsAttacking || IsParrying() || bIsThrowingKunai;
 	const bool bShouldLockRotation =
 		bShouldFaceCamera || bIsDodging ||
@@ -159,6 +146,7 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 
 	GetCharacterMovement()->bOrientRotationToMovement =
 		!bShouldLockRotation;
+
 
 	if (bShouldFaceCamera)
 	{
@@ -489,8 +477,55 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	
 	//if (bIsDead || bIsFinalAttacking) return; // 사망 또는 파이널 어택 실행 중에는 행동 불가 -> CanMove로 옮겨짐
 
-	// 입력받은 WASD 방향값
-	const FVector2D MovementVector = Value.Get<FVector2D>();
+// 입력받은 WASD 방향값
+	FVector2D MovementVector = Value.Get<FVector2D>();
+
+	// 실제 키 입력 상태 확인
+	APlayerController* PlayerController = Cast<APlayerController>(Controller);
+
+	if (PlayerController)
+	{
+		const bool bWDown = PlayerController->IsInputKeyDown(EKeys::W);
+		const bool bSDown = PlayerController->IsInputKeyDown(EKeys::S);
+		const bool bADown = PlayerController->IsInputKeyDown(EKeys::A);
+		const bool bDDown = PlayerController->IsInputKeyDown(EKeys::D);
+
+		// W와 S 동시 입력 시 먼저 누른 방향 유지
+		if (bWDown && bSDown)
+		{
+			if (bMoveForwardPressed)
+				MovementVector.X = 1.f;
+			else if (bMoveBackwardPressed)
+				MovementVector.X = -1.f;
+			else
+				MovementVector.X = 0.f;
+		}
+		else
+		{
+			MovementVector.X = bWDown ? 1.f : (bSDown ? -1.f : 0.f);
+		}
+
+		// A와 D 동시 입력 시 먼저 누른 방향 유지
+		if (bADown && bDDown)
+		{
+			if (bMoveLeftPressed)
+				MovementVector.Y = -1.f;
+			else if (bMoveRightPressed)
+				MovementVector.Y = 1.f;
+			else
+				MovementVector.Y = 0.f;
+		}
+		else
+		{
+			MovementVector.Y = bDDown ? 1.f : (bADown ? -1.f : 0.f);
+		}
+
+		// 현재 유효한 방향 입력 상태 저장
+		bMoveForwardPressed = bWDown && (!bSDown || MovementVector.X > 0.f);
+		bMoveBackwardPressed = bSDown && (!bWDown || MovementVector.X < 0.f);
+		bMoveLeftPressed = bADown && (!bDDown || MovementVector.Y < 0.f);
+		bMoveRightPressed = bDDown && (!bADown || MovementVector.Y > 0.f);
+	}
 
 	// 컨트롤러가 바라보는 방향 기준으로 이동
 	const FRotator ControlRotation = Controller->GetControlRotation();
@@ -528,13 +563,19 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 void ATGPlayerCharacter::StopMoveInput()
 {
 	MoveInputDirection = FVector::ZeroVector;
+
+	bMoveForwardPressed = false;
+	bMoveBackwardPressed = false;
+	bMoveLeftPressed = false;
+	bMoveRightPressed = false;
 }
 // 회피 처리
 void ATGPlayerCharacter::Dodge()
 {
 	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead  || bIsFinalAttacking ||
-		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() || GetCharacterMovement()->IsFalling())
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() 
+		|| GetCharacterMovement()->IsFalling() || bIsThrowingKunai)
 	{
 		return;
 	}
@@ -1141,6 +1182,35 @@ void ATGPlayerCharacter::ThrowKunai()
 
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
+
+	// 쿠나이 몽타주 재생 상태 관리
+	UAnimInstance* AnimInstance = GetMesh()
+		? GetMesh()->GetAnimInstance()
+		: nullptr;
+
+	if (AnimInstance && KunaiMontage &&
+		AnimInstance->Montage_IsPlaying(KunaiMontage))
+	{
+		bIsThrowingKunai = true;
+
+		FOnMontageEnded EndDelegate;
+		EndDelegate.BindUObject(
+			this,
+			&ATGPlayerCharacter::OnKunaiMontageEnded
+		);
+
+		AnimInstance->Montage_SetEndDelegate(EndDelegate, KunaiMontage);
+	}
+}
+
+// 쿠나이 몽타주 종료 처리
+void ATGPlayerCharacter::OnKunaiMontageEnded(
+	UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage == KunaiMontage)
+	{
+		bIsThrowingKunai = false;
+	}
 }
 
 // 화면 중앙 기준으로 쿠나이 타깃 탐색
@@ -2161,9 +2231,6 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	//회피 공격 몽타주
 	const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
 
-	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
-		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
 
 	// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
 	if (!bIsDodgeAttackHit)
@@ -2182,20 +2249,25 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		return;
 	}
 
-	// 쿠나이 몽타주의 발사 노티파이 확인
-	if (NotifyName == FName("KunaiThrow")
-		&& BranchingPointPayload.SequenceAsset == KunaiMontage)
-	{
-		SpawnKunai();
-		return;
-	}
+	
 	if (NotifyName == HealNotify && BranchingPointPayload.SequenceAsset == HealMontage)
 	{
 		BeginHealing();
 		return;
 	}
+
+	// 쿠나이 몽타주의 발사 노티파이 확인
+	if (NotifyName == FName("KunaiThrow")
+		&& AnimInstance
+		&& AnimInstance->Montage_IsPlaying(KunaiMontage))
+	{
+		SpawnKunai();
+		return;
+	}
+
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
+	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
+		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
 
 	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 
@@ -2208,7 +2280,7 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 			PC->ClientStartCameraShake(BasicAttackEnemyHitShake, BasicAttackShakeScale);
 		}
 	}
-	else
+	else if (bHitCount > 0)
 	{
 		PlayBasicAttackHitShake(!bIsDodgeAttackHit && IsFinalBasicAttackHit(BranchingPointPayload));
 	}
