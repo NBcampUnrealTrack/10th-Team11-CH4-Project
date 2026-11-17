@@ -150,8 +150,6 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	// 회전 상태 관리
 	const bool bIsDodging = DodgeRemainingTime > 0.f;
 
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	const bool bIsThrowingKunai = AnimInstance && KunaiMontage && AnimInstance->Montage_IsActive(KunaiMontage);
 	const bool bShouldFaceCamera = bIsAttacking || IsParrying() || bIsThrowingKunai;
 	const bool bShouldLockRotation =
 		bShouldFaceCamera || bIsDodging ||
@@ -159,6 +157,7 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 
 	GetCharacterMovement()->bOrientRotationToMovement =
 		!bShouldLockRotation;
+
 
 	if (bShouldFaceCamera)
 	{
@@ -586,7 +585,8 @@ void ATGPlayerCharacter::Dodge()
 {
 	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead  || bIsFinalAttacking ||
-		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() || GetCharacterMovement()->IsFalling())
+		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() 
+		|| GetCharacterMovement()->IsFalling() || bIsThrowingKunai)
 	{
 		return;
 	}
@@ -1193,6 +1193,35 @@ void ATGPlayerCharacter::ThrowKunai()
 
 	// 쿠나이 몽타주 및 사운드 재생
 	PlayEffects(KunaiMontage, KunaiSound);
+
+	// 쿠나이 몽타주 재생 상태 관리
+	UAnimInstance* AnimInstance = GetMesh()
+		? GetMesh()->GetAnimInstance()
+		: nullptr;
+
+	if (AnimInstance && KunaiMontage &&
+		AnimInstance->Montage_IsPlaying(KunaiMontage))
+	{
+		bIsThrowingKunai = true;
+
+		FOnMontageEnded EndDelegate;
+		EndDelegate.BindUObject(
+			this,
+			&ATGPlayerCharacter::OnKunaiMontageEnded
+		);
+
+		AnimInstance->Montage_SetEndDelegate(EndDelegate, KunaiMontage);
+	}
+}
+
+// 쿠나이 몽타주 종료 처리
+void ATGPlayerCharacter::OnKunaiMontageEnded(
+	UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage == KunaiMontage)
+	{
+		bIsThrowingKunai = false;
+	}
 }
 
 // 화면 중앙 기준으로 쿠나이 타깃 탐색

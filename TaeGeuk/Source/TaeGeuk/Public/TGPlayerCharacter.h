@@ -230,8 +230,12 @@ protected:
 	int32 KunaiShotsRemaining = 0;
 	FTimerHandle KunaiThrowTimerHandle;
 
+	// 쿠나이 투척 중 여부
+	bool bIsThrowingKunai = false;
+
 	// 쿠나이 발사 함수
 	void ThrowKunai();
+	void OnKunaiMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	void SpawnKunai();
 
 	// 화면 중앙 기준으로 쿠나이 타깃 탐색
