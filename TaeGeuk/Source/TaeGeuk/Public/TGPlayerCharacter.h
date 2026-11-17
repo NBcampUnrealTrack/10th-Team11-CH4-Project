@@ -309,6 +309,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float RespawnDelay = 3.f;
 
+	// 사망 뒤 저절로 부활할지 (끄면 사망 화면에서 Space 부활 · F 마을로를 고름)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	bool bAutoRespawn = false;
+
 	// 사망 애니메이션 몽타주
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Animation")
 	TObjectPtr<UAnimMontage> DeathMontage = nullptr;
