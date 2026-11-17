@@ -2242,9 +2242,6 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	//회피 공격 몽타주
 	const bool bIsDodgeAttackHit = DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage;
 
-	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
-		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
 
 	// 회피 공격은 콤보 인덱스를 바꾸지 않음 (StartDodgeAttack에서 정리함)
 	if (!bIsDodgeAttackHit)
@@ -2263,20 +2260,25 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		return;
 	}
 
-	// 쿠나이 몽타주의 발사 노티파이 확인
-	if (NotifyName == FName("KunaiThrow")
-		&& BranchingPointPayload.SequenceAsset == KunaiMontage)
-	{
-		SpawnKunai();
-		return;
-	}
+	
 	if (NotifyName == HealNotify && BranchingPointPayload.SequenceAsset == HealMontage)
 	{
 		BeginHealing();
 		return;
 	}
+
+	// 쿠나이 몽타주의 발사 노티파이 확인
+	if (NotifyName == FName("KunaiThrow")
+		&& AnimInstance
+		&& AnimInstance->Montage_IsPlaying(KunaiMontage))
+	{
+		SpawnKunai();
+		return;
+	}
+
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
-	if (!bIsAttacking || NotifyName != BasicAttackNotify || BranchingPointPayload.SequenceAsset != BasicAttackMontage) return;
+	if (!bIsAttacking || NotifyName != BasicAttackNotify ||
+		(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
 
 	BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 
