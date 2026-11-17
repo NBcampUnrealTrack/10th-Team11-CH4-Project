@@ -173,9 +173,10 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 	});
 	for (const FVector& Point : Targets)
 	{
-		AddGroundRing(Point, 6.f);
-		AddGroundRing(Point + FVector(22, 12, 0), 3.f);
-		AddGroundRing(Point + FVector(-18, -16, 0), 4.f);
+		// 빛 크기(cm): 몇 m만 떨어져도 점으로 사라져서 두 배쯤 키움 (UI QA 11/16)
+		AddGroundRing(Point, 14.f);
+		AddGroundRing(Point + FVector(26, 14, 0), 7.f);
+		AddGroundRing(Point + FVector(-22, -18, 0), 9.f);
 	}
 	for (const FVector& Portal : PortalTargets)
 	{
@@ -183,13 +184,13 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 		for (int32 Index = 0; Index < 24; ++Index)
 		{
 			const float Angle = 2.f * PI * Index / 24.f;
-			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * 98.f, FMath::Sin(Angle) * 98.f, 0.f), 4.f);
+			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * 98.f, FMath::Sin(Angle) * 98.f, 0.f), 8.f);
 		}
 		for (int32 Index = 0; Index < 16; ++Index)
 		{
 			const float Radius = 70.f * FMath::Sqrt((Index + 0.5f) / 16.f);
 			const float Angle = Index * 2.39996323f;
-			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.f), 3.f);
+			AddGroundRing(Portal + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.f), 6.f);
 		}
 	}
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
@@ -213,8 +214,8 @@ void UTGQuestGuideSubsystem::UpdateGuide()
 		while (UntilNext < Length && Count < 60)
 		{
 			const FVector Position = Start + Delta.GetSafeNormal() * UntilNext;
-			AddGroundRing(Position, 4.f);
-			AddGroundRing(Position + FVector(12, -10, 0), 2.f);
+			AddGroundRing(Position, 10.f);
+			AddGroundRing(Position + FVector(16, -12, 0), 5.f);
 			UntilNext += 200.f;
 			++Count;
 		}

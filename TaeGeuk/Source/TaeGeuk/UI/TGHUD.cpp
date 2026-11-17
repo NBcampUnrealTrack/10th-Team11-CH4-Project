@@ -8,6 +8,7 @@
 #include "UI/TGPromptWidget.h"
 #include "UI/TGVictoryWidget.h"
 #include "UI/TGScreenInkWidget.h"
+#include "UI/TGHurtWidget.h"
 #include "UI/TGWaypointWidget.h"
 #include "UI/TGItemUI.h"
 #include "Animation/AnimInstance.h"
@@ -28,6 +29,10 @@
 #include "MonsterSpawn/TGMonsterSpawnPool.h"
 #include "MonsterSpawn/TGPracticeYard.h"
 #include "MonsterSpawn/TGVillageTutorialExit.h"
+#include "MonsterSpawn/TGSpawnHistory.h"
+#include "Civilian/CivilianCharacter.h"
+#include "UI/TGDialogueWidget.h"
+#include "Engine/Texture2D.h"
 #include "Engine/BlockingVolume.h"
 #include "Engine/DataTable.h"
 #include "Components/InputComponent.h"
@@ -46,6 +51,24 @@ namespace TGHUDBind
 	constexpr int32 MaxRadarFoes = 16;
 }
 
+namespace TGHUDTalk
+{
+	// 마을에 세운 촌장과 대화 창 얼굴
+	const TCHAR* const ChiefClassPath = TEXT("/Game/Taegeuk/Characters/NPC/Blueprint/Common/BP_VillageChief.BP_VillageChief_C");
+	const TCHAR* const ChiefPortrait = TEXT("/Game/Taegeuk/UI/Textures/Extra/T_portrait_chief.T_portrait_chief");
+
+	// HUD 밖(연습 마당 퀘스트 대화)에서 표시를 띄우면 이 시간 동안 평소 대화가 끼어들지 않음
+	constexpr double ExternalPromptHold = 0.3;
+
+	FTGDialoguePage Page(const FText& Text, const FText& SubText = FText::GetEmpty())
+	{
+		FTGDialoguePage Result;
+		Result.Text = Text;
+		Result.SubText = SubText;
+		return Result;
+	}
+}
+
 ATGHUD::ATGHUD()
 {
 	// 매 프레임 캐릭터 값을 읽어 위젯에 넘김
@@ -57,6 +80,12 @@ ATGHUD::ATGHUD()
 	BossPhaseFormat = LOCTEXT("BossPhase", "{0}단계");
 	// 알림 띠 문구
 	NoticeWidgetClass = UTGNoticeWidget::StaticClass();
+	// 11/17: 배치는 위젯 블루프린트(WBP_TGNotice), 없으면 C++이 직접 만든 화면
+	static ConstructorHelpers::FClassFinder<UTGNoticeWidget> NoticeFinder(TEXT("/Game/Taegeuk/UI/Widgets/WBP_TGNotice.WBP_TGNotice_C"));
+	if (NoticeFinder.Succeeded())
+	{
+		NoticeWidgetClass = NoticeFinder.Class;
+	}
 	LevelUpNoticeFormat = LOCTEXT("LevelUpNotice", "레벨 업 · {0}");
 	LevelUpNoticeDetail = LOCTEXT("LevelUpDetail", "체력 +10 · 공격력 +2 · 스태미나 +5");
 	SkillUnlockTitles = {
@@ -75,9 +104,16 @@ ATGHUD::ATGHUD()
 	EquipWidgetClass = UTGEquipWidget::StaticClass();
 	RewardWidgetClass = UTGRewardWidget::StaticClass();
 	DialogueWidgetClass = UTGDialogueWidget::StaticClass();
+	// 11/17: 배치는 위젯 블루프린트(WBP_TGDialogue), 없으면 C++이 직접 만든 화면
+	static ConstructorHelpers::FClassFinder<UTGDialogueWidget> DialogueFinder(TEXT("/Game/Taegeuk/UI/Widgets/WBP_TGDialogue.WBP_TGDialogue_C"));
+	if (DialogueFinder.Succeeded())
+	{
+		DialogueWidgetClass = DialogueFinder.Class;
+	}
 	PromptWidgetClass = UTGPromptWidget::StaticClass();
 	VictoryWidgetClass = UTGVictoryWidget::StaticClass();
 	ScreenInkWidgetClass = UTGScreenInkWidget::StaticClass();
+	HurtWidgetClass = UTGHurtWidget::StaticClass();
 	ClearBannerText = LOCTEXT("ClearBanner", "교주 토벌");
 
 	// 퀘스트 보상 (필드 1 · 2는 보상 창, 호법은 보스 처치 창)
@@ -208,6 +244,8 @@ void ATGHUD::ShowInteractPrompt(AActor* Target, const FText& Name, const FText& 
 {
 	if (PromptWidget && !IsInDialogue())
 	{
+		ExternalPromptTime = GetWorld()->GetRealTimeSeconds();
+		TalkTarget.Reset();
 		PromptWidget->ShowPrompt(Target, Name, Action, HeightOffset);
 	}
 }
@@ -216,6 +254,8 @@ void ATGHUD::ShowInteractPromptAt(USceneComponent* Target, const FText& Name, co
 {
 	if (PromptWidget && !IsInDialogue())
 	{
+		ExternalPromptTime = GetWorld()->GetRealTimeSeconds();
+		TalkTarget.Reset();
 		PromptWidget->ShowPromptAt(Target, Name, Action, HeightOffset);
 	}
 }
@@ -234,6 +274,138 @@ void ATGHUD::HideInteractPromptFor(const UObject* Target)
 	{
 		PromptWidget->HidePrompt();
 	}
+}
+
+bool ATGHUD::ConsumeInteractPress(const UObject* Target)
+{
+	// F 처리 순서와 액터 틱 순서가 어긋나도 받게 누른 프레임과 다음 프레임까지 인정
+	if (InteractPressFrame == 0 || GFrameCounter - InteractPressFrame > 1 || !PromptWidget || !PromptWidget->IsShowingFor(Target))
+	{
+		return false;
+	}
+	InteractPressFrame = 0;
+	return true;
+}
+
+void ATGHUD::UpdateTalkTarget()
+{
+	using namespace TGHUDTalk;
+	UWorld* World = GetWorld();
+	const APawn* Pawn = BoundPawn.Get();
+	if (!World || !PromptWidget)
+	{
+		return;
+	}
+	// 퀘스트 대화가 표시를 쓰는 중이면 손대지 않음
+	if (ExternalPromptTime >= 0.0 && World->GetRealTimeSeconds() - ExternalPromptTime < ExternalPromptHold)
+	{
+		TalkTarget.Reset();
+		return;
+	}
+	AActor* Best = nullptr;
+	const ATGPlayerCharacter* Player = BoundPlayer.Get();
+	const bool bBlocked = !Pawn || (Player && Player->bIsDead) || IsInDialogue() || IsWindowOpen()
+		|| (MenuWidget && MenuWidget->GetScreen() != ETGMenuScreen::None);
+	if (!bBlocked)
+	{
+		const FVector From = Pawn->GetActorLocation();
+		float BestDistance = FMath::Square(TalkRange);
+		auto Consider = [&](AActor* Actor)
+		{
+			if (!Actor || Actor->IsHidden())
+			{
+				return;
+			}
+			const float Distance = FVector::DistSquared(From, Actor->GetActorLocation());
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Best = Actor;
+			}
+		};
+		for (TActorIterator<ACivilianCharacter> It(World); It; ++It)
+		{
+			Consider(*It);
+		}
+		// 촌장 블루프린트는 그 맵에 놓여 있을 때만 이미 불려 있음 (다른 맵에서 일부러 불러오지 않음)
+		if (UClass* ChiefClass = TSoftClassPtr<AActor>(FSoftObjectPath(ChiefClassPath)).Get())
+		{
+			for (TActorIterator<AActor> It(World, ChiefClass); It; ++It)
+			{
+				Consider(*It);
+			}
+		}
+	}
+	AActor* Old = TalkTarget.Get();
+	if (Best == Old)
+	{
+		return;
+	}
+	if (Old && PromptWidget->IsShowingFor(Old))
+	{
+		PromptWidget->HidePrompt();
+	}
+	TalkTarget = Best;
+	if (Best)
+	{
+		const bool bChief = !Best->IsA<ACivilianCharacter>();
+		PromptWidget->ShowPrompt(Best, bChief ? LOCTEXT("TalkChief", "촌장") : LOCTEXT("TalkCivilian", "마을 사람"), LOCTEXT("TalkAction", "대화"));
+	}
+}
+
+bool ATGHUD::TryTalk()
+{
+	using namespace TGHUDTalk;
+	AActor* Target = TalkTarget.Get();
+	if (!Target || !PromptWidget || !PromptWidget->IsShowingFor(Target))
+	{
+		return false;
+	}
+	TArray<FTGDialoguePage> Pages;
+	if (Target->IsA<ACivilianCharacter>())
+	{
+		// 마을 사람마다 다른 말로 시작하고, 다시 걸면 다음 말
+		const TArray<FText> Lines = {
+			LOCTEXT("CivilianLine1", "마교 놈들이 또 계곡에 나타났대요!\n문단속부터 해야겠어요…"),
+			LOCTEXT("CivilianLine2", "밤마다 계곡 쪽에서 쇠 부딪는 소리가 들려요.\n무사님도 조심하세요."),
+			LOCTEXT("CivilianLine3", "무림맹은 대체 뭘 하는 건지…\n이러다 마을이 다 비겠어요."),
+			LOCTEXT("CivilianLine4", "아이고, 깜짝이야!\n무사님이셨군요. 촌장님이 기다리세요."),
+			LOCTEXT("CivilianLine5", "호리병은 꼭 챙기세요.\n계곡에선 한 모금이 목숨을 살린대요.")
+		};
+		const int32 Index = static_cast<int32>((GetTypeHash(Target->GetFName()) + static_cast<uint32>(TalkCount)) % static_cast<uint32>(Lines.Num()));
+		Pages.Add(Page(Lines[Index]));
+		StartDialogue(LOCTEXT("TalkCivilian", "마을 사람"), nullptr, Pages);
+	}
+	else
+	{
+		// 촌장: 연습 마당 단계면 연습 이야기, 아니면 계곡 이야기
+		bool bPracticing = false;
+		if (const UTGSpawnHistory* History = BoundHistory.Get(); History && !History->WasPracticeSkipped())
+		{
+			for (const TCHAR* Id : { TEXT("PracticeCombo"), TEXT("PracticeParry"), TEXT("PracticeDodge"), TEXT("PracticeGourd") })
+			{
+				FTGHuntQuestProgress Progress;
+				if (History->GetQuestProgress(FName(Id), Progress) && Progress.State == ETGHuntQuestState::Active)
+				{
+					bPracticing = true;
+					break;
+				}
+			}
+		}
+		if (bPracticing)
+		{
+			Pages.Add(Page(LOCTEXT("ChiefIdlePractice", "연습목은 마당 한가운데 있네.\n몸이 풀리면 계곡으로 나가게."),
+				LOCTEXT("ChiefIdlePracticeSub", "마당을 벗어나면 연습은 언제든 건너뛰어도 좋네.")));
+		}
+		else
+		{
+			Pages.Add(Page(LOCTEXT("ChiefIdleField", "계곡 앞쪽부터 잔당을 쓸어 주게.\n마을 어귀를 나서면 길이 이어지네."),
+				LOCTEXT("ChiefIdleFieldSub", "다치거든 무리하지 말고 호리병을 마시게.")));
+		}
+		StartDialogue(LOCTEXT("TalkChief", "촌장"), LoadObject<UTexture2D>(nullptr, ChiefPortrait), Pages);
+	}
+	++TalkCount;
+	return IsInDialogue();
 }
 
 void ATGHUD::ShowReward(ETGEquipSet Set, const FText& QuestName)
@@ -475,6 +647,15 @@ void ATGHUD::HandleFKey()
 		AcceptReward();
 		return;
 	}
+	// 메뉴 화면이 없으면 상호작용: 마을 사람 · 촌장 한마디, 아니면 퀘스트 대화 쪽이 받아 감
+	if (!MenuWidget || MenuWidget->GetScreen() == ETGMenuScreen::None)
+	{
+		if (!TryTalk())
+		{
+			InteractPressFrame = GFrameCounter;
+		}
+		return;
+	}
 	HandleClearKey();
 }
 
@@ -705,6 +886,16 @@ void ATGHUD::BeginPlay()
 		}
 	}
 
+	// 피격 화면 먹도 HUD 아래
+	if (HurtWidgetClass)
+	{
+		HurtWidget = CreateWidget<UTGHurtWidget>(PlayerController, HurtWidgetClass);
+		if (HurtWidget)
+		{
+			HurtWidget->AddToViewport(-1);
+		}
+	}
+
 	// 피해 숫자는 HUD 위, 알림 띠 아래
 	if (DamageNumberClass)
 	{
@@ -801,6 +992,7 @@ void ATGHUD::BeginPlay()
 #endif
 		BindUIKey(EKeys::I, &ATGHUD::HandleEquipKey);
 		BindUIKey(EKeys::F, &ATGHUD::HandleFKey);
+		BindUIKey(EKeys::SpaceBar, &ATGHUD::HandleReviveKey);
 	}
 
 	// 팀 캐릭터의 각성 값은 보호 속성이라 이름으로 읽음
@@ -892,6 +1084,7 @@ void ATGHUD::Tick(float DeltaSeconds)
 	{
 		ScanTimer = 0.f;
 		ScanFoes();
+		UpdateTalkTarget();
 	}
 
 	// 웨이포인트: 목표는 가끔 다시 고르고 화면 자리는 매 프레임 (HUD가 숨으면 같이 숨음)
@@ -906,6 +1099,8 @@ void ATGHUD::Tick(float DeltaSeconds)
 		const ESlateVisibility HUDVisibility = HUDWidget->GetVisibility();
 		WaypointWidget->SetSuppressed(HUDVisibility == ESlateVisibility::Collapsed || HUDVisibility == ESlateVisibility::Hidden || IsInDialogue());
 		WaypointWidget->UpdatePlacement();
+		// 같은 목표까지 거리를 퀘스트 칸 진행 줄 끝에도
+		HUDWidget->SetQuestDistance(WaypointWidget->GetShownMeters());
 	}
 }
 
@@ -1447,6 +1642,25 @@ void ATGHUD::HandleHealthChanged(float CurrentHealth, float MaxHealth)
 	}
 	HUDWidget->SetHealth(CurrentHealth, MaxHealth);
 
+	// 맞으면 화면 가장자리 핏빛 먹 · 체력바 흔들림 (최대치만 바뀐 알림은 빼고), 쓰러지면 걷음
+	if (HurtWidget)
+	{
+		if (CurrentHealth <= 0.f)
+		{
+			HurtWidget->Clear();
+		}
+		else
+		{
+			if (bHealthKnown && CurrentHealth < LastHealth && FMath::IsNearlyEqual(MaxHealth, LastMaxHealth))
+			{
+				const float Strength = FMath::Clamp((LastHealth - CurrentHealth) / FMath::Max(MaxHealth, 1.f) * 4.f, 0.f, 1.f);
+				HurtWidget->PlayHit(Strength);
+				HUDWidget->PlayHurt(Strength);
+			}
+			HurtWidget->SetHealthFraction(CurrentHealth / FMath::Max(MaxHealth, 1.f));
+		}
+	}
+
 	// 사망 화면은 쓰러질 때 열고 부활하면 닫음
 	if (bHealthKnown)
 	{
@@ -1568,11 +1782,7 @@ void ATGHUD::HandleCheonmaDied()
 
 void ATGHUD::HandleFoeDamaged(AActor* DamagedActor, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser)
 {
-	if (!DamageNumberWidget || !DamagedActor || Damage <= 0.f || !bBindingEnabled)
-	{
-		return;
-	}
-	if (const UTGSessionSubsystem* Session = GetSession(); Session && !Session->GetShowDamageNumbers())
+	if (!DamagedActor || Damage <= 0.f || !bBindingEnabled)
 	{
 		return;
 	}
@@ -1585,14 +1795,29 @@ void ATGHUD::HandleFoeDamaged(AActor* DamagedActor, float Damage, const UDamageT
 	{
 		return;
 	}
+	const ATGPlayerCharacter* Player = BoundPlayer.Get();
+	const bool bBig = Player && Damage >= Player->GetCurrentAttackPower() * BigHitRatio;
+
+	// 적 피격 소리: 실제로 맞은 순간 맞은 자리에서 (큰 피해는 묵직한 소리)
+	if (UTGSoundSubsystem* Sound = GetSoundSubsystem())
+	{
+		Sound->PlayCueAtLocation(bBig ? ETGSoundCue::EnemyHitHeavy : ETGSoundCue::EnemyHit, DamagedActor->GetActorLocation());
+	}
+
+	if (!DamageNumberWidget)
+	{
+		return;
+	}
+	if (const UTGSessionSubsystem* Session = GetSession(); Session && !Session->GetShowDamageNumbers())
+	{
+		return;
+	}
 
 	// 맞은 적 머리 위
 	float Radius = 0.f;
 	float HalfHeight = 0.f;
 	DamagedActor->GetSimpleCollisionCylinder(Radius, HalfHeight);
 	const FVector Location = DamagedActor->GetActorLocation() + FVector(0.f, 0.f, HalfHeight + DamageNumberHeight);
-	const ATGPlayerCharacter* Player = BoundPlayer.Get();
-	const bool bBig = Player && Damage >= Player->GetCurrentAttackPower() * BigHitRatio;
 	DamageNumberWidget->AddNumber(Location, Damage, bBig);
 }
 
@@ -1785,6 +2010,19 @@ void ATGHUD::HandleClearKey()
 	if (Screen == ETGMenuScreen::Clear || (Screen == ETGMenuScreen::Death && DeathShownTime >= 0.0 && GetWorld()->GetRealTimeSeconds() - DeathShownTime > 1.0))
 	{
 		ReturnToVillage();
+	}
+}
+
+void ATGHUD::HandleReviveKey()
+{
+	// 사망 화면이 뜨고 1초 뒤부터 (죽는 순간 누르던 키로 넘어가지 않게)
+	if (!MenuWidget || MenuWidget->GetScreen() != ETGMenuScreen::Death || DeathShownTime < 0.0 || GetWorld()->GetRealTimeSeconds() - DeathShownTime <= 1.0)
+	{
+		return;
+	}
+	if (ATGPlayerCharacter* Player = BoundPlayer.Get(); Player && Player->bIsDead)
+	{
+		Player->RespawnPlayer();
 	}
 }
 

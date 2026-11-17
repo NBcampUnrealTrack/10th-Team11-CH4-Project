@@ -3,6 +3,7 @@
 #include "Engine/GameInstance.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "UI/TGTravelSubsystem.h"
 
 ATGVillageTutorialExit::ATGVillageTutorialExit()
 {
@@ -70,6 +71,6 @@ void ATGVillageTutorialExit::PlayerEntered(AActor* Trigger, AActor* Other)
 	if (bOpen && !bTravelling && Other && Other == UGameplayStatics::GetPlayerPawn(this, 0))
 	{
 		bTravelling = true;
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this, Destination);
+		UTGTravelSubsystem::TravelToWorld(this, Destination);
 	}
 }

@@ -34,6 +34,9 @@ public class TaeGeuk : ModuleRules
 			"Slate",
 			"SlateCore",
 			"Foliage",
+			// 레벨 이동 로딩 화면 · 도착 뒤 셰이더 준비 확인 (UTGTravelSubsystem)
+			"MoviePlayer",
+			"RenderCore",
 		});
 	}
 }

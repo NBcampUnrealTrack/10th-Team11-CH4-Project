@@ -10,6 +10,9 @@ class UButton;
 class UCanvasPanel;
 class UCheckBox;
 class UImage;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UTGCreditsWidget;
 class USlider;
 class UTGVolumeSettingsWidget;
 class UTextBlock;
@@ -59,9 +62,85 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	TSoftObjectPtr<UTexture2D> Background;
 
-	/** 제목 '태극:' 둘레 먹빛 그림자 */
+	/** 제목 뒤 부드러운 먹 그늘 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	bool bTitleInkShadow = true;
+
+	// 제목 C안 배치 · 연출 (11/17): WBP_TGMainMenu 기본값에서 고치면 빌드 없이 바뀜. 자리는 1920 x 1080 기준
+
+	/** 먹 원 · 「태극」 가운데 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FVector2D TitleCenter = FVector2D(420.f, 262.f);
+
+	/** 먹 원 너비 (높이는 그림 비율대로) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float EnsoWidth = 450.f;
+
+	/** 「태극」 너비 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float TaegeukWidth = 310.f;
+
+	/** 「수묵화」와 뒤 붓 띠 가운데 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FVector2D SumukhwaCenter = FVector2D(420.f, 548.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float SumukhwaWidth = 220.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float SwashWidth = 396.f;
+
+	/** 낙관 가운데 · 너비 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FVector2D SealCenter = FVector2D(592.f, 402.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float SealWidth = 76.f;
+
+	/** 꽃가지 왼쪽 위 자리 · 너비 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FVector2D BranchPosition = FVector2D(-70.f, -48.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float BranchWidth = 860.f;
+
+	/** 꽃가지 흔들림 세기 (0 = 멈춤) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float BranchSway = 1.f;
+
+	/** 먹 원 색 (글씨보다 한 톤 낮게) · 꽃가지 먹 색 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FLinearColor EnsoTint = FLinearColor(0.88f, 0.855f, 0.80f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	FLinearColor BranchInkTint = FLinearColor(0.74f, 0.72f, 0.68f, 0.82f);
+
+	/** 메뉴 첫 줄 위치 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
+	float MenuTop = 640.f;
+
+	/** 나타나는 때 (X = 시작 초, Y = 걸리는 초) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D BranchTime = FVector2D(0.15f, 1.6f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D PetalTime = FVector2D(0.7f, 1.4f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D EnsoTime = FVector2D(0.45f, 1.05f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D TaegeukTime = FVector2D(0.95f, 0.9f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D SwashTime = FVector2D(1.4f, 0.5f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D SumukhwaTime = FVector2D(1.6f, 0.6f);
+
+	/** 낙관이 크게 떠 있다가 찍히는 때 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
+	FVector2D SealTime = FVector2D(2.1f, 0.3f);
 
 private:
 	UFUNCTION()
@@ -73,11 +152,31 @@ private:
 	UFUNCTION()
 	void HandleQuit();
 
+	/** 제작진 (올라가는 크레딧) */
+	UFUNCTION()
+	void HandleCredits();
+
+	/** 설정 판 오른쪽 위 닫기 */
+	UFUNCTION()
+	void HandleSettingsClose();
+
+	void HandleCreditsClosed();
+
 	UFUNCTION()
 	void HandleDamageNumbersChanged(bool bIsChecked);
 
 	void BuildTree();
 	void PlayCue(ETGSoundCue Cue) const;
+
+	/**
+	 * 제목 먹 그림 한 장 (M_UI_TitleInk로 칠하고 Start초부터 Seconds 동안 나타남)
+	 * Mode 0 = 번지며 나타남(Dir 쪽으로 쓰듯), 1 = 원을 긋듯 / Width에 맞춰 그림 비율대로 높이
+	 */
+	UImage* AddTitleInk(UCanvasPanel* Root, UMaterialInterface* Base, const TCHAR* TexturePath, const FLinearColor& Tint, bool bTextureColor,
+		const FVector2D& Position, const FVector2D& Alignment, float Width, float Mode, const FVector2D& Dir, float Sway, float Start, float Seconds);
+
+	/** 제목 그림이 나타나는 정도 */
+	void TickTitle();
 
 	/** 화면이 어두워진 뒤 프롤로그 또는 레벨로 */
 	void FinishStart();
@@ -88,6 +187,22 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UImage> BackgroundImage;
+
+	/** 제목 먹 그림 머티리얼과 나타나는 때 (같은 순서) */
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> TitleMaterials;
+	TArray<FVector2D> TitleTimes;
+
+	/** 낙관 (마지막에 찍힘) */
+	UPROPERTY()
+	TObjectPtr<UImage> TitleSeal;
+
+	/** 배경 움직임 (안개 흐름 · 화로 불빛 · 가장자리 먹, M_UI_MenuBG) */
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> BackgroundMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UTGCreditsWidget> CreditsWidget;
 
 	UPROPERTY()
 	TObjectPtr<UBorder> Fade;

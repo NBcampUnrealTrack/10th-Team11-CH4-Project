@@ -1,4 +1,5 @@
 ﻿#include "UI/TGNoticeWidget.h"
+#include "UI/TGUIStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
@@ -177,7 +178,7 @@ void UTGNoticeWidget::BuildTree()
 	const UObject* DetailFont = LoadObject<UFont>(nullptr, TGNotice::DetailFontPath);
 
 	TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TitleText"));
-	TitleText->SetFont(FSlateFontInfo(TitleFont, 30));
+	TitleText->SetFont(FSlateFontInfo(TitleFont, TGUI::UISize(30)));
 	TitleText->SetJustification(ETextJustify::Center);
 	if (UVerticalBoxSlot* TitleSlot = Lines->AddChildToVerticalBox(TitleText))
 	{
@@ -198,7 +199,7 @@ void UTGNoticeWidget::BuildTree()
 	Seal->SetBrushColor(TGNotice::SealRed);
 	Seal->SetPadding(FMargin(10.f, 6.f));
 	UTextBlock* SealText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StampText"));
-	SealText->SetFont(FSlateFontInfo(TitleFont, 22));
+	SealText->SetFont(FSlateFontInfo(TitleFont, TGUI::UISize(22)));
 	SealText->SetColorAndOpacity(FSlateColor(TGNotice::Paper));
 	SealText->SetText(StampLabel);
 	Seal->SetContent(SealText);

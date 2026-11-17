@@ -1,4 +1,6 @@
 #include "UI/TGPrologueWidget.h"
+#include "UI/TGUIStyle.h"
+#include "UI/TGTravelSubsystem.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -216,7 +218,7 @@ void UTGPrologueWidget::Finish()
 	{
 		UWidgetBlueprintLibrary::SetInputMode_GameOnly(PlayerController);
 	}
-	UGameplayStatics::OpenLevel(this, StartLevel);
+	UTGTravelSubsystem::Travel(this, StartLevel);
 }
 
 void UTGPrologueWidget::BuildTree()
@@ -257,7 +259,7 @@ void UTGPrologueWidget::BuildTree()
 	ShadeSlot->SetSize(FVector2D(1900.f, 520.f));
 
 	ShotText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ShotText"));
-	ShotText->SetFont(FSlateFontInfo(TitleFont, 38));
+	ShotText->SetFont(FSlateFontInfo(TitleFont, TGUI::UISize(38)));
 	ShotText->SetColorAndOpacity(FSlateColor(Paper));
 	ShotText->SetJustification(ETextJustify::Center);
 	ShotText->SetShadowOffset(FVector2D(0.f, 2.f));

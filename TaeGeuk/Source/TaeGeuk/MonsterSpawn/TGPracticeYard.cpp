@@ -69,6 +69,8 @@ namespace Practice
 ATGPracticeYard::ATGPracticeYard()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// 적 기본 클래스는 공격 범위 표시 때만 틱을 켜므로(11/15) 촌장 대화 · 연습 진행을 틱에서 처리하는 마당은 켜고 시작 (11/17 퀘스트 연계 멈춤)
+	PrimaryActorTick.bStartWithTickEnabled = true;
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	GetCapsuleComponent()->InitCapsuleSize(72.f, 106.f);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -106,6 +108,7 @@ void ATGPracticeYard::BeginPlay()
 		{
 			History->RegisterQuests(*Table);
 		}
+		SetActorTickEnabled(true);
 	}
 }
 
@@ -200,7 +203,8 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 			{
 				HUD->ShowInteractPromptAt(Elder, ElderName, TalkAction);
 			}
-			if (PC->WasInputKeyJustPressed(EKeys::F))
+			// F는 HUD가 한곳에서 받아 넘김 (보상 창 · 마을 사람 대화와 겹치지 않게)
+			if (HUD->ConsumeInteractPress(Chief ? static_cast<UObject*>(Chief) : Elder.Get()))
 			{
 				HUD->StartDialogue(ElderName, LoadObject<UTexture2D>(nullptr, Practice::ElderPortrait), Practice::ElderPages());
 				bTalking = HUD->IsInDialogue();
