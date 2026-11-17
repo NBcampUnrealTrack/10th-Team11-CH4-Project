@@ -56,17 +56,6 @@ void ATGPlayerCharacter::BeginPlay()
 	if (GameInstance)
 	{
 		GameInstance->OnLevelUp.AddUniqueDynamic(this, &ATGPlayerCharacter::OnPlayerLevelUp);
-
-		// 테스트용 시작 레벨 설정
-		GameInstance->DebugSetLevel(10);
-
-		// 변경된 레벨 확인
-		UE_LOG(LogTemp, Warning,
-			TEXT("[LevelCheck] Level=%d, Exp=%d, E_Unlocked=%d, R_Unlocked=%d"),
-			GameInstance->GetLevel(),
-			GameInstance->GetCurrentExp(),
-			GameInstance->IsSkillUnlocked(ETGSkillSlot::E),
-			GameInstance->IsSkillUnlocked(ETGSkillSlot::R));
 	}
 
 	// 변경된 현재 레벨 가져오기
@@ -2291,7 +2280,7 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 			PC->ClientStartCameraShake(BasicAttackEnemyHitShake, BasicAttackShakeScale);
 		}
 	}
-	else
+	else if (bHitCount > 0)
 	{
 		PlayBasicAttackHitShake(!bIsDodgeAttackHit && IsFinalBasicAttackHit(BranchingPointPayload));
 	}
