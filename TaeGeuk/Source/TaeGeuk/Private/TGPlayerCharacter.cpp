@@ -1574,14 +1574,17 @@ float ATGPlayerCharacter::TakeDamage(
 			PlayAnimMontage(DeathMontage);
 		}
 
-		// 일정 시간 후 부활 함수 호출
-		GetWorldTimerManager().SetTimer(
-			RespawnTimerHandle,
-			this,
-			&ATGPlayerCharacter::RespawnPlayer,
-			RespawnDelay,
-			false
-		);
+		// 일정 시간 후 부활 함수 호출 (저절로 부활할 때만, 아니면 사망 화면에서 고름)
+		if (bAutoRespawn)
+		{
+			GetWorldTimerManager().SetTimer(
+				RespawnTimerHandle,
+				this,
+				&ATGPlayerCharacter::RespawnPlayer,
+				RespawnDelay,
+				false
+			);
+		}
 	}
 
 	// 사망하지 않았고 실제 피해를 받았다면 일반 피격 경직 적용

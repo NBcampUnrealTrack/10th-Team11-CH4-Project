@@ -61,6 +61,8 @@ namespace TGSound
 		{ TEXT("Enemy"), TEXT("SW_Enemy_Die"), 3, 0.f },
 		{ TEXT("Boss"), TEXT("SW_Boss_Die"), 0, 0.f },
 		{ TEXT("Boss"), TEXT("SW_Boss_Gyoju_Phase2"), 0, 0.f },
+		{ TEXT("Player/Combat"), TEXT("SW_Sword_HitFlesh"), 4, 0.04f },
+		{ TEXT("Player/Combat"), TEXT("SW_Sword_HitHeavy"), 3, 0.06f },
 	};
 	static_assert(UE_ARRAY_COUNT(CueDefs) == static_cast<int32>(ETGSoundCue::Count), "CueDefs와 ETGSoundCue 순서를 맞출 것");
 
@@ -356,6 +358,16 @@ void UTGSoundSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		SetRegion(ETGSoundRegion::Gyoju1);
 	}
+	else if (MapName.Contains(TEXT("MainMenu")))
+	{
+		// 메인메뉴·프롤로그: 마을 BGM만 (환경음 없음). 게임 시작 뒤 마을에서 같은 곡이 이어짐
+		const int32 VillageIndex = static_cast<int32>(ETGSoundRegion::Village);
+		const TGSound::FRegionDef& Def = TGSound::RegionDefs[VillageIndex];
+		const TGSound::FMusicDef& MusicDef = TGSound::MusicDefs[VillageIndex];
+		const float LoopAt = MusicDef.Seconds > TGSound::MusicLoopOverlapSeconds ? MusicDef.Seconds - TGSound::MusicLoopOverlapSeconds : 0.f;
+		USoundBase* MenuMusic = LoadObject<USoundBase>(nullptr, *TGSound::AssetPath(TEXT("BGM"), Def.Music));
+		SwitchTrack(Music, FadingMusic, MenuMusic, Def.MusicDb, TGSound::CrossfadeSeconds, VillageIndex, LoopAt);
+	}
 
 	// 필드에서 호법 퀘스트가 진행되는 동안은 호법 BGM
 	if (UGameInstance* GameInstance = InWorld.GetGameInstance())
@@ -442,6 +454,28 @@ void UTGSoundSubsystem::SetRegion(ETGSoundRegion NewRegion)
 void UTGSoundSubsystem::StopMusic(float FadeSeconds)
 {
 	SwitchTrack(Music, FadingMusic, nullptr, 0.f, FadeSeconds);
+}
+
+void UTGSoundSubsystem::FadeOutBackground(float Seconds)
+{
+	// 오디오 컴포넌트 자체 페이드라 이 서브시스템이 틱하지 않아도(일시정지 메뉴에서 떠날 때) 줄어듦
+	auto Fade = [Seconds](FTGSoundTrack& Track)
+	{
+		if (Track.Component)
+		{
+			Track.Component->FadeOut(Seconds, 0.f);
+		}
+	};
+	Fade(Music);
+	Fade(Ambience);
+	for (FTGSoundTrack& Track : FadingMusic)
+	{
+		Fade(Track);
+	}
+	for (FTGSoundTrack& Track : FadingAmbience)
+	{
+		Fade(Track);
+	}
 }
 
 void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds,

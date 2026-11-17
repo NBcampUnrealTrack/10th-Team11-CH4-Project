@@ -19,6 +19,7 @@
 // 월드 / 충돌
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/OverlapResult.h"
 
 // Niagara
 #include "NiagaraSystem.h"

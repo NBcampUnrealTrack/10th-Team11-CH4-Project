@@ -1,4 +1,5 @@
 ﻿#include "UI/TGHUDWidget.h"
+#include "UI/TGUIStyle.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -148,7 +149,34 @@ void UTGHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	// 체력·보스 체력바 잔상 감소
 	TGHUD::TickGhost(GhostFrac, GhostHold, HPFrac, 0.5f, MidHP, InDeltaTime);
+
+	// 맞으면 체력바와 수치가 잠깐 흔들리다 제자리로
+	if (HurtShakeTime > 0.f)
+	{
+		HurtShakeTime = FMath::Max(HurtShakeTime - InDeltaTime, 0.f);
+		const float Amount = (2.f + 5.f * HurtShakeStrength) * (HurtShakeTime / 0.32f);
+		const FVector2D Offset = HurtShakeTime > 0.f ? FVector2D(FMath::FRandRange(-Amount, Amount), FMath::FRandRange(-Amount, Amount) * 0.5f) : FVector2D::ZeroVector;
+		HPBar->SetRenderTranslation(Offset);
+		HPValue->SetRenderTranslation(Offset);
+	}
 	TGHUD::TickGhost(BossGhost, BossHold, BossFrac, 0.35f, MidBoss, InDeltaTime);
+
+	// 퀘스트가 바뀌면 진행 줄(새 퀘스트면 제목도)이 핏빛으로 잠깐 커졌다가 먹색으로 돌아옴
+	auto TickQuestFlash = [this, InDeltaTime](UTextBlock* Text, float& Time, float Seconds)
+	{
+		if (!Text || Time <= 0.f)
+		{
+			return;
+		}
+		Time = FMath::Max(Time - InDeltaTime, 0.f);
+		const float Amount = FMath::Square(Time / Seconds);
+		const FLinearColor Base = bQuestAwakeTone ? FLinearColor::White : FLinearColor(FColor::FromHex(TGHUD::InkHex));
+		Text->SetColorAndOpacity(FSlateColor(FMath::Lerp(Base, FLinearColor(0.659f, 0.196f, 0.165f), Amount)));
+		Text->SetRenderTransformPivot(FVector2D(0.f, 0.5f));
+		Text->SetRenderScale(FVector2D(1.f + 0.14f * Amount));
+	};
+	TickQuestFlash(QuestProgress, QuestFlashTime, 0.9f);
+	TickQuestFlash(QuestTitle, QuestTitleFlashTime, 1.2f);
 
 	// 기 가득 참 번쩍임
 	if (BurstTime >= 0.f)
@@ -201,6 +229,12 @@ void UTGHUDWidget::EnsureInit()
 
 	// 글자 테두리·기록 불투명도를 위젯 기본값 대신 평소 톤으로 맞춤
 	ApplyTone(false);
+}
+
+void UTGHUDWidget::PlayHurt(float Strength)
+{
+	HurtShakeStrength = FMath::Clamp(Strength, 0.f, 1.f);
+	HurtShakeTime = 0.32f;
 }
 
 void UTGHUDWidget::SetHealth(float Current, float Max)
@@ -384,16 +418,49 @@ void UTGHUDWidget::SetZone(const FText& Name)
 	// 밑줄 길이를 구역 이름 글자 수에 맞춤
 	if (UCanvasPanelSlot* LineSlot = Cast<UCanvasPanelSlot>(ZoneLine->Slot))
 	{
-		LineSlot->SetSize(FVector2D(31.5f * Name.ToString().Len(), 1.8f));
+		LineSlot->SetSize(FVector2D(31.5f * TGUI::TextStep * Name.ToString().Len(), 1.8f));
 	}
 	RefreshQuestArea();
 }
 
 void UTGHUDWidget::SetQuest(const FText& Title, const FText& Progress)
 {
+	// 새 퀘스트는 제목까지, 같은 퀘스트의 진행 변화는 진행 줄만 번쩍임
+	const bool bNewQuest = !Title.IsEmpty() && !Title.EqualTo(QuestTitle->GetText());
+	const bool bNewProgress = !Progress.IsEmpty() && !Progress.EqualTo(QuestProgressBase);
 	QuestTitle->SetText(Title);
-	QuestProgress->SetText(Progress);
+	QuestProgressBase = Progress;
+	UpdateQuestProgressText();
+	if (bNewQuest)
+	{
+		QuestTitleFlashTime = 1.2f;
+	}
+	if (bNewQuest || bNewProgress)
+	{
+		QuestFlashTime = 0.9f;
+	}
 	RefreshQuestArea();
+}
+
+void UTGHUDWidget::SetQuestDistance(int32 Meters)
+{
+	if (Meters != QuestMeters)
+	{
+		QuestMeters = Meters;
+		UpdateQuestProgressText();
+	}
+}
+
+void UTGHUDWidget::UpdateQuestProgressText()
+{
+	if (QuestMeters >= 0 && !QuestProgressBase.IsEmpty())
+	{
+		QuestProgress->SetText(FText::Format(NSLOCTEXT("TGHUD", "QuestProgressMeters", "{0}  ·  {1}m"), QuestProgressBase, FText::AsNumber(QuestMeters)));
+	}
+	else
+	{
+		QuestProgress->SetText(QuestProgressBase);
+	}
 }
 
 void UTGHUDWidget::RefreshQuestArea()
@@ -419,7 +486,7 @@ FText UTGHUDWidget::GetQuestTitle() const
 
 FText UTGHUDWidget::GetQuestProgress() const
 {
-	return QuestProgress ? QuestProgress->GetText() : FText::GetEmpty();
+	return QuestProgressBase;
 }
 
 void UTGHUDWidget::SetBoss(bool bVisible, const FText& Name, const FText& Phase, float Fraction)
@@ -552,6 +619,16 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		else
 		{
 			TGHUD::Tone(Entry.Text, Fill, TGHUD::EdgeLight(), 2);
+		}
+	}
+
+	// 퀘스트 칸은 안개가 옅은 곳(어두운 땅·밝은 하늘)에서도 읽히게: 진행 줄도 진한 먹, 종이빛 테두리를 진하게 (QA 11/16)
+	bQuestAwakeTone = bAwakeTone;
+	if (!bAwakeTone)
+	{
+		for (UTextBlock* Text : { ZoneText.Get(), QuestTitle.Get(), QuestProgress.Get() })
+		{
+			TGHUD::Tone(Text, TGHUD::Hex(TGHUD::InkHex), TGHUD::Hex(TEXT("F1EADB"), 0.8f), 2);
 		}
 	}
 
