@@ -230,9 +230,16 @@ protected:
 	int32 KunaiShotsRemaining = 0;
 	FTimerHandle KunaiThrowTimerHandle;
 
+	// 쿠나이 투척 중 여부
+	bool bIsThrowingKunai = false;
+
 	// 쿠나이 발사 함수
 	void ThrowKunai();
+	void OnKunaiMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	void SpawnKunai();
+
+	// 화면 중앙 기준으로 쿠나이 타깃 탐색
+	AActor* FindKunaiTarget() const;
 
 	// 호리병 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
@@ -242,7 +249,7 @@ protected:
 	float HealDuration = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
-	float HealCooldown = 15.f;
+	float HealCooldown = 20.f;
 
 	// 호리병 사용 상태
 	bool bIsHealing = false;
@@ -403,7 +410,7 @@ public:
 
 	// 기본 공격 판정 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
-	float BasicAttackRange = 200.f;
+	float BasicAttackRange = 300.f;
 
 	// 공격력 스탯
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Stats")
@@ -548,7 +555,22 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> GourdMesh;
 
-#pragma region AnimAndSFX
+#pragma region AnimVFXAndSFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	TObjectPtr<class UNiagaraSystem> HitFX; // 적 타격시 나올 VFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	TMap<FName, float> HitFXOffsetByTag;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
+	TSubclassOf<class UCameraShakeBase> BasicAttackEnemyHitShake; // 타격시 재생될 쉐이크
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	TObjectPtr<class USoundBase> EnemyHitSound; // 타격시 재생될 사운드
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	int32 MaxEnemyHitSounds = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float EnemyHitSoundInterval = 0.06f; // 여러 적 타격시 사운드 간격
+	void PlayEnemyHitSounds(int32 HitCount);
+	void PlayHitFeedback(AActor* HitActor) const;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 콤보 공격 몽타주
 	void BuildBasicAttackSections(); // 
@@ -568,6 +590,17 @@ public:
 	TObjectPtr<UAnimMontage> AwakenAttackComboMontage; // 각성상태일 때, 기본공격 콤보
 
 	void UpdateComboMontage(); // 기본공격 콤보 전환
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> DodgeAttackMontage; // 회피공격 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
+	float DodgeAttackInputWindow = 0.2f;
+	bool bDodgeAttackUsed = false;
+	bool bComboQueuedAfterDodgeAttack = false;
+
+	bool CanDodgeAttack() const;
+	void StartDodgeAttack();
+	void OnDodgeAttackBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
@@ -641,6 +674,12 @@ public:
 
 	bool CanMove() const; // 몽타주 중 움직임 판정
 
+	// 방향키 최초 입력 상태 저장
+	bool bMoveForwardPressed = false;  // W
+	bool bMoveBackwardPressed = false; // S
+	bool bMoveLeftPressed = false;     // A
+	bool bMoveRightPressed = false;    // D
+
 	bool IsAwakeningMontagePlaying() const; // 각성 몽타주 재생 여부
 	FVector MoveInputDirection = FVector::ZeroVector; // 못 움직일 때 누르고 있는 입력 방향 저장용
 	void StopMoveInput(); // 이동키 땠을 때 초기화
@@ -658,4 +697,5 @@ public:
 		UFUNCTION()
 		void RecalcStats();
 #pragma endregion
+
 };
