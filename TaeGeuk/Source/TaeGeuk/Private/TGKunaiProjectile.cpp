@@ -159,15 +159,14 @@ bool ATGKunaiProjectile::ApplyKunaiDamage(AActor* OtherActor)
 			this,
 			nullptr
 		);
-
 		if (ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(GetOwner()))
 		{
 			Player->AddQi(Player->GetKunaiQiGain());
+			Player->PlayHitFeedback(OtherActor, this);
 		}
-
+		PlayKunaiHitSound();
 		return true;
 	}
-
 	// 보스에게 피해 적용
 	if (UCheonmaHealthComponent* HealthComponent =
 		OtherActor->FindComponentByClass<UCheonmaHealthComponent>())
@@ -190,9 +189,22 @@ bool ATGKunaiProjectile::ApplyKunaiDamage(AActor* OtherActor)
 		if (ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(GetOwner()))
 		{
 			Player->AddQi(Player->GetKunaiQiGain());
+			Player->PlayHitFeedback(OtherActor, this);
 		}
+		PlayKunaiHitSound();
 		return true;
 	}
 
 	return false;
+}
+
+//쿠나이 피격음 재생
+void ATGKunaiProjectile::PlayKunaiHitSound() const
+{
+	if (!KunaiHitSound) return;
+
+	const float RandomOffset = FMath::FRandRange(-KunaiHitRandomPitch, KunaiHitRandomPitch);
+	const float FinalPitch = KunaiHitPitch + RandomOffset;
+
+	UGameplayStatics::PlaySoundAtLocation(this, KunaiHitSound, GetActorLocation(), KunaiHitVolume, FinalPitch);
 }
