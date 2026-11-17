@@ -6,7 +6,7 @@
 #include "CheonmaHealthComponent.h"
 #include "TGPlayerCharacter.h"
 #include "Enemy/EnemyCharacter.h"
-
+#include "Sound/SoundBase.h"
 // 기본값 설정
 ATGKunaiProjectile::ATGKunaiProjectile()
 {
@@ -90,7 +90,10 @@ void ATGKunaiProjectile::OnKunaiHit(
 
 	// 적 또는 보스에게 피해 적용
 	bool bHitTarget = ApplyKunaiDamage(OtherActor);
-
+	if (KunaiHitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, KunaiHitSound, GetActorLocation());
+	}
 	// 맵 오브젝트에 충돌하거나 일반 쿠나이가 적중하면 소멸
 	if (!bHitTarget || !bCanPierce)
 	{
