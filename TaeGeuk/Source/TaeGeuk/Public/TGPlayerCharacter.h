@@ -11,6 +11,7 @@ class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
 class UTGEquipmentComponent;
+class UBoxComponent;
 class UAudioComponent;
 struct FTGMontageSound
 {
@@ -417,6 +418,10 @@ public:
 	// 기본 공격 진행 여부
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsAttacking = false;
+
+	// 검 충돌 판정 박스
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	TObjectPtr<UBoxComponent> SwordBox;
 
 	// 기본 공격 판정 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
