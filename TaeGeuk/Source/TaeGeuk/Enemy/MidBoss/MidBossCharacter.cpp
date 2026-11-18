@@ -1,7 +1,12 @@
 #include "Enemy/MidBoss/MidBossCharacter.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "NavigationSystem.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "TimerManager.h"
 
 AMidBossCharacter::AMidBossCharacter()
@@ -57,6 +62,12 @@ bool AMidBossCharacter::CanAttack(const AActor* Target) const
 		return false;
 	}
 
+	// bSummoning은 StartSummon이 부모의 공격 흐름에 들어가는 동안의 확인을 통과시킨다.
+	if (bSummoning || CanSummon(Target))
+	{
+		return true;
+	}
+
 	for (int32 Index = 0; Index < Patterns.Num(); ++Index)
 	{
 		if (IsPatternReady(Index, Target))
@@ -105,6 +116,12 @@ bool AMidBossCharacter::TryAttack(AActor* Target)
 	if (!HasAuthority() || !CanAttack(Target))
 	{
 		return false;
+	}
+
+	// 멀리 있는 타깃에게는 돌진보다 소환이 먼저다.
+	if (CanSummon(Target))
+	{
+		return StartSummon(Target);
 	}
 
 	const int32 PatternIndex = ChoosePattern(Target);
@@ -170,8 +187,227 @@ float AMidBossCharacter::GetLungeDistance(const FMidBossPattern& Pattern, const 
 	return FMath::Min(Pattern.DashDistance, FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) - Pattern.DashStopDistance);
 }
 
+bool AMidBossCharacter::CanSummon(const AActor* Target) const
+{
+	if (SummonClasses.IsEmpty() || !Target || GetWorld()->GetTimeSeconds() < SummonReadyTime || CountLivingSummons() > 0)
+	{
+		return false;
+	}
+
+	return FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) >= SummonMinTargetDistance;
+}
+
+int32 AMidBossCharacter::CountLivingSummons() const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<AEnemyCharacter>& Summon : Summons)
+	{
+		if (Summon.IsValid() && !Summon->IsDead())
+		{
+			++Count;
+		}
+	}
+
+	return Count;
+}
+
+bool AMidBossCharacter::StartSummon(AActor* Target)
+{
+	// 부모의 공격 흐름이 이 값들로 돈다. 범위 표시는 패턴이 없어서 뜨지 않는다.
+	AttackMontage = SummonMontage;
+	AttackHitDelay = SummonCastTime;
+	AttackRecoveryTime = SummonRecoveryTime;
+	AttackFocusLockTime = 0.f;
+
+	CurrentPattern = INDEX_NONE;
+	CurrentHit = 0;
+	CurrentTarget = Target;
+
+	bSummoning = true;
+	if (!AEnemyCharacter::TryAttack(Target))
+	{
+		bSummoning = false;
+		return false;
+	}
+
+	// 부모가 타깃 쪽으로 돌려 놓은 뒤에 자리를 고른다.
+	ChooseSummonSpots();
+	if (SummonSpotEffect && !PendingSummons.IsEmpty())
+	{
+		TArray<FVector_NetQuantize> Locations;
+		for (const FPendingSummon& Pending : PendingSummons)
+		{
+			Locations.Add(Pending.Location);
+		}
+
+		Multicast_PlaySummonEffect(Locations, false);
+	}
+
+	return true;
+}
+
+void AMidBossCharacter::ChooseSummonSpots()
+{
+	PendingSummons.Reset();
+
+	// 설 수 있는 자리 후보를 방향마다 바깥 원과 안쪽 원에서 모은다. 벽 너머나 낭떠러지 밖은 뺀다.
+	constexpr int32 DirectionCount = 12;
+	constexpr float InnerRadiusRatio = 0.55f;
+	// 고른 자리끼리 이보다 가까우면 겹친 것으로 본다.
+	constexpr float MinSpotGap = 180.f;
+
+	struct FSummonSpot
+	{
+		FVector Location;
+		float Yaw;
+		bool bInner;
+		bool bUsed;
+	};
+
+	// 원을 종류 수로 나누고 반 칸 돌려서, 타깃을 보는 정면 줄에는 되도록 아무도 서지 않게 한다.
+	const float StepYaw = 360.f / SummonClasses.Num();
+	const float StartYaw = GetActorRotation().Yaw + StepYaw * 0.5f;
+
+	TArray<FSummonSpot> Spots;
+	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()))
+	{
+		FNavLocation NavStart;
+		const bool bHasNavStart = Nav->ProjectPointToNavigation(GetNavAgentLocation(), NavStart, INVALID_NAVEXTENT, &GetNavAgentPropertiesRef());
+
+		for (const bool bInner : { false, true })
+		{
+			for (int32 Index = 0; Index < DirectionCount; ++Index)
+			{
+				const float Yaw = StartYaw + 360.f * Index / DirectionCount;
+				const FVector Point = GetNavAgentLocation() + FRotator(0.f, Yaw, 0.f).Vector() * SummonRadius * (bInner ? InnerRadiusRatio : 1.f);
+
+				FVector NavHitLocation;
+				FNavLocation Ground;
+				if ((bHasNavStart && UNavigationSystemV1::NavigationRaycast(this, NavStart.Location, Point, NavHitLocation, {}, GetController()))
+					|| !Nav->ProjectPointToNavigation(Point, Ground, FVector(100.f, 100.f, 300.f)))
+				{
+					continue;
+				}
+
+				Spots.Add({ Ground.Location, Yaw, bInner, false });
+			}
+		}
+	}
+
+	for (int32 Index = 0; Index < SummonClasses.Num(); ++Index)
+	{
+		const TSubclassOf<AEnemyCharacter> SummonClass = SummonClasses[Index];
+		if (!SummonClass)
+		{
+			continue;
+		}
+
+		// 제 몫의 방향에 가장 가까운 빈자리를 고른다. 바깥 원이 먼저고, 벽 쪽이 막혔으면 열린 쪽으로 몰린다.
+		const float IdealYaw = StartYaw + StepYaw * Index;
+		FSummonSpot* Best = nullptr;
+		float BestScore = 0.f;
+		for (FSummonSpot& Spot : Spots)
+		{
+			const bool bCrowded = Spots.ContainsByPredicate([&Spot, MinSpotGap](const FSummonSpot& Other)
+			{
+				return Other.bUsed && FVector::Dist2D(Other.Location, Spot.Location) < MinSpotGap;
+			});
+			if (Spot.bUsed || bCrowded)
+			{
+				continue;
+			}
+
+			const float Score = FMath::Abs(FMath::FindDeltaAngleDegrees(IdealYaw, Spot.Yaw)) + (Spot.bInner ? 360.f : 0.f);
+			if (!Best || Score < BestScore)
+			{
+				Best = &Spot;
+				BestScore = Score;
+			}
+		}
+
+		if (Best)
+		{
+			Best->bUsed = true;
+			PendingSummons.Add({ SummonClass, Best->Location });
+		}
+	}
+}
+
+void AMidBossCharacter::DoSummon()
+{
+	Multicast_SetTelegraph(false, 0.f);
+
+	Summons.Reset();
+
+	const FRotator Facing(0.f, GetActorRotation().Yaw, 0.f);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	TArray<FVector_NetQuantize> SpawnedLocations;
+	for (const FPendingSummon& Pending : PendingSummons)
+	{
+		const float HalfHeight = Pending.Class.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (AEnemyCharacter* Summon = GetWorld()->SpawnActor<AEnemyCharacter>(Pending.Class, Pending.Location + FVector::UpVector * HalfHeight, Facing, Params))
+		{
+			Summon->OnDied.AddDynamic(this, &AMidBossCharacter::HandleSummonDied);
+			Summons.Add(Summon);
+			SpawnedLocations.Add(Pending.Location);
+		}
+	}
+
+	PendingSummons.Reset();
+
+	if (SummonSpawnEffect && !SpawnedLocations.IsEmpty())
+	{
+		Multicast_PlaySummonEffect(SpawnedLocations, true);
+	}
+
+	// 한 마리도 못 세웠으면 죽음 알림이 오지 않으므로 여기서 쿨타임을 건다. 안 걸면 쉬지 않고 소환만 시도한다.
+	if (Summons.IsEmpty())
+	{
+		SummonReadyTime = GetWorld()->GetTimeSeconds() + SummonCooldown;
+	}
+
+	GetWorldTimerManager().SetTimer(AttackEndTimer, FTimerDelegate::CreateUObject(this, &AMidBossCharacter::FinishAttack, false), FMath::Max(SummonRecoveryTime, KINDA_SMALL_NUMBER), false);
+}
+
+void AMidBossCharacter::Multicast_PlaySummonEffect_Implementation(const TArray<FVector_NetQuantize>& Locations, bool bSpawned)
+{
+	UNiagaraSystem* Effect = bSpawned ? SummonSpawnEffect : SummonSpotEffect;
+	const float Scale = bSpawned ? SummonSpawnEffectScale : SummonSpotEffectScale;
+	if (!Effect || IsDead())
+	{
+		return;
+	}
+
+	for (const FVector_NetQuantize& Location : Locations)
+	{
+		// 바닥과 겹쳐 깜빡이지 않게 살짝 띄운다.
+		UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, FVector(Location) + FVector(0.f, 0.f, 3.f), FRotator::ZeroRotator, FVector(Scale));
+		if (Component && !bSpawned)
+		{
+			SummonSpotComponents.Add(Component);
+		}
+	}
+}
+
+void AMidBossCharacter::HandleSummonDied(AEnemyCharacter* Enemy)
+{
+	// 마지막 한 마리가 죽은 순간부터 쿨타임을 센다.
+	if (CountLivingSummons() == 0)
+	{
+		SummonReadyTime = GetWorld()->GetTimeSeconds() + SummonCooldown;
+	}
+}
+
 void AMidBossCharacter::DoAttackHit()
 {
+	if (bSummoning)
+	{
+		DoSummon();
+		return;
+	}
+
 	if (!Patterns.IsValidIndex(CurrentPattern) || !Patterns[CurrentPattern].Hits.IsValidIndex(CurrentHit))
 	{
 		Super::DoAttackHit();
@@ -299,6 +535,17 @@ void AMidBossCharacter::HideAttackIndicator()
 {
 	DashIndicatorPattern = INDEX_NONE;
 
+	// 예비동작이 끝나는 자리(소환이 나타날 때, 끊겼을 때, 죽었을 때)라서 소환 예고도 여기서 멈춘다.
+	// 방출만 멈추면 남은 입자가 사그라든 뒤 컴포넌트가 스스로 사라진다.
+	for (UNiagaraComponent* Component : SummonSpotComponents)
+	{
+		if (IsValid(Component))
+		{
+			Component->Deactivate();
+		}
+	}
+	SummonSpotComponents.Reset();
+
 	// 다음 표시는 다시 몸에 붙어서 같이 돌아야 한다.
 	if (bDashIndicatorAnchored)
 	{
@@ -314,5 +561,7 @@ void AMidBossCharacter::HideAttackIndicator()
 void AMidBossCharacter::HandlePatternFinished(bool bInterrupted)
 {
 	GetWorldTimerManager().ClearTimer(LungeTimer);
+	bSummoning = false;
+	PendingSummons.Reset();
 	NextPatternTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(PatternIntervalMin, PatternIntervalMax);
 }
