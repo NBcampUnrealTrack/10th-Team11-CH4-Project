@@ -389,6 +389,38 @@ bool AEnemyCharacter::TryDisengage(const AActor* Target)
 	return StartDash(Away.RotateAngleAxis(SideAngle, FVector::UpVector), DisengageDistance, DisengageDuration, EEnemyDashKind::Backstep, MinDashDistance);
 }
 
+bool AEnemyCharacter::TryEvade(const AActor* Threat)
+{
+	// 휘두르는 쪽 정면 좌우 70도 안에 있어야 맞을 자리로 본다.
+	constexpr float ThreatConeCos = 0.342f;
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!HasAuthority() || EvadeChance <= 0.f || bDead || bAttacking || IsDashing() || !Threat || Now < NextEvadeTime || Now < StaggerEndTime)
+	{
+		return false;
+	}
+
+	const FVector Away = GetActorLocation() - Threat->GetActorLocation();
+	if (Away.Size2D() > EvadeRange || FVector::DotProduct(Threat->GetActorForwardVector().GetSafeNormal2D(), Away.GetSafeNormal2D()) < ThreatConeCos)
+	{
+		return false;
+	}
+
+	if (FMath::FRand() >= EvadeChance)
+	{
+		return false;
+	}
+
+	const float SideAngle = FMath::RandBool() ? DisengageSideAngle : -DisengageSideAngle;
+	if (!StartDash(Away.GetSafeNormal2D().RotateAngleAxis(SideAngle, FVector::UpVector), DisengageDistance, DisengageDuration, EEnemyDashKind::Backstep, MinDashDistance))
+	{
+		return false;
+	}
+
+	NextEvadeTime = Now + EvadeCooldown;
+	return true;
+}
+
 bool AEnemyCharacter::StartDash(const FVector& Direction, float Distance, float Duration, EEnemyDashKind Kind, float MinDistance)
 {
 	if (!HasAuthority() || bDead || IsDashing() || Distance <= 0.f || Duration <= 0.f)
@@ -522,9 +554,21 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 		bPoiseBroken = Poise <= 0.f;
 	}
 
-	const bool bStaggered = bPoiseBroken && !(bSuperArmorWhileAttacking && bAttacking) && Now >= NextStaggerTime;
+	// 경직 중의 재경직은 연쇄 한도 안에 온전한 경직 한 번이 들어갈 때만 받는다. 한도가 없으면 연타에 영구 경직이 된다.
+	const bool bHealthStagger = StaggerOnceHealthRatio > 0.f;
+	const bool bChained = !bHealthStagger && Now < StaggerEndTime && Now + StaggerDuration <= StaggerChainStartTime + MaxStaggerChainTime;
+	const bool bStaggered = bHealthStagger
+		? !bHealthStaggerUsed && Health <= MaxHealth * StaggerOnceHealthRatio
+		: bPoiseBroken && !(bSuperArmorWhileAttacking && bAttacking) && (bChained || Now >= NextStaggerTime);
 	if (bStaggered)
 	{
+		bHealthStaggerUsed = bHealthStagger;
+
+		if (!bChained)
+		{
+			StaggerChainStartTime = Now;
+		}
+
 		// 같은 프레임의 BT 요청은 우선순위가 높은 경직 브랜치가 이기므로 순서는 관례로만 지킨다.
 		if (EnemyController)
 		{
@@ -535,12 +579,14 @@ void AEnemyCharacter::ApplyHitReaction(AController* EventInstigator, AActor* Dam
 		// 넉백을 꺼 둔 경우에도 경직 중에 백스텝이 계속 미끄러지지 않게 먼저 멈춘다. 넉백이 새 대시를 걸 수 있는 것도 이 덕분이다.
 		StopDash();
 
-		if (KnockbackDistance > 0.f && Attacker)
+		// 연타마다 밀어내면 콤보 도중에 사거리 밖으로 나가므로 연쇄의 첫 타만 넉백한다.
+		if (KnockbackDistance > 0.f && Attacker && !bChained)
 		{
 			StartDash(GetActorLocation() - Attacker->GetActorLocation(), KnockbackDistance, KnockbackDuration, EEnemyDashKind::Knockback, 0.f);
 		}
 
-		NextStaggerTime = Now + StaggerDuration + StaggerCooldown;
+		StaggerEndTime = Now + StaggerDuration;
+		NextStaggerTime = StaggerEndTime + StaggerCooldown;
 	}
 
 	Multicast_PlayHitReact(bStaggered);
@@ -623,9 +669,9 @@ void AEnemyCharacter::HideAttackIndicator()
 	SetActorTickEnabled(false);
 }
 
-void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius, float HalfAngle, float HalfWidth, float Duration)
+void AEnemyCharacter::SetAttackIndicatorShape(float Radius, float HalfAngle, float HalfWidth)
 {
-	if (bDead || !AttackIndicatorDynamicMaterial)
+	if (!AttackIndicatorDynamicMaterial)
 	{
 		return;
 	}
@@ -646,6 +692,16 @@ void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius,
 	// 전방위는 코사인 최솟값보다 작게 줘서 바로 뒤쪽에 틈이 생기지 않게 한다.
 	const float CosHalfAngle = HalfAngle >= 180.f ? -2.f : FMath::Cos(FMath::DegreesToRadians(HalfAngle));
 	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorCosHalfAngleParameter, CosHalfAngle);
+}
+
+void AEnemyCharacter::Multicast_ShowAttackIndicator_Implementation(float Radius, float HalfAngle, float HalfWidth, float Duration)
+{
+	if (bDead || !AttackIndicatorDynamicMaterial)
+	{
+		return;
+	}
+
+	SetAttackIndicatorShape(Radius, HalfAngle, HalfWidth);
 	AttackIndicatorDynamicMaterial->SetScalarParameterValue(IndicatorFillParameter, 0.f);
 
 	IndicatorStartTime = GetWorld()->GetTimeSeconds();
