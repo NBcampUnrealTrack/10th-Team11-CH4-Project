@@ -20,6 +20,7 @@
 #include "Component/TGEquipmentComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/BoxComponent.h"
 #include "Camera/CameraShakeBase.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "NiagaraFunctionLibrary.h"
@@ -44,6 +45,19 @@ ATGPlayerCharacter::ATGPlayerCharacter()
 void ATGPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 블루프린트에 배치한 검 충돌 박스 찾기
+	TArray<UBoxComponent*> BoxComponents;
+	GetComponents<UBoxComponent>(BoxComponents);
+
+	for (UBoxComponent* Box : BoxComponents)
+	{
+		if (Box->GetFName() == TEXT("Sword_Box"))
+		{
+			SwordBox = Box;
+			break;
+		}
+	}
 
 	UE_LOG(LogTemp, Warning, TEXT("[PlayerCharacter] BeginPlay 실행"));
 	UpdateComboMontage();
@@ -2048,36 +2062,49 @@ int32 ATGPlayerCharacter::ApplyBasicAttack()
 {
 	UE_LOG(LogTemp, Warning, TEXT("[BasicAttack] Function Called"));
 
-	// 캐릭터 전방의 공격 판정 위치 계산
-	const FVector AttackLocation =
-		GetActorLocation() + GetActorForwardVector() * BasicAttackRange * 0.5f;
+	// 검 충돌 박스를 이용한 공격 판정
+	if (!SwordBox)
+	{
+		return 0;
+	}
 
-	// 공격 범위 설정
-	const float AttackRadius = BasicAttackRange * 0.5f;
+	// 검 공격 범위의 월드 바운드
+	const FBox SwordBounds = SwordBox->Bounds.GetBox();
 
-	// 공격 범위에 들어온 액터 검색
-	TArray<FOverlapResult> OverlapResults;
+	TArray<AActor*> HitActors;
 
-	FCollisionQueryParams QueryParams;
-	QueryParams.AddIgnoredActor(this);
+	// 월드에 존재하는 액터들의 위치와 크기 비교
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Candidate = *It;
 
-	GetWorld()->OverlapMultiByChannel(
-		OverlapResults,
-		AttackLocation,
-		FQuat::Identity,
-		ECC_Pawn,
-		FCollisionShape::MakeSphere(AttackRadius),
-		QueryParams
-	);
-	DrawDebugSphere(GetWorld(), AttackLocation, AttackRadius, 16, FColor::Red, false, 1.f);
+		if (!Candidate || Candidate == this)
+		{
+			continue;
+		}
+
+		FVector ActorOrigin;
+		FVector ActorExtent;
+
+		Candidate->GetActorBounds(false, ActorOrigin, ActorExtent);
+
+		const FBox ActorBounds(
+			ActorOrigin - ActorExtent,
+			ActorOrigin + ActorExtent
+		);
+
+		if (SwordBounds.Intersect(ActorBounds))
+		{
+			HitActors.Add(Candidate);
+		}
+	}
+
 	// 이미 데미지를 적용한 대상 목록
 	TSet<AActor*> DamagedActors;
 
 	// 검색된 대상에게 데미지 적용
-	for (const FOverlapResult& OverlapResult : OverlapResults)
+	for (AActor* HitActor : HitActors)
 	{
-		AActor* HitActor = OverlapResult.GetActor();
-
 		// 대상이 없거나 이미 공격한 대상이면 건너뛰기
 		if (!HitActor || DamagedActors.Contains(HitActor))
 		{

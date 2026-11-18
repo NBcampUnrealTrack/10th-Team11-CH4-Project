@@ -11,6 +11,7 @@ class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
 class UTGEquipmentComponent;
+class UBoxComponent;
 // 체력 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
@@ -409,6 +410,10 @@ public:
 	// 기본 공격 진행 여부
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsAttacking = false;
+
+	// 검 충돌 판정 박스
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	TObjectPtr<UBoxComponent> SwordBox;
 
 	// 기본 공격 판정 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
