@@ -106,10 +106,12 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void DoAttackHit() override;
 
-	// 고른 패턴의 타격들 중 가장 넓은 반경과 각도를 그린다.
+	// 고른 패턴의 타격들 중 가장 넓은 반경과 각도를 그린다. 돌진 패턴은 발밑에서 돌진 끝의 베기가 닿는 곳까지 직사각형으로 그린다.
 	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const override;
+	virtual void HideAttackIndicator() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MidBoss")
 	TArray<FMidBossPattern> Patterns;
@@ -125,8 +127,24 @@ private:
 	int32 ChoosePattern(const AActor* Target) const;
 	void StartLunge();
 
+	// 타깃이 지금 자리에 있을 때 돌진할 거리. StartLunge와 범위 표시가 같이 쓴다.
+	float GetLungeDistance(const FMidBossPattern& Pattern, const AActor* Target) const;
+	bool GetDashIndicatorShape(int32 PatternIndex, const AActor* Target, float& OutLength, float& OutHalfWidth) const;
+
+	// 돌진 거리는 출발할 때 타깃 위치로 정해지므로, 출발 전까지 각 머신이 타깃을 따라 표시 길이를 다시 잰다.
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_TrackDashIndicator(AActor* Target, uint8 PatternIndex, float DashDelay);
+
+	// 돌진하는 몸을 따라 표시가 밀려가지 않게 출발 순간의 자리에 세워 둔다.
+	void AnchorDashIndicator();
+
 	UFUNCTION()
 	void HandlePatternFinished(bool bInterrupted);
+
+	TWeakObjectPtr<AActor> DashIndicatorTarget;
+	int32 DashIndicatorPattern = INDEX_NONE;
+	double DashIndicatorAnchorTime = 0.0;
+	bool bDashIndicatorAnchored = false;
 
 	TArray<double> PatternReadyTimes;
 	double NextPatternTime = 0.0;
