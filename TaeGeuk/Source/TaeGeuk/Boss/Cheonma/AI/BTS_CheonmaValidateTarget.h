@@ -5,19 +5,17 @@
 #include "BehaviorTree/BTService.h"
 #include "BTS_CheonmaValidateTarget.generated.h"
 
-class AAIController;
-class UBlackboardComponent;
-
 /**
- * 천마 AI 타겟 관리 Service
+ * 천마 AI 사망 타겟 검증 Service
  *
- * 1. 현재 타겟의 사망 여부 검사
- * 2. 사망한 타겟 제거
- * 3. 실행 중인 스킬 중단
- * 4. 살아 있는 플레이어 재탐색
- * 5. Blackboard TargetActor 재등록
+ * 기능
+ * 1. Blackboard의 TargetActor 확인
+ * 2. 플레이어 사망 여부 확인
+ * 3. 사망한 플레이어 타겟 제거
+ * 4. 기존 추적 위치 제거
+ * 5. 현재 스킬 및 AI 이동 중단
  *
- * BT_Cheonma의 MainSelector에서 사용한다.
+ * BT_Cheonma의 MainSelector에 추가한다.
  */
 UCLASS()
 class TAEGEUK_API UBTS_CheonmaValidateTarget
@@ -26,10 +24,12 @@ class TAEGEUK_API UBTS_CheonmaValidateTarget
 	GENERATED_BODY()
 
 public:
-
 	UBTS_CheonmaValidateTarget();
 
 protected:
+	// ==========================================
+	// BT Service Tick
+	// ==========================================
 
 	virtual void TickNode(
 		UBehaviorTreeComponent& OwnerComp,
@@ -38,39 +38,14 @@ protected:
 	) override;
 
 	// ==========================================
-	// Blackboard
+	// Blackboard 설정
 	// ==========================================
 
+	// 현재 공격 대상
 	UPROPERTY(EditAnywhere, Category = "Cheonma|AI")
 	FName TargetActorKeyName = TEXT("TargetActor");
 
+	// 현재 추적 목적지
 	UPROPERTY(EditAnywhere, Category = "Cheonma|AI")
 	FName TargetLocationKeyName = TEXT("TargetLocation");
-
-	// ==========================================
-	// 타겟 재탐색
-	// ==========================================
-
-	// 재탐색할 최대 거리 (cm)
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Cheonma|AI|Target Recovery",
-		meta = (ClampMin = "100.0")
-	)
-	float DetectionRadius = 5000.0f;
-
-	// 벽 너머 플레이어 탐지 방지
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Cheonma|AI|Target Recovery"
-	)
-	bool bRequireLineOfSight = true;
-
-private:
-
-	// 현재 타겟이 없다면 주변의 살아 있는 플레이어 탐색
-	void TryAcquireTarget(
-		AAIController* AI,
-		UBlackboardComponent* Blackboard
-	);
 };
