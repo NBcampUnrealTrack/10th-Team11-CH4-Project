@@ -140,7 +140,7 @@ protected:
 
 	// 쿠나이 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float KunaiCooldown = 5.f;
+	float KunaiCooldown = 6.f;
 
 	// 각성 자원 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -256,7 +256,7 @@ protected:
 	float HealDuration = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
-	float HealCooldown = 20.f;
+	float HealCooldown = 15.f;
 
 	// 호리병 사용 상태
 	bool bIsHealing = false;
