@@ -132,6 +132,9 @@ public:
 	// 확률로 타깃 반대쪽 대각선 뒤로 백스텝한다. 시작했으면 true.
 	bool TryDisengage(const AActor* Target);
 
+	// Threat가 이쪽을 보고 휘두르기 시작했을 때 확률로 백스텝해 피한다. 공격, 대시, 경직 중에는 피하지 않는다. 시작했으면 true.
+	bool TryEvade(const AActor* Threat);
+
 	bool IsDashing() const { return CurrentDashKind != EEnemyDashKind::None; }
 
 	// 타깃이 RetreatDistance 안으로 파고들었고 지금 물러날 수 있는 상태인지. 공격이나 대시 중에는 물러나지 않는다.
@@ -339,6 +342,19 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
 	TObjectPtr<UAnimMontage> BackstepMontage;
 
+	// 노리던 타깃이 이쪽을 보고 휘두르기 시작할 때 백스텝으로 피할 확률. 0이면 피하지 않는다.
+	// 빠지는 거리, 시간, 각도, 몽타주는 Disengage 값을 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EvadeChance = 0.f;
+
+	// 타깃이 이 거리 안에서 휘두를 때만 피한다. 플레이어 공격이 닿는 거리보다 조금 길게 둔다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade")
+	float EvadeRange = 330.f;
+
+	// 한 번 피한 뒤 다시 피하기까지(초). 짧으면 때릴 수가 없다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade")
+	float EvadeCooldown = 4.f;
+
 	// 0 이하면 매 타격마다 경직된다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	float MaxPoise = 0.f;
@@ -484,6 +500,7 @@ private:
 
 	double NextEngageTime = 0.0;
 	double NextRetreatTime = 0.0;
+	double NextEvadeTime = 0.0;
 	double NextStaggerTime = 0.0;
 	double StaggerEndTime = 0.0;
 	double StaggerChainStartTime = 0.0;

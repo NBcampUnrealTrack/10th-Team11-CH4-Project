@@ -389,6 +389,38 @@ bool AEnemyCharacter::TryDisengage(const AActor* Target)
 	return StartDash(Away.RotateAngleAxis(SideAngle, FVector::UpVector), DisengageDistance, DisengageDuration, EEnemyDashKind::Backstep, MinDashDistance);
 }
 
+bool AEnemyCharacter::TryEvade(const AActor* Threat)
+{
+	// 휘두르는 쪽 정면 좌우 70도 안에 있어야 맞을 자리로 본다.
+	constexpr float ThreatConeCos = 0.342f;
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!HasAuthority() || EvadeChance <= 0.f || bDead || bAttacking || IsDashing() || !Threat || Now < NextEvadeTime || Now < StaggerEndTime)
+	{
+		return false;
+	}
+
+	const FVector Away = GetActorLocation() - Threat->GetActorLocation();
+	if (Away.Size2D() > EvadeRange || FVector::DotProduct(Threat->GetActorForwardVector().GetSafeNormal2D(), Away.GetSafeNormal2D()) < ThreatConeCos)
+	{
+		return false;
+	}
+
+	if (FMath::FRand() >= EvadeChance)
+	{
+		return false;
+	}
+
+	const float SideAngle = FMath::RandBool() ? DisengageSideAngle : -DisengageSideAngle;
+	if (!StartDash(Away.GetSafeNormal2D().RotateAngleAxis(SideAngle, FVector::UpVector), DisengageDistance, DisengageDuration, EEnemyDashKind::Backstep, MinDashDistance))
+	{
+		return false;
+	}
+
+	NextEvadeTime = Now + EvadeCooldown;
+	return true;
+}
+
 bool AEnemyCharacter::StartDash(const FVector& Direction, float Distance, float Duration, EEnemyDashKind Kind, float MinDistance)
 {
 	if (!HasAuthority() || bDead || IsDashing() || Distance <= 0.f || Duration <= 0.f)
