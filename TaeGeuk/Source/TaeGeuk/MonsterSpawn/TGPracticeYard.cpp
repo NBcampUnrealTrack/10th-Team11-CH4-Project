@@ -1,7 +1,8 @@
-﻿#include "MonsterSpawn/TGPracticeYard.h"
+#include "MonsterSpawn/TGPracticeYard.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -98,6 +99,10 @@ ATGPracticeYard::ATGPracticeYard()
 	Elder->SetSkeletalMeshAsset(Monk.Object);
 	Elder->SetAnimInstanceClass(Idle.Class);
 	QuestTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(TEXT("/Game/Taegeuk/Quest/DT_HuntQuests.DT_HuntQuests")));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnimation(TEXT("/Game/_ThirdParty/Maps/Village/Meshes/Scarecrow/SkeletalMeshes/AS_Scarecrow_Attack180.AS_Scarecrow_Attack180"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnimation(TEXT("/Game/_ThirdParty/Maps/Village/Meshes/Scarecrow/SkeletalMeshes/AS_Scarecrow_HitReact.AS_Scarecrow_HitReact"));
+	TrainingAttackAnimation = AttackAnimation.Object;
+	TrainingHitAnimation = HitAnimation.Object;
 }
 
 void ATGPracticeYard::BeginPlay()
@@ -233,6 +238,11 @@ void ATGPracticeYard::UpdateTrainingArm(float Yaw)
 
 void ATGPracticeYard::OnTrainingAttackStarted_Implementation(bool bParryLesson)
 {
+	if (TrainingAttackAnimation)
+	{
+		GetMesh()->PlayAnimation(TrainingAttackAnimation, false);
+		return;
+	}
 	if (TrainingAttackMontage) { PlayAnimMontage(TrainingAttackMontage); }
 }
 
@@ -244,6 +254,12 @@ void ATGPracticeYard::OnTrainingAttackEnded_Implementation()
 
 void ATGPracticeYard::OnTrainingHit_Implementation()
 {
+	if (IsActive(Practice::Parry) || IsActive(Practice::Dodge)) { return; }
+	if (TrainingHitAnimation)
+	{
+		GetMesh()->PlayAnimation(TrainingHitAnimation, false);
+		return;
+	}
 	if (TrainingHitMontage) { PlayAnimMontage(TrainingHitMontage); }
 }
 
@@ -348,7 +364,6 @@ void ATGPracticeYard::TrainDefense(ATGPlayerCharacter& Player, FName Id, float D
 		Target->OnTrainingDefenseResolved(&Player, bSuccess, bParry);
 		if (bSuccess)
 		{
-			if (bParry) { Target->OnTrainingHit(); }
 			History->RecordPracticeAction(Id);
 			ResetDefenseAttack();
 			return;
@@ -360,11 +375,13 @@ void ATGPracticeYard::TrainDefense(ATGPlayerCharacter& Player, FName Id, float D
 float ATGPracticeYard::TakeDamage(float Damage, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer)
 {
 	ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(Causer);
-	if (!IsActive(Practice::Combo) || !Player || Player->GetController() != InstigatorController || !Player->bIsAttacking || Damage <= 0.f)
+	if (!Player || Player->GetController() != InstigatorController || Damage <= 0.f)
 	{
 		return 0.f;
 	}
+	if (IsActive(Practice::Parry) || IsActive(Practice::Dodge)) { return 0.f; }
 	OnTrainingHit();
+	if (!IsActive(Practice::Combo) || !Player->bIsAttacking) { return Damage; }
 	UAnimInstance* Anim = Player->GetMesh()->GetAnimInstance();
 	FAnimMontageInstance* Attack = Anim ? Anim->GetActiveInstanceForMontage(Player->BasicAttackMontage) : nullptr;
 	if (!Attack)

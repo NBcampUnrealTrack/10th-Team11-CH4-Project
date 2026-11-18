@@ -11,6 +11,7 @@ class UAnimMontage;
 class USoundBase;
 class ATGKunaiProjectile;
 class UTGEquipmentComponent;
+class UBoxComponent;
 // 체력 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
@@ -301,7 +302,9 @@ public:
 	// 2초 이내 재회피 스테미나 소모량
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float RepeatedDodgeStaminaCost = 40.f;
-
+	// 랜덤 데미지용
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
+	float RandomDamageValue = 0.1f;
 	// 현재 체력
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	float CurrentHealth = 100.f;
@@ -410,6 +413,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	bool bIsAttacking = false;
 
+	// 검 충돌 판정 박스
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
+	TObjectPtr<UBoxComponent> SwordBox;
+
 	// 기본 공격 판정 거리
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Combat")
 	float BasicAttackRange = 300.f;
@@ -424,7 +431,7 @@ public:
 
 	// 현재 최종 공격력 반환
 	float GetCurrentAttackPower() const;
-
+	float GetRandomizedDamage(float BaseDamage) const;
 	// 현재 스테미나
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Combat")
 	float CurrentStamina = 100.f;
@@ -505,7 +512,7 @@ public:
 
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
-	int32 ApplyBasicAttack();
+	int32 ApplyBasicAttack(float DamageScale = 1.f);
 
 	// 기 충전
 	void AddQi(float Amount);

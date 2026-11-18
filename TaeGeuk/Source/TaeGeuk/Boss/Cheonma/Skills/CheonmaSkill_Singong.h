@@ -6,69 +6,145 @@
 #include "TimerManager.h"
 #include "CheonmaSkill_Singong.generated.h"
 
-// 천마신공: 3연타 근접 공격
-// 1타 0.8초 / 2타 2.4초 / 3타 3.2초
-// 각 타격 직전 플레이어 방향으로 회전 보정
-// 마지막 타격은 강한 넉백과 넘어짐 적용
-// 1페이즈 권법 / 2페이즈 검 몽타주 사용
+class ACharacter;
+class AActor;
+class UAnimMontage;
+class UCharacterMovementComponent;
+
+/**
+ * 천마신공
+ *
+ * 앞으로 전진하면서 3연타 공격을 수행한다.
+ *
+ * [공격 시간]
+ * 1타 : 0.8초
+ * 2타 : 2.4초
+ * 3타 : 3.2초
+ *
+ * [이동 방식]
+ * 애니메이션 Root Motion으로 전진한다.
+ * RootMotionTranslationScale을 이용하여 전진 거리를 조절한다.
+ *
+ * [주의]
+ * SetActorLocation으로 위치를 강제 변경하지 않는다.
+ * 위치 저장 후 복귀하는 로직을 사용하지 않는다.
+ */
 UCLASS()
 class TAEGEUK_API UCheonmaSkill_Singong : public UCheonmaSkill
 {
 	GENERATED_BODY()
 
 public:
+
 	UCheonmaSkill_Singong();
 
-	// 현재 무기 상태에 맞는 몽타주 반환
 	virtual UAnimMontage* GetMontage() const override;
 
-	// 스킬 초기화
 	virtual void InitializeSkill() override;
 
 protected:
-	// 스킬 발동
+
 	virtual void OnActivated() override;
 
-	// ===== 애니메이션 =====
+	// ==========================================
+	// Animation
+	// ==========================================
 
-	// 2페이즈 검 몽타주
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	TObjectPtr<UAnimMontage> SwordMontage;
+	// 2페이즈 발검 상태에서 사용할 몽타주
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Animation"
+	)
+	TObjectPtr<UAnimMontage> SwordMontage = nullptr;
 
-	// ===== 공격 설정 =====
+	// ==========================================
+	// Combat
+	// ==========================================
 
-	// 각 타격까지의 상대 시간
-	// 실제 타격: 0.8 / 2.4 / 3.2초
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	// 각 공격 사이의 시간 간격
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat"
+	)
 	TArray<float> HitIntervals;
 
 	// 공격 반경
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	float HitRadius = 250.f;
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat",
+		meta = (ClampMin = "0.0")
+	)
+	float HitRadius = 250.0f;
 
-	// 전방 공격 판정 반각
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	float HitHalfAngle = 60.f;
+	// 부채꼴 공격의 절반 각도
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat",
+		meta = (ClampMin = "0.0", ClampMax = "180.0")
+	)
+	float HitHalfAngle = 60.0f;
 
-	// 타격당 데미지
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	float DamagePerHit = 15.f;
+	// 타격당 피해량
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat",
+		meta = (ClampMin = "0.0")
+	)
+	float DamagePerHit = 15.0f;
 
 	// 일반 타격 넉백
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	float KnockbackStrength = 150.f;
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat",
+		meta = (ClampMin = "0.0")
+	)
+	float KnockbackStrength = 150.0f;
 
 	// 마지막 타격 넉백
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
-	float FinalKnockbackStrength = 800.f;
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat",
+		meta = (ClampMin = "0.0")
+	)
+	float FinalKnockbackStrength = 800.0f;
 
-	// 마지막 타격의 피해 타입
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong")
+	// 마지막 타격 데미지 타입
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Combat"
+	)
 	TSubclassOf<UDamageType> FinalHitDamageType;
 
-	// ===== 플레이어 방향 보정 =====
+	// ==========================================
+	// Root Motion
+	// ==========================================
 
-	// 타격 직전에 플레이어를 추적하는 시간
+	/**
+	 * 천마신공 전진 이동 배율
+	 *
+	 * 0.5 = 애니메이션 이동량 50%
+	 * 1.0 = 애니메이션 이동량 100%
+	 * 1.5 = 애니메이션 이동량 150%
+	 * 2.0 = 애니메이션 이동량 200%
+	 * 3.0 = 애니메이션 이동량 300%
+	 *
+	 * 기본값 : 1.5
+	 * 최대값 : 3.0
+	 *
+	 * 실제 이동량은 충돌 및 애니메이션에 따라 달라진다.
+	 */
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|RootMotion",
+		meta = (ClampMin = "0.0", ClampMax = "3.0")
+	)
+	float RootMotionTranslationScale = 1.5f;
+
+	// ==========================================
+	// Tracking
+	// ==========================================
+
+	// 타격 직전 플레이어를 추적하는 시간
 	UPROPERTY(
 		EditAnywhere,
 		Category = "Cheonma|Singong|Tracking",
@@ -76,15 +152,15 @@ protected:
 	)
 	float AimDuration = 0.3f;
 
-	// 초당 최대 회전 각도
+	// 플레이어를 향한 회전 속도
 	UPROPERTY(
 		EditAnywhere,
 		Category = "Cheonma|Singong|Tracking",
 		meta = (ClampMin = "0.0")
 	)
-	float RotationSpeed = 240.f;
+	float RotationSpeed = 240.0f;
 
-	// 회전 갱신 주기
+	// 타겟 방향 갱신 간격
 	UPROPERTY(
 		EditAnywhere,
 		Category = "Cheonma|Singong|Tracking",
@@ -93,35 +169,73 @@ protected:
 	float AimUpdateInterval = 0.02f;
 
 	// Blackboard 타겟 키
-	UPROPERTY(EditAnywhere, Category = "Cheonma|Singong|Tracking")
+	UPROPERTY(
+		EditAnywhere,
+		Category = "Cheonma|Singong|Tracking"
+	)
 	FName TargetActorKey = TEXT("TargetActor");
 
 private:
-	// 다음 타격 예약
+
+	// ==========================================
+	// 공격
+	// ==========================================
+
 	void ScheduleNextHit(int32 HitIndex);
 
-	// 방향 보정 시작
-	void StartAim();
-
-	// 플레이어 방향으로 회전
-	void UpdateAim();
-
-	// 방향 보정 종료
-	void StopAim();
-
-	// Blackboard에서 타겟 가져오기
-	AActor* GetAimTarget() const;
-
-	// 실제 타격
 	void DoHit(int32 HitIndex);
 
+	// ==========================================
+	// 타겟 추적
+	// ==========================================
+
+	void StartAim();
+
+	void UpdateAim();
+
+	void StopAim();
+
+	AActor* GetAimTarget() const;
+
+	// ==========================================
+	// Root Motion 제어
+	// ==========================================
+
+	void BeginControlledRootMotion();
+
+	void RestoreMovementSettings();
+
+	// ==========================================
 	// 스킬 종료 이벤트
+	// ==========================================
+
 	UFUNCTION()
 	void HandleSkillFinished(
 		ECheonmaSkill FinishedSkill,
 		bool bInterrupted
 	);
 
-	// 방향 보정용 반복 타이머
+	// ==========================================
+	// 내부 상태
+	// ==========================================
+
 	FTimerHandle AimTimerHandle;
+
+	float LastAimUpdateTime = 0.0f;
+
+	// 스킬 이전 설정 백업
+	TWeakObjectPtr<ACharacter> MovementOwner;
+
+	float SavedRootMotionScale = 1.0f;
+
+	bool bSavedOrientRotationToMovement = false;
+
+	bool bSavedUseControllerDesiredRotation = false;
+
+	bool bSavedUseControllerRotationYaw = false;
+
+	bool bMovementSettingsSaved = false;
+
+	// 이동 거리 확인용
+	FVector StartLocation = FVector::ZeroVector;
 };
