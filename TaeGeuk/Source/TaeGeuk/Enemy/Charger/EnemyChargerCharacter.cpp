@@ -30,6 +30,9 @@ AEnemyChargerCharacter::AEnemyChargerCharacter()
 	// 기를 모으거나 달리는 중에 맞아도 끊기지 않는다.
 	bSuperArmorWhileAttacking = true;
 
+	// 평소에는 맞아도 버티고, 체력이 절반이 되는 순간에만 한 번 휘청인다.
+	StaggerOnceHealthRatio = 0.5f;
+
 	SetEnemyTypeTag(TEXT("Armored"));
 
 	GetCharacterMovement()->MaxWalkSpeed = 250.f;
