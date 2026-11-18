@@ -1463,9 +1463,20 @@ void ATGPlayerCharacter::OnHealMontageEnded(UAnimMontage* Montage, bool bInterru
 	{
 		GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed;
 	}
+
 	if (GourdMesh)
 	{
 		GourdMesh->SetVisibility(false);
+	}
+
+	if (bInterrupted)
+	{
+		// 쿨타임 환급
+		HealCooldownRemainingTime = 0.f;
+
+		// 진행 중인 회복 중단
+		bIsHealing = false;
+		HealElapsedTime = 0.f;
 	}
 }
 // 플레이어 피해 처리
@@ -2103,15 +2114,6 @@ int32 ATGPlayerCharacter::ApplyBasicAttack(float DamageScale)
 			HitActors.Add(Candidate);
 		}
 	}
-
-	GetWorld()->OverlapMultiByChannel(
-		OverlapResults,
-		AttackLocation,
-		FQuat::Identity,
-		ECC_Pawn,
-		FCollisionShape::MakeSphere(AttackRadius),
-		QueryParams
-	);
 
 	// 이미 데미지를 적용한 대상 목록
 	TSet<AActor*> DamagedActors;
