@@ -119,13 +119,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MidBoss")
 	TArray<FMidBossPattern> Patterns;
 
-	// 타깃이 멀리 있을 때 여기 적은 종류를 한 마리씩 불러낸다. 비워 두면 소환하지 않는다.
+	// 여기 적은 종류를 한 마리씩 불러낸다. 비워 두면 소환하지 않는다.
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
 	TArray<TSubclassOf<AEnemyCharacter>> SummonClasses;
 
-	// 타깃이 이 거리보다 멀어야 소환한다.
+	// 타깃이 이 거리보다 멀어야 소환한다. 0이면 거리와 상관없이 쓴다.
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
-	float SummonMinTargetDistance = 700.f;
+	float SummonMinTargetDistance = 0.f;
 
 	// 중간보스에서 이만큼 떨어진 원 위에 같은 간격으로 세워서 서로 겹치지 않게 한다.
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
@@ -140,7 +140,7 @@ protected:
 
 	// 불러낸 적이 전부 죽은 뒤 다시 소환하기까지(초). 한 마리라도 살아 있으면 소환하지 않는다.
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
-	float SummonCooldown = 30.f;
+	float SummonCooldown = 20.f;
 
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
 	TObjectPtr<UAnimMontage> SummonMontage;
@@ -159,6 +159,47 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "MidBoss|Summon")
 	float SummonSpawnEffectScale = 1.f;
+
+	// 등장 연출. 나타난 자리에서 회오리가 솟고 그 안에서 몸이 드러난다. 메시를 비워 두면 연출 없이 바로 나온다.
+	// 메시는 바닥이 원점이고 높이가 100인 깔때기다. 무늬와 사그라짐은 머티리얼이 켠 시각과 끈 시각(커스텀 프리미티브 데이터 0, 1)으로 그린다.
+	UPROPERTY(VisibleAnywhere, Category = "MidBoss|Entrance")
+	TObjectPtr<UStaticMeshComponent> EntranceVortexInner;
+
+	// 안쪽보다 넓고 느리게 도는 겉 겹.
+	UPROPERTY(VisibleAnywhere, Category = "MidBoss|Entrance")
+	TObjectPtr<UStaticMeshComponent> EntranceVortexOuter;
+
+	// 다 솟았을 때의 높이(cm).
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceVortexHeight = 900.f;
+
+	// 안쪽 겹의 가로 배율. 겉 겹은 이보다 넓다.
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceVortexWidth = 2.2f;
+
+	// 바닥에서 끝까지 솟는 데 걸리는 시간(초).
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceRiseTime = 0.35f;
+
+	// 회오리가 시작되고 몸이 드러날 때까지(초). 그때까지는 움직이지도 공격하지도 않는다.
+	// EntranceDuration과 같게 두면 회오리가 걷히는 한가운데에서 나온다.
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceRevealTime = 2.f;
+
+	// 회오리가 흩어지기 시작하는 시각(초).
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceDuration = 2.f;
+
+	// 도는 속도(도/초).
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceSpinSpeed = 540.f;
+
+	// 몸이 드러나는 순간 발밑에서 터뜨린다.
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	TObjectPtr<UNiagaraSystem> EntranceRevealEffect;
+
+	UPROPERTY(EditAnywhere, Category = "MidBoss|Entrance")
+	float EntranceRevealEffectScale = 1.f;
 
 	// 패턴이 끝난 뒤 다음 패턴까지 쉬는 시간(초). 범위 안에서 랜덤.
 	UPROPERTY(EditAnywhere, Category = "MidBoss")
@@ -212,6 +253,15 @@ private:
 
 	UFUNCTION()
 	void HandleSummonDied(AEnemyCharacter* Enemy);
+
+	void StartEntrance();
+	void UpdateEntrance();
+
+	FTimerHandle EntranceTimer;
+	double EntranceStartTime = 0.0;
+	bool bEntering = false;
+	bool bEntranceRevealed = false;
+	bool bEntranceFading = false;
 
 	TArray<TWeakObjectPtr<AEnemyCharacter>> Summons;
 	double SummonReadyTime = 0.0;

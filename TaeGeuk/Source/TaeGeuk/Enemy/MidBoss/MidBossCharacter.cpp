@@ -3,6 +3,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -18,6 +19,23 @@ AMidBossCharacter::AMidBossCharacter()
 	bSuperArmorWhileAttacking = true;
 
 	SetEnemyTypeTag(TEXT("MiniBoss"));
+
+	// 회오리는 나타난 자리에 남아야 해서 몸을 따라가지 않게 한다.
+	const auto MakeVortex = [this](const TCHAR* Name)
+	{
+		UStaticMeshComponent* Vortex = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Vortex->SetupAttachment(RootComponent);
+		Vortex->SetUsingAbsoluteLocation(true);
+		Vortex->SetUsingAbsoluteRotation(true);
+		Vortex->SetUsingAbsoluteScale(true);
+		Vortex->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Vortex->SetCanEverAffectNavigation(false);
+		Vortex->SetCastShadow(false);
+		Vortex->SetVisibility(false);
+		return Vortex;
+	};
+	EntranceVortexInner = MakeVortex(TEXT("EntranceVortexInner"));
+	EntranceVortexOuter = MakeVortex(TEXT("EntranceVortexOuter"));
 }
 
 void AMidBossCharacter::BeginPlay()
@@ -26,6 +44,11 @@ void AMidBossCharacter::BeginPlay()
 
 	PatternReadyTimes.Init(0.0, Patterns.Num());
 	OnAttackFinished.AddDynamic(this, &AMidBossCharacter::HandlePatternFinished);
+
+	if (EntranceVortexInner->GetStaticMesh())
+	{
+		StartEntrance();
+	}
 }
 
 bool AMidBossCharacter::IsPatternReady(int32 PatternIndex, const AActor* Target) const
@@ -57,7 +80,7 @@ FName AMidBossCharacter::GetCurrentPatternName() const
 
 bool AMidBossCharacter::CanAttack(const AActor* Target) const
 {
-	if (IsDead() || IsAttacking() || IsDashing() || !Target || GetWorld()->GetTimeSeconds() < NextPatternTime)
+	if (IsDead() || IsAttacking() || IsDashing() || !Target || GetWorld()->GetTimeSeconds() < NextPatternTime || (bEntering && !bEntranceRevealed))
 	{
 		return false;
 	}
@@ -118,7 +141,7 @@ bool AMidBossCharacter::TryAttack(AActor* Target)
 		return false;
 	}
 
-	// 멀리 있는 타깃에게는 돌진보다 소환이 먼저다.
+	// 쓸 수 있으면 소환이 다른 패턴보다 먼저다.
 	if (CanSummon(Target))
 	{
 		return StartSummon(Target);
@@ -564,4 +587,80 @@ void AMidBossCharacter::HandlePatternFinished(bool bInterrupted)
 	bSummoning = false;
 	PendingSummons.Reset();
 	NextPatternTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(PatternIntervalMin, PatternIntervalMax);
+}
+
+void AMidBossCharacter::StartEntrance()
+{
+	bEntering = true;
+	bEntranceRevealed = false;
+	bEntranceFading = false;
+	EntranceStartTime = GetWorld()->GetTimeSeconds();
+
+	// 자식 컴포넌트를 끄고 켜는 데 쓰는 Visibility는 건드리지 않게 HiddenInGame으로 몸과 칼을 숨긴다.
+	GetMesh()->SetHiddenInGame(true, true);
+
+	const FVector Feet = GetActorLocation() - FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	for (UStaticMeshComponent* Vortex : { EntranceVortexInner.Get(), EntranceVortexOuter.Get() })
+	{
+		Vortex->SetWorldLocation(Feet);
+		// 끈 시각이 켠 시각보다 앞이면 머티리얼은 아직 꺼지지 않은 것으로 본다.
+		Vortex->SetCustomPrimitiveDataFloat(0, EntranceStartTime);
+		Vortex->SetCustomPrimitiveDataFloat(1, 0.f);
+		Vortex->SetVisibility(true);
+	}
+
+	if (HasAuthority())
+	{
+		GetCharacterMovement()->DisableMovement();
+	}
+
+	// 액터 틱은 돌진할 때만 켜지므로 연출은 타이머로 매 프레임 돌린다.
+	GetWorldTimerManager().SetTimer(EntranceTimer, this, &AMidBossCharacter::UpdateEntrance, 1.f / 120.f, true);
+	UpdateEntrance();
+}
+
+void AMidBossCharacter::UpdateEntrance()
+{
+	// 머티리얼이 흩어지는 모습을 그리는 시간. M_MidBossVortex의 사그라짐 길이와 맞춘다.
+	constexpr float FadeTime = 0.7f;
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Elapsed = Now - EntranceStartTime;
+	const float Rise = FMath::InterpEaseOut(0.02f, 1.f, FMath::Clamp(Elapsed / FMath::Max(EntranceRiseTime, KINDA_SMALL_NUMBER), 0.f, 1.f), 2.f);
+	const float Height = EntranceVortexHeight / 100.f * Rise;
+	EntranceVortexInner->SetWorldScale3D(FVector(EntranceVortexWidth, EntranceVortexWidth, Height));
+	EntranceVortexInner->SetWorldRotation(FRotator(0.f, Elapsed * EntranceSpinSpeed, 0.f));
+	EntranceVortexOuter->SetWorldScale3D(FVector(EntranceVortexWidth * 1.4f, EntranceVortexWidth * 1.4f, Height * 0.8f));
+	EntranceVortexOuter->SetWorldRotation(FRotator(0.f, Elapsed * EntranceSpinSpeed * 0.6f + 90.f, 0.f));
+
+	if (!bEntranceRevealed && Elapsed >= EntranceRevealTime)
+	{
+		bEntranceRevealed = true;
+		GetMesh()->SetHiddenInGame(false, true);
+		if (EntranceRevealEffect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, EntranceRevealEffect, EntranceVortexInner->GetComponentLocation(), FRotator::ZeroRotator, FVector(EntranceRevealEffectScale));
+		}
+
+		if (HasAuthority())
+		{
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			NextPatternTime = Now + PatternIntervalMin;
+		}
+	}
+
+	if (!bEntranceFading && Elapsed >= EntranceDuration)
+	{
+		bEntranceFading = true;
+		EntranceVortexInner->SetCustomPrimitiveDataFloat(1, Now);
+		EntranceVortexOuter->SetCustomPrimitiveDataFloat(1, Now);
+	}
+
+	if (Elapsed >= EntranceDuration + FadeTime)
+	{
+		bEntering = false;
+		GetWorldTimerManager().ClearTimer(EntranceTimer);
+		EntranceVortexInner->SetVisibility(false);
+		EntranceVortexOuter->SetVisibility(false);
+	}
 }
