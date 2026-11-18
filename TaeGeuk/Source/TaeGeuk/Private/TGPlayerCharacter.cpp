@@ -669,7 +669,7 @@ void ATGPlayerCharacter::Dodge()
 void ATGPlayerCharacter::Parry()
 {
 	// 사망, 공격 중, 각성기 시전중, 파이널 어택 또는 피격 경직 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+	if (bIsDead || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		return;
