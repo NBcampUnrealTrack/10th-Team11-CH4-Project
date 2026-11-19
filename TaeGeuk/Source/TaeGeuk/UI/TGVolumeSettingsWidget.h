@@ -46,7 +46,7 @@ private:
 	void Apply(ETGVolume Kind, float Value);
 	UTGSessionSubsystem* GetSession() const;
 
-	/** ETGVolume 순서 */
+	/** 종류별 슬라이더 (ETGVolume 순서) */
 	UPROPERTY()
 	TArray<TObjectPtr<USlider>> Sliders;
 

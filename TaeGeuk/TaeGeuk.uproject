@@ -44,6 +44,14 @@
 		{
 			"Name": "ModelContextProtocol",
 			"Enabled": true
+		},
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		},
+		{
+			"Name": "TGQDrawFX",
+			"Enabled": true
 		}
 	]
 }

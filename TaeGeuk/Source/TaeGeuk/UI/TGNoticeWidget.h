@@ -36,11 +36,11 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** 띠 크기  */
+	/** 띠 크기 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	FVector2D BandSize = FVector2D(780.f, 104.f);
 
-	/** 화면 위에서 띠까지 거리  */
+	/** 화면 위에서 띠까지 거리 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	float TopOffset = 60.f;
 
@@ -68,7 +68,7 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
 
-	/** 작은 글씨  */
+	/** 작은 글씨 */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> DetailText;
 
@@ -91,7 +91,7 @@ private:
 	/** 기다리던 다음 알림 시작 */
 	void StartNext();
 
-	/** 평소·각성 글씨 색 */
+	/** 평소 · 각성에 맞춰 글씨 색 적용 */
 	void ApplyColors();
 
 	TArray<FNotice> Queue;

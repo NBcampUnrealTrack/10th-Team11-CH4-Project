@@ -16,7 +16,7 @@
 
 namespace
 {
-	/** HUD 퀘스트 표시와 같은 머티리얼 (마름모 텍스처 + 평소 핏빛 · 각성 흰색) */
+	// HUD 퀘스트 표시와 같은 머티리얼 (마름모 텍스처 + 평소 핏빛 · 각성 흰색)
 	const TCHAR* const QuestMarkPath = TEXT("/Game/Taegeuk/UI/Materials/Instances/MI_UI_QuestMark.MI_UI_QuestMark");
 }
 
@@ -156,14 +156,14 @@ void UTGWaypointWidget::UpdatePlacement()
 
 	if (!bAligned)
 	{
-		// 마름모 가운데가 목표 자리에 오게 (마름모 44 + 거리 글자 = 약 72px 중 22px)
+		// 마름모 가운데가 목표 자리에 오게 맞춤 (마름모 44 + 거리 글자 = 약 72px 중 22px)
 		SetAlignmentInViewport(FVector2D(0.5f, 0.3f));
 		bAligned = true;
 	}
 	SetPositionInViewport(Position, true);
 	ShownMeters = FMath::RoundToInt(Meters);
 	DistanceText->SetText(FText::Format(NSLOCTEXT("TGWaypoint", "Meters", "{0}m"), FText::AsNumber(ShownMeters)));
-	// 1.4초마다 천천히 숨 쉬듯 (멈춘 화면에서도 눈에 걸리게)
+	// 1.4초마다 천천히 숨 쉬듯 커졌다 작아짐 (멈춘 화면에서도 눈에 걸리게)
 	if (MarkerBox)
 	{
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(PC->GetWorld()->GetRealTimeSeconds() * 2.f * PI / 1.4f);

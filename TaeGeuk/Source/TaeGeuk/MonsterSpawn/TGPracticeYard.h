@@ -84,7 +84,6 @@ private:
 	bool bSwinging = false;
 	bool bContactResolved = false;
 	bool bTalking = false;
-	bool bEntered = false;
 	int32 ComboInstance = INDEX_NONE;
 	int32 NextHit = 0;
 };

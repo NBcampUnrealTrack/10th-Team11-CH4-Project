@@ -43,12 +43,12 @@ UTGPrologueWidget::UTGPrologueWidget(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 {
 	using namespace TGPrologue;
-	// 소문 → 무림맹의 침묵 → 두려움에 잠긴 마을 → 이름 없는 무사
+	// 기본 장면: 고요한 강호 → 소문 → 무림맹의 침묵 → 두려움에 잠긴 마을 → 이름 없는 무사
 	Shots = {
 		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_01.T_prologue_01"), LOCTEXT("Shot1", "음과 양이 맞물려, 강호는 오래 고요했다."), 6.f),
 		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_02.T_prologue_02"), LOCTEXT("Shot2", "몰락한 마교가 다시 준동한다는 소문이 돈다."), 6.f),
 		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_03.T_prologue_03"), LOCTEXT("Shot3", "그러나 무림맹은 움직이지 않았다."), 5.5f),
-		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_04.T_prologue_04"), LOCTEXT("Shot4", "벚꽃 계곡 아래 마을은 하루하루 두려움에 잠긴다."), 6.f),
+		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_04.T_prologue_04"), LOCTEXT("Shot4", "마을은 하루하루 두려움에 잠긴다."), 6.f),
 		Shot(TEXT("/Game/Taegeuk/UI/Textures/Prologue/T_prologue_05.T_prologue_05"), LOCTEXT("Shot5", "의와 협을 아는 이름 없는 무사 하나가\n길을 나선다."), 7.f)
 	};
 	SetIsFocusable(true);

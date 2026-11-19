@@ -9,8 +9,9 @@ class UTextBlock;
 
 /**
  * 퀘스트 웨이포인트 (마름모 + 거리)
- * HUD가 목표 사물을 넘기고 매 프레임 UpdatePlacement를 부르면 화면 자리를 구해 옮김. 화면 밖이나 뒤에 있으면 화면 가장자리에 붙어 방향을 알려 줌
- * (숨긴 위젯은 스스로 틱을 받지 못하므로 위치 계산은 HUD 틱에서 부름)
+ * HUD가 목표 사물을 넘기고 매 프레임 UpdatePlacement를 부르면 화면 자리를 구해 옮김
+ * 화면 밖이나 뒤에 있으면 화면 가장자리에 붙어 방향을 알려 줌
+ * 숨긴 위젯은 스스로 틱을 받지 못하므로 위치 계산은 HUD 틱에서 부름
  */
 UCLASS()
 class TAEGEUK_API UTGWaypointWidget : public UUserWidget

@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-// 장비 창 · 보상 창이 같이 쓰는 글꼴 · 색 · 소재와 위젯 만들기 도우미
+// UI 위젯들이 같이 쓰는 글꼴 · 색 · 소재와 위젯 만들기 도우미
 
 #include "CoreMinimal.h"
 #include "Blueprint/WidgetTree.h"
@@ -20,7 +20,7 @@ namespace TGUI
 {
 	inline const TCHAR* TitleFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_SongMyung.F_SongMyung");
 	inline const TCHAR* BodyFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_GowunBatang.F_GowunBatang");
-	/** 대화창 글꼴 (11/17 QA 4단계 「촌장 폰트」 3번): Noto Serif KR 중간 굵기(SemiBold) */
+	/** 대화창 글꼴 (Noto Serif KR 중간 굵기 SemiBold) */
 	inline const TCHAR* DialogueFontPath = TEXT("/Game/Taegeuk/UI/Fonts/F_NotoSerifKR.F_NotoSerifKR");
 
 	inline const TCHAR* PaperPath = TEXT("/Game/Taegeuk/UI/Textures/Frames/T_panel_paper.T_panel_paper");
@@ -43,12 +43,14 @@ namespace TGUI
 	inline const FLinearColor Ink(0.043f, 0.039f, 0.035f, 1.f);
 	inline const FLinearColor InkSoft(0.32f, 0.29f, 0.26f, 1.f);
 	inline const FLinearColor SealRed(0.42f, 0.045f, 0.035f, 1.f);
-	// 장비로 오른 값 · 비교 값 
+	// 장비로 오른 값 · 비교 값 글자색
 	inline const FLinearColor RedText(0.55f, 0.08f, 0.05f, 1.f);
 	inline const FLinearColor RedLight(0.95f, 0.45f, 0.38f, 1.f);
 
-	/** 글자 한 단계 (11/16 QA 4단계 「UI 작게」, 전체 배율 대신): 18~48pt 글자만 줄임.
-	 *  작은 글자(퀘스트 진행 · 키 안내 등)는 읽기 위해, 큰 제목(메뉴 제목 · 사망 · 클리어)은 모양 때문에 그대로 */
+	/**
+	 * 18~48pt 글자만 한 단계 줄이는 배율
+	 * 작은 글자(퀘스트 진행 · 키 안내 등)는 읽기 위해, 큰 제목(메뉴 제목 · 사망 · 클리어)은 모양 때문에 그대로 둠
+	 */
 	constexpr float TextStep = 0.88f;
 	inline int32 UISize(int32 Size)
 	{
@@ -72,7 +74,7 @@ namespace TGUI
 		return LoadObject<UTexture2D>(nullptr, Path);
 	}
 
-	/** 글씨 (bTitle = 송명체, 아니면 고운바탕) */
+	/** 글씨 위젯을 만듦 (bTitle이면 송명체, 아니면 고운바탕) */
 	inline UTextBlock* Text(UWidgetTree* Tree, int32 Size, const FLinearColor& Color, const FText& InText, bool bTitle = false, ETextJustify::Type Justify = ETextJustify::Left)
 	{
 		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
@@ -83,8 +85,7 @@ namespace TGUI
 		return Block;
 	}
 
-	/**
-	 * 그림 크기 */
+	/** 브러시의 그림 크기만 바꿈 */
 	inline void SetImageSize(UImage* Picture, const FVector2D& Size)
 	{
 		FSlateBrush Brush = Picture->GetBrush();
@@ -92,7 +93,7 @@ namespace TGUI
 		Picture->SetBrush(Brush);
 	}
 
-	/** 그림 한 장 (Size가 0이면 그림 원래 크기) */
+	/** 그림 위젯을 만듦 (Size가 0이면 그림 원래 크기) */
 	inline UImage* Image(UWidgetTree* Tree, const TCHAR* Path, const FLinearColor& Tint = FLinearColor::White, FVector2D Size = FVector2D::ZeroVector)
 	{
 		UImage* Picture = Tree->ConstructWidget<UImage>(UImage::StaticClass());
@@ -108,10 +109,7 @@ namespace TGUI
 		return Picture;
 	}
 
-	/**
-	 * 늘려도 가장자리가 그대로인 틀 (9칸 나눔)
-	 * Margin은 그림 크기에 대한 비율, 가장자리는 그림 원래 크기 x Scale로 그림 (선 굵기가 원본과 같게)
-	 */
+	/** 늘려도 가장자리가 그대로인 9칸 틀 (Margin은 그림 크기 비율, 가장자리는 원래 크기 x Scale로 그려 선 굵기를 원본과 맞춤) */
 	inline FSlateBrush BoxBrush(const TCHAR* Path, const FMargin& Margin, const FLinearColor& Tint = FLinearColor::White, float Scale = 1.f)
 	{
 		FSlateBrush Brush;
@@ -160,10 +158,7 @@ namespace TGUI
 		return BoxBrush(bDark ? KeycapDarkPath : KeycapPath, FMargin(0.25f), FLinearColor::White, Scale);
 	}
 
-	/**
-	 * 둥근 알약 표시
-	 * 그림 틀을 작게 줄이면 선이 뭉개져 글과 겹쳐서 둥근 상자 브러시로 그림
-	 */
+	/** 둥근 알약 표시 */
 	inline FSlateBrush PillBrush(bool bFilled)
 	{
 		FSlateBrush Brush;
@@ -175,10 +170,7 @@ namespace TGUI
 		return Brush;
 	}
 
-	/**
-	 * 얇은 먹 선 테두리 (탭처럼 작은 칸)
-	 * 선 그림 틀(T_button_line)은 작게 줄이면 선이 안쪽으로 들어와 글과 겹쳐 괄호처럼 보여서 상자 브러시로 그림
-	 */
+	/** 탭처럼 작은 칸의 얇은 먹 선 테두리 */
 	inline FSlateBrush OutlineBrush(float Radius = 3.f, float Width = 1.5f)
 	{
 		FSlateBrush Brush;

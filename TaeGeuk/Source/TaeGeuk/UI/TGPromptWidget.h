@@ -16,7 +16,7 @@ class TAEGEUK_API UTGPromptWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 대상 머리 위에 표시  */
+	/** 대상 머리 위에 표시 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
 	void ShowPrompt(AActor* Target, const FText& Name, const FText& Action, float HeightOffset = 40.f);
 
@@ -28,11 +28,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Interact")
 	void HidePrompt();
 
-	/** 지금 표시 중인 대상 (없으면 null값, 부품이면 그 부품의 액터) */
+	/** 지금 표시 중인 대상 (없으면 nullptr, 부품이면 그 부품의 액터) */
 	UFUNCTION(BlueprintPure, Category = "UI|Interact")
 	AActor* GetTarget() const;
 
-	/** 이 액터나 부품을 표시 중인지 */
+	/** 이 액터나 부품을 표시 중인지 여부 */
 	UFUNCTION(BlueprintPure, Category = "UI|Interact")
 	bool IsShowingFor(const UObject* InTarget) const;
 

@@ -11,7 +11,7 @@ class UMaterialInstanceDynamic;
 class UTexture2D;
 
 /**
- * 레벨 이동 연출 (11/16 QA 5단계) — OpenLevel 대신 UTGTravelSubsystem::Travel을 부름
+ * 레벨 이동 연출 (OpenLevel 대신 UTGTravelSubsystem::Travel을 부름)
  * 떠나기: 가운데서 먹이 번져 화면을 덮고 갈 곳 이름과 먹 원이 떠오름 (배경음은 줄어듦)
  * 불러오기: 실행 파일에서는 같은 그림의 로딩 화면이 먹 원을 돌림 (MoviePlayer, 에디터 PIE는 덮은 그림에서 멈춤)
  * 도착: 주변(월드 파티션 · 스트리밍 레벨 · 텍스처 · 셰이더)이 준비될 때까지 덮어 두었다가 가운데부터 먹이 걷힘
@@ -31,7 +31,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Travel")
 	bool TravelTo(FName Level);
 
-	/** 떠나기 · 불러오기 · 도착 연출 중인지 */
+	/** 떠나기 · 불러오기 · 도착 연출 중이면 true */
 	UFUNCTION(BlueprintPure, Category = "UI|Travel")
 	bool IsTravelling() const { return Phase != EPhase::Idle; }
 
@@ -71,7 +71,7 @@ private:
 	void StartRevealing(const TCHAR* Reason);
 	void Finish();
 
-	/** 새 레벨 주변이 다 그려질 준비가 됐는지 (아니면 Waiting에 기다리는 것) */
+	/** 새 레벨 주변이 다 그려질 준비가 됐으면 true (아니면 기다리는 것을 Waiting에 적음) */
 	bool IsWorldReady(UWorld* World, double Elapsed, FString& Waiting) const;
 
 	/** 지금 단계의 그림 값을 덮개에 넣음 */

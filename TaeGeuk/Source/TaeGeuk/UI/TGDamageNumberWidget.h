@@ -8,7 +8,8 @@ class UCanvasPanel;
 class UTextBlock;
 
 /**
- * 맞은 자리 위에 숫자를 띄워 조금 떠오르다 흐려짐. 큰 피해(발도·파이널 어택 등)는 크게
+ * 피해 숫자
+ * 맞은 자리 위에 숫자를 띄워 조금 떠오르다 흐려짐. 큰 피해(발도 · 파이널 어택 등)는 크게 띄움
  * 숫자는 월드 위치를 매 프레임 화면으로 옮겨 따라가며, 개수가 넘치면 가장 오래된 것을 다시 씀
  */
 UCLASS()
@@ -17,7 +18,7 @@ class TAEGEUK_API UTGDamageNumberWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 월드 위치 위에 피해 숫자 하나*/
+	/** 월드 위치 위에 피해 숫자 하나를 띄움 */
 	UFUNCTION(BlueprintCallable, Category = "UI|DamageNumber")
 	void AddNumber(FVector WorldLocation, float Damage, bool bBig);
 

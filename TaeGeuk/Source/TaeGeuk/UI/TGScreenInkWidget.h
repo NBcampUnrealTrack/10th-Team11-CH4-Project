@@ -10,7 +10,7 @@ class UMaterialInstanceDynamic;
 /**
  * 천마강기 화면 먹
  * 강기 동안 화면 가장자리 먹이 차오르고, 충격파 순간 사방에서 안쪽으로 번졌다가 물러남
- * 2단계가 되면 걷힘. HUD 아래층이라 체력바 · 보스바는 가리지 않음
+ * 교주가 2단계가 되면 걷힘. HUD 아래층이라 체력바 · 보스바는 가리지 않음
  */
 UCLASS()
 class TAEGEUK_API UTGScreenInkWidget : public UUserWidget
@@ -26,7 +26,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|ScreenInk")
 	void Release();
 
-	/** 재생 중인지 (걷히는 중은 아님) */
+	/** 재생 중인지 여부 (걷히는 중이면 false) */
 	UFUNCTION(BlueprintPure, Category = "UI|ScreenInk")
 	bool IsPlaying() const;
 

@@ -30,7 +30,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTGTravel, Log, All);
 
-// 캡처 · 확인용: 연출 시간을 늦춤 (0.1 = 10배 느리게). 먹 원 도는 속도는 그대로
+// 캡처 · 확인용 연출 시간 배율 (0.1 = 10배 느리게, 먹 원 도는 속도는 그대로)
 static TAutoConsoleVariable<float> CVarTravelTimeScale(TEXT("TG.Travel.TimeScale"), 1.f,
 	TEXT("레벨 이동 연출(떠나기 · 도착 · 걷기) 시간 배율. 1 = 보통, 0.1 = 10배 느리게"));
 
@@ -68,7 +68,7 @@ namespace TGTravel
 	constexpr double LoadTimeoutSeconds = 30.0;
 
 	// 걷기: 이름이 사라지는 시간, 먹이 걷히기 시작 · 걷히는 시간
-	// (11/16 첫 시험: 먹이 0.15초에 걷히기 시작하니 이름이 장면 위에 반쯤 남아 보여서, 이름이 거의 사라진 뒤 걷히게)
+	// 이름이 장면 위에 반쯤 남아 보이지 않게, 먹은 이름이 거의 사라진 뒤 걷히기 시작함
 	constexpr double RevealNameSeconds = 0.35;
 	constexpr double RevealInkStart = 0.3;
 	constexpr double RevealInkSeconds = 1.1;
@@ -111,19 +111,19 @@ namespace TGTravel
 	}
 }
 
-/** 덮개 · 로딩 화면이 그릴 값 (덮개는 게임 스레드가 바꾸고, 로딩 화면은 처음 값 그대로 시계로만 움직임) */
+// 덮개 · 로딩 화면이 그릴 값 (덮개는 게임 스레드가 바꾸고, 로딩 화면은 처음 값 그대로 시계로만 움직임)
 struct FTGTravelLook
 {
-	/** 먹이 덮은 정도 0~1 (bSolid면 머티리얼 없이 꽉 참) */
+	// 먹이 덮은 정도 0~1
 	float Ink = 0.f;
 	bool bSolid = false;
 	float NameAlpha = 0.f;
-	/** 이름이 아래에서 올라오는 정도 0~1 */
+	// 이름이 아래에서 올라오는 정도 0~1
 	float NameRise = 1.f;
 	float RingAlpha = 0.f;
 };
 
-/** 먹 · 먹 원을 그리는 층 */
+// 먹 · 먹 원을 그리는 층
 class STGTravelInk : public SLeafWidget
 {
 public:
@@ -207,7 +207,7 @@ private:
 	bool bHasRing = false;
 };
 
-/** 덮개 · 로딩 화면 (먹 층 + 가운데 장소 이름) */
+// 덮개 · 로딩 화면 (먹 층 + 가운데 장소 이름)
 class STGTravelScreen : public SCompoundWidget
 {
 public:
@@ -270,7 +270,7 @@ bool UTGTravelSubsystem::Travel(const UObject* WorldContextObject, FName Level)
 
 bool UTGTravelSubsystem::TravelToWorld(const UObject* WorldContextObject, const TSoftObjectPtr<UWorld>& Level)
 {
-	// OpenLevelBySoftObjectPtr와 같이 패키지 이름으로
+	// OpenLevelBySoftObjectPtr처럼 패키지 이름으로 옮김
 	const FString PackageName = FPackageName::ObjectPathToPackageName(Level.ToString());
 	return Travel(WorldContextObject, FName(*PackageName));
 }
@@ -293,18 +293,20 @@ bool UTGTravelSubsystem::TravelTo(FName Level)
 
 FText UTGTravelSubsystem::GetPlaceName(const FString& Level)
 {
-	// 짧은 이름 · 경로 모두 (VillageWorldone을 VillageWorld보다 먼저)
+	// 짧은 이름 · 경로 모두 받음 (VillageWorld가 VillageWorldone에도 들어 있어 VillageWorldone을 먼저 봄)
+	// 화면 왼쪽 위 지역 줄도 이 이름을 씀
 	if (Level.Contains(TEXT("VillageWorldone")))
 	{
-		return NSLOCTEXT("TGTravel", "PlaceField", "벚꽃 계곡");
+		return NSLOCTEXT("TGTravel", "PlaceField", "마을 뒷편");
 	}
 	if (Level.Contains(TEXT("VillageWorld")))
 	{
-		return NSLOCTEXT("TGTravel", "PlaceVillage", "계곡 아래 마을");
+		return NSLOCTEXT("TGTravel", "PlaceVillage", "어둠이 잠식된 마을");
 	}
-	if (Level.Contains(TEXT("BossWorld")))
+	// 보스 맵: 근정전 맵(Demo_Geunjeongjeon)과 L_BossWorld
+	if (Level.Contains(TEXT("BossWorld")) || Level.Contains(TEXT("Geunjeongjeon")))
 	{
-		return NSLOCTEXT("TGTravel", "PlaceBoss", "마교 본산");
+		return NSLOCTEXT("TGTravel", "PlaceBoss", "천마신교");
 	}
 	return FText::GetEmpty();
 }
@@ -347,7 +349,9 @@ TStatId UTGTravelSubsystem::GetStatId() const
 
 UWorld* UTGTravelSubsystem::GetTickableGameObjectWorld() const
 {
-	return GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	// 월드 없이 엔진 프레임마다 틱함
+	// 월드에 묶으면 PIE에서 새 맵을 처음 불러온 뒤 새 월드 틱에서 빠져 덮개가 안 걷힐 수 있고, 최대 기다림도 이 틱 안이라 같이 멈춤
+	return nullptr;
 }
 
 void UTGTravelSubsystem::LoadResources()
@@ -385,7 +389,7 @@ void UTGTravelSubsystem::StartLeaving(UWorld* World, const FString& Level)
 	{
 		RemoveScreen();
 		Screen = SNew(STGTravelScreen, PlaceName, TitleFont.Get(), InkMaterial.Get(), RingTexture.Get(), Epoch);
-		// 덮는 동안 아래 메뉴 · 게임에 마우스가 닿지 않게
+		// 덮는 동안 아래 메뉴 · 게임에 마우스가 닿지 않게 막음
 		Screen->SetVisibility(EVisibility::Visible);
 		Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), ViewportZOrder);
 		ApplyLook(0.0);
@@ -413,7 +417,7 @@ void UTGTravelSubsystem::StartLoading()
 	PhaseStart = Now();
 	ApplyLook(0.0);
 
-	// 실행 파일: 불러오는 동안 같은 그림의 로딩 화면 (먹 원이 계속 돎). 에디터에서는 꺼져 있음
+	// 실행 파일에서는 불러오는 동안 같은 그림의 로딩 화면을 띄움
 	if (Screen.IsValid() && IsMoviePlayerEnabled())
 	{
 		TSharedRef<STGTravelScreen> LoadingScreen = SNew(STGTravelScreen, PlaceName, TitleFont.Get(), nullptr, RingTexture.Get(), Epoch);
@@ -575,7 +579,7 @@ void UTGTravelSubsystem::StartRevealing(const TCHAR* Reason)
 	UE_LOG(LogTGTravel, Log, TEXT("걷기 시작 (%s)"), Reason);
 	if (Screen.IsValid())
 	{
-		// 걷히는 동안은 조작할 수 있게
+		// 걷히는 동안은 덮개가 입력을 받지 않아 아래 화면을 조작할 수 있음
 		Screen->SetVisibility(EVisibility::HitTestInvisible);
 	}
 	BlockPlayerInput(GetGameInstance()->GetWorld(), false);
