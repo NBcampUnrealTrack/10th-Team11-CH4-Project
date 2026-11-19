@@ -1492,8 +1492,12 @@ float ATGPlayerCharacter::TakeDamage(
 		return 0.f;
 	}
 
-	// 회피 무적 시간 중 공격을 받으면 저스트 회피 성공
-	if (DodgeInvincibleRemainingTime > 0.f)
+	// 회피 무적 시간 중 적의 공격을 받으면 저스트 회피 성공
+if (DodgeInvincibleRemainingTime > 0.f &&
+    (IsValid(DamageCauser) && DamageCauser->IsA<AEnemyCharacter>() ||
+    (IsValid(EventInstigator) &&
+    IsValid(EventInstigator->GetPawn()) &&
+    EventInstigator->GetPawn()->IsA<AEnemyCharacter>())))
 	{
 		// 한 번의 회피에서 성공 처리는 한 번만 진행
 		if (!bJustDodgeHandled)
