@@ -175,7 +175,7 @@ protected:
 
 	// 각성 지속 시간 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
-	float AwakeningBaseDuration = 60.f;
+	float AwakeningBaseDuration = 20.f;
 
 	// 검기 충전 시 각성 지속 시간 추가
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -392,7 +392,7 @@ public:
 
 	// 패링 판정 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
-	float ParryDuration = 0.4f;
+	float ParryDuration = 0.2f;
 
 	// 일반 피격 경직 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
@@ -658,7 +658,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
 	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
-	bool IsInRecoverySection() const; // recovery 중인지  체크
 	void BeginHealing();
 	void OnHealMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	// 회복 몽타주
