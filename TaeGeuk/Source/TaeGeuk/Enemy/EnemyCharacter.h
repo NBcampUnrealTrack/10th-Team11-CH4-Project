@@ -121,6 +121,9 @@ public:
 	// 맞을 때 자기 피격 이펙트를 직접 띄우는 적이면 true. 때린 쪽이 이펙트를 겹쳐 띄우지 않도록 묻는다.
 	bool HasHitEffect() const { return HitEffect != nullptr; }
 
+	// 체력과 공격력에 곱한다. 같은 적을 퀘스트에 따라 약하게 내려는 스폰 쪽이 BeginPlay 전에 부른다.
+	virtual void ScaleStats(float HealthScale, float DamageScale);
+
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.

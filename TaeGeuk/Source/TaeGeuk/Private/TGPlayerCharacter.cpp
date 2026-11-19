@@ -563,14 +563,12 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	// 공격 중 복귀 모션 중 이동 입력 → 복귀 모션 취소
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
-		UAnimMontage* AM = GetActiveSpecialAttackMontage();
-		if (IsRecoverySection(GetBasicAttackSection()))
+		if (UAnimMontage* ActiveMontage = AnimInstance->GetCurrentActiveMontage())
 		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
-		}
-		else if (AM && IsRecoverySection(AnimInstance->Montage_GetCurrentSection(AM)))
-		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, AM);
+			if (IsRecoverySection(AnimInstance->Montage_GetCurrentSection(ActiveMontage)))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, ActiveMontage);
+			}
 		}
 	}
 
@@ -594,7 +592,7 @@ void ATGPlayerCharacter::Dodge()
 	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead  || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() 
-		|| GetCharacterMovement()->IsFalling() || bIsThrowingKunai)
+		|| GetCharacterMovement()->IsFalling() || (bIsThrowingKunai && !IsInRecoverySection()))
 	{
 		return;
 	}
@@ -1422,13 +1420,10 @@ void ATGPlayerCharacter::UseHealingPotion()
 	{
 		if (UAnimInstance* RecoveryAnim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 		{
-			const bool bBasicRecovery = IsRecoverySection(GetBasicAttackSection());
-			const bool bDodgeRecovery = !bBasicRecovery && DodgeAttackMontage
-				&& RecoveryAnim->Montage_IsActive(DodgeAttackMontage)
-				&& IsRecoverySection(RecoveryAnim->Montage_GetCurrentSection(DodgeAttackMontage));
-			if (bBasicRecovery || bDodgeRecovery)
+			// 기본/대쉬/전진 공격 공통: 현재 몽타주가 Recovery 섹션이면 끊음
+			if (IsInRecoverySection())
 			{
-				RecoveryAnim->Montage_Stop(RecoveryCancelBlendTime, bBasicRecovery ? BasicAttackMontage : DodgeAttackMontage);
+				RecoveryAnim->Montage_Stop(RecoveryCancelBlendTime, RecoveryAnim->GetCurrentActiveMontage());
 				bIsAttacking = false;
 				QueuedComboIndex = INDEX_NONE;
 			}
@@ -1536,7 +1531,11 @@ float ATGPlayerCharacter::TakeDamage(
 	}
 
 	// 회피 무적 시간 중 공격을 받으면 저스트 회피 성공
-	if (DodgeInvincibleRemainingTime > 0.f)
+	if (DodgeInvincibleRemainingTime > 0.f &&
+		(IsValid(DamageCauser) && DamageCauser->IsA<AEnemyCharacter>() ||
+			(IsValid(EventInstigator) &&
+				IsValid(EventInstigator->GetPawn()) &&
+				EventInstigator->GetPawn()->IsA<AEnemyCharacter>())))
 	{
 		// 한 번의 회피에서 성공 처리는 한 번만 진행
 		if (!bJustDodgeHandled)
@@ -2283,6 +2282,12 @@ void ATGPlayerCharacter::UpdateComboMontage()
 bool ATGPlayerCharacter::IsRecoverySection(FName SectionName) const
 {
 	return SectionName != NAME_None && SectionName.ToString().EndsWith(RecoverySectionSuffix);
+}
+bool ATGPlayerCharacter::IsInRecoverySection() const
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	return ActiveMontage && IsRecoverySection(AnimInstance->Montage_GetCurrentSection(ActiveMontage));
 }
 void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
 {

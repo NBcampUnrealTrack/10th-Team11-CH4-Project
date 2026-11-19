@@ -91,6 +91,12 @@ void AEnemyCharacter::SetEnemyTypeTag(FName TypeTag)
 	Tags[1] = TypeTag;
 }
 
+void AEnemyCharacter::ScaleStats(float HealthScale, float DamageScale)
+{
+	MaxHealth *= HealthScale;
+	AttackDamage *= DamageScale;
+}
+
 void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
