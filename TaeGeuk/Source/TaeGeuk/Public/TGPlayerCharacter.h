@@ -43,6 +43,14 @@ public:
 	// Sets default values for this character's properties
 	ATGPlayerCharacter();
 
+	// 전투 연출(CombatFX) 연결점: 파이널 시작 때 화면 안 대상 고정, 관통 검기가 피해를 대신 넣음
+	FSimpleDelegate OnFinalTargetLock;
+	FSimpleDelegate OnPiercingFinalRelease;
+	// 파이널 피해를 대상 하나에 한 번 넣음(일반 몹 · 보스 공식은 ApplyFinalAttackDamage와 같음). 체력이 실제로 줄었으면 true
+	bool DamageFinalTarget(AActor* Target);
+	// R 각성 연출이 각성 몽타주 · 소리 · 타이머를 직접 다룸
+	friend class UTGInkAwakeningFX;
+
 
 
 protected:
@@ -167,7 +175,7 @@ protected:
 
 	// 각성 지속 시간 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
-	float AwakeningBaseDuration = 20.f;
+	float AwakeningBaseDuration = 60.f;
 
 	// 검기 충전 시 각성 지속 시간 추가
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -194,7 +202,7 @@ protected:
 	// 발도 종료 후 카메라 회전
 	bool bIsDrawSwordCameraTurning = false;
 	float DrawSwordCameraTurnElapsed = 0.f;
-	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraTurnDuration = 0.18f; // 초
 	float DrawSwordCameraStartYaw = 0.f;
 
 	// 발도 공격 적중 여부
@@ -256,7 +264,7 @@ protected:
 	float HealDuration = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
-	float HealCooldown = 15.f;
+	float HealCooldown = 15.f; // 초
 
 	// 호리병 사용 상태
 	bool bIsHealing = false;
@@ -384,7 +392,7 @@ public:
 
 	// 패링 판정 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
-	float ParryDuration = 0.2f;
+	float ParryDuration = 0.4f;
 
 	// 일반 피격 경직 지속시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hit")
@@ -650,6 +658,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크
 	bool IsRecoverySection(FName SectionName) const; // 위 접미사 보고 회복중인지 판단할 함수
+	bool IsInRecoverySection() const; // recovery 중인지  체크
 	void BeginHealing();
 	void OnHealMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	// 회복 몽타주

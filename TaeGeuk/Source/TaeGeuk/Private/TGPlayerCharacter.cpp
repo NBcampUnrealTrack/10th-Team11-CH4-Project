@@ -140,9 +140,12 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			1.f
 		);
 
+		// 적중 대상을 빠르게 확보하고 회전 끝에서 부드럽게 감속함
+		const float TurnAlpha = FMath::InterpEaseOut(0.f, 1.f, Alpha, 2.f);
+
 		// 시작 각도에서 180도 회전
 		FRotator CameraRotation = Controller->GetControlRotation();
-		CameraRotation.Yaw = DrawSwordCameraStartYaw + (180.f * Alpha);
+		CameraRotation.Yaw = DrawSwordCameraStartYaw + (180.f * TurnAlpha);
 
 		Controller->SetControlRotation(CameraRotation);
 
@@ -560,14 +563,12 @@ void ATGPlayerCharacter::Move(const FInputActionValue& Value)
 	// 공격 중 복귀 모션 중 이동 입력 → 복귀 모션 취소
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
-		UAnimMontage* AM = GetActiveSpecialAttackMontage();
-		if (IsRecoverySection(GetBasicAttackSection()))
+		if (UAnimMontage* ActiveMontage = AnimInstance->GetCurrentActiveMontage())
 		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, BasicAttackMontage);
-		}
-		else if (AM && IsRecoverySection(AnimInstance->Montage_GetCurrentSection(AM)))
-		{
-			AnimInstance->Montage_Stop(RecoveryCancelBlendTime, AM);
+			if (IsRecoverySection(AnimInstance->Montage_GetCurrentSection(ActiveMontage)))
+			{
+				AnimInstance->Montage_Stop(RecoveryCancelBlendTime, ActiveMontage);
+			}
 		}
 	}
 
@@ -591,7 +592,7 @@ void ATGPlayerCharacter::Dodge()
 	// 사망, 각성기 애니메이션,파이널 어택 또는 피격 경직 중에는 행동 불가
 	if (bIsDead  || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying() 
-		|| GetCharacterMovement()->IsFalling() || bIsThrowingKunai)
+		|| GetCharacterMovement()->IsFalling() || (bIsThrowingKunai && !IsInRecoverySection()))
 	{
 		return;
 	}
@@ -1033,8 +1034,8 @@ void ATGPlayerCharacter::ApplyDrawSwordDamage()
 			BossHealth->GetMaxHP());
 	}
 }
-// 파이널 어택 공격 판정
-void ATGPlayerCharacter::ApplyFinalAttackDamage()
+// 파이널 피해를 대상 하나에 넣음. 관통 검기 · 좌우 굴절 연출이 대상마다 한 번씩 부를 수 있게 따로 뺌
+bool ATGPlayerCharacter::DamageFinalTarget(AActor* Target)
 {
 	// 저장한 검기 게이지를 0~3 범위로 제한
 	const int32 EnergyIndex = FMath::Clamp(
@@ -1054,6 +1055,44 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 	{
 		0.10f, 0.11f, 0.13f, 0.15f
 	};
+
+	if (AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(Target))
+	{
+		if (Enemy->IsDead())
+		{
+			return false;
+		}
+		const float Previous = Enemy->GetHealth();
+		const float Damage = GetRandomizedDamage(
+			GetCurrentAttackPower() *
+			NormalDamageMultipliers[EnergyIndex] / 10.0f);
+		UGameplayStatics::ApplyDamage(Enemy, Damage, GetController(), this, nullptr);
+		PlayHitFeedback(Enemy);
+		return Enemy->GetHealth() < Previous;
+	}
+
+	UCheonmaHealthComponent* BossHealth = Target ? Target->FindComponentByClass<UCheonmaHealthComponent>() : nullptr;
+	if (!BossHealth || BossHealth->IsDead() || BossHealth->IsTransitionPending())
+	{
+		return false;
+	}
+	const float Previous = BossHealth->GetCurrentHP();
+	const float Damage = GetRandomizedDamage(
+		BossHealth->GetMaxHP() *
+		BossDamageRates[EnergyIndex] / 10.0f);
+	UGameplayStatics::ApplyDamage(Target, Damage, GetController(), this, nullptr);
+	PlayHitFeedback(Target);
+	return BossHealth->GetCurrentHP() < Previous;
+}
+
+// 파이널 어택 공격 판정
+void ATGPlayerCharacter::ApplyFinalAttackDamage()
+{
+	// 전투 연출(관통 검기)이 붙어 있으면 검기가 날아가며 대상마다 DamageFinalTarget을 부름
+	if (OnPiercingFinalRelease.ExecuteIfBound())
+	{
+		return;
+	}
 
 	APlayerController* PlayerController =
 		Cast<APlayerController>(GetController());
@@ -1106,18 +1145,7 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 		}
 
 		DamagedActors.Add(Enemy);
-		const float Damage = GetRandomizedDamage(
-			GetCurrentAttackPower() *
-			NormalDamageMultipliers[EnergyIndex] / 10.0f);
-
-		UGameplayStatics::ApplyDamage(
-			Enemy,
-			Damage,
-			GetController(),
-			this,
-			nullptr
-		);
-		PlayHitFeedback(Enemy);
+		DamageFinalTarget(Enemy);
 	}
 
 	// 보스 공격
@@ -1139,18 +1167,7 @@ void ATGPlayerCharacter::ApplyFinalAttackDamage()
 			continue;
 		}
 
-		const float Damage = GetRandomizedDamage(
-			BossHealth->GetMaxHP() *
-			BossDamageRates[EnergyIndex] / 10.0f);
-
-		UGameplayStatics::ApplyDamage(
-			Boss,
-			Damage,
-			GetController(),
-			this,
-			nullptr
-		);
-		PlayHitFeedback(Boss);
+		DamageFinalTarget(Boss);
 		DamagedActors.Add(Boss);
 	}
 }
@@ -1389,6 +1406,30 @@ void ATGPlayerCharacter::SpawnKunai()
 // 호리병 사용
 void ATGPlayerCharacter::UseHealingPotion()
 {
+	// 쿨타임 중이면 사용 불가(체력이 가득 차도 마실 수 있음)
+	// 회복 동작 끊기보다 먼저 봐서, 쿨타임 중에 누르면 공격 동작을 끊지 않음
+	if (HealCooldownRemainingTime > 0.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[Heal] 쿨타임 %.1f초 남음"), HealCooldownRemainingTime);
+		return;
+	}
+
+	// 기본 공격 · 회피 공격의 회복(마무리) 동작 중이면 끊고 바로 마심
+	// 이동 입력이 회복 동작을 끊는 Move()와 같은 방식이고, 휘두르는 중에는 그대로 막힘
+	if (bIsAttacking && !bIsDead && !bIsFinalAttacking)
+	{
+		if (UAnimInstance* RecoveryAnim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			// 기본/대쉬/전진 공격 공통: 현재 몽타주가 Recovery 섹션이면 끊음
+			if (IsInRecoverySection())
+			{
+				RecoveryAnim->Montage_Stop(RecoveryCancelBlendTime, RecoveryAnim->GetCurrentActiveMontage());
+				bIsAttacking = false;
+				QueuedComboIndex = INDEX_NONE;
+			}
+		}
+	}
+
 	// 사망, 공격 중, 파이널 어택, 피격 경직,
 // 발도, 쿠나이 투척, 회피, 패링 또는 각성 몽타주 중에는 사용 불가
 	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
@@ -1396,11 +1437,10 @@ void ATGPlayerCharacter::UseHealingPotion()
 		bIsDrawingSword || KunaiShotsRemaining > 0 ||
 		DodgeRemainingTime > 0.f || IsParrying())
 	{
-		return;
-	}
-	// 쿨타임 중이거나 체력이 가득 찼으면 사용 불가
-	if (HealCooldownRemainingTime > 0.f || CurrentHealth >= MaxHealth)
-	{
+		// 마시지 못한 이유를 로그로 남김
+		UE_LOG(LogTemp, Display, TEXT("[Heal] 막힘 - Dead=%d Attacking=%d Final=%d HitStun=%.2f AwakeMontage=%d DrawSword=%d Kunai=%d Dodge=%.2f Parry=%d"),
+			bIsDead, bIsAttacking, bIsFinalAttacking, HitStunRemainingTime, IsAwakeningMontagePlaying(),
+			bIsDrawingSword, KunaiShotsRemaining, DodgeRemainingTime, IsParrying());
 		return;
 	}
 
@@ -1491,7 +1531,11 @@ float ATGPlayerCharacter::TakeDamage(
 	}
 
 	// 회피 무적 시간 중 공격을 받으면 저스트 회피 성공
-	if (DodgeInvincibleRemainingTime > 0.f)
+	if (DodgeInvincibleRemainingTime > 0.f &&
+		(IsValid(DamageCauser) && DamageCauser->IsA<AEnemyCharacter>() ||
+			(IsValid(EventInstigator) &&
+				IsValid(EventInstigator->GetPawn()) &&
+				EventInstigator->GetPawn()->IsA<AEnemyCharacter>())))
 	{
 		// 한 번의 회피에서 성공 처리는 한 번만 진행
 		if (!bJustDodgeHandled)
@@ -1813,7 +1857,6 @@ void ATGPlayerCharacter::ActivateAwakening()
 
 	// 각성 상태 활성화
 	bIsAwakened = true;
-	OnAwakeningStateChanged.Broadcast(true);
 	// 각성 시작 시 성공 횟수 초기화
 	DodgeParrySuccessCount = 0;
 
@@ -1828,6 +1871,8 @@ void ATGPlayerCharacter::ActivateAwakening()
 
 	// 각성 몽타주 및 사운드 재생
 	PlayEffects(AwakeningMontage, AwakeningSound);
+	// 타이머를 건 뒤에 알림(R 각성 연출이 이 신호를 받아 연출 동안 각성 타이머를 멈춤)
+	OnAwakeningStateChanged.Broadcast(true);
 
 	// 각성 발동에 사용한 기 소모
 	CurrentQi = 0.f;
@@ -1869,6 +1914,8 @@ void ATGPlayerCharacter::ActivateFinalAttack()
 		return;
 	}
 
+	// 카메라가 바뀌기 전에 화면 안 대상을 고정
+	OnFinalTargetLock.ExecuteIfBound();
 	// 파이널 어택 실행 상태
 	bIsFinalAttacking = true;
 
@@ -2235,6 +2282,12 @@ void ATGPlayerCharacter::UpdateComboMontage()
 bool ATGPlayerCharacter::IsRecoverySection(FName SectionName) const
 {
 	return SectionName != NAME_None && SectionName.ToString().EndsWith(RecoverySectionSuffix);
+}
+bool ATGPlayerCharacter::IsInRecoverySection() const
+{
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const UAnimMontage* ActiveMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	return ActiveMontage && IsRecoverySection(AnimInstance->Montage_GetCurrentSection(ActiveMontage));
 }
 void ATGPlayerCharacter::PlayEffects(UAnimMontage* Montage, USoundBase* Sound, float PlayRate) //몽타주 및 이펙트 재생
 {
