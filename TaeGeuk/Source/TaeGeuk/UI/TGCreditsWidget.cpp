@@ -20,21 +20,21 @@ namespace TGCredits
 {
 	enum class EKind : uint8
 	{
-		/** 게임 제목 */
+		// 게임 제목
 		Title,
-		/** 제목 아래 작은 글 */
+		// 제목 아래 작은 글
 		Subtitle,
-		/** 묶음 이름 (제작 · 사용한 애셋 …) */
+		// 묶음 이름 (제작 · 사용한 애셋 …)
 		Heading,
-		/** 역할(작게) 위 이름(크게) */
+		// 위에 역할(작게), 아래에 이름(크게)
 		Person,
-		/** 보통 줄 */
+		// 보통 줄
 		Line,
-		/** 작은 줄 (엔진 표기 같은 긴 영문) */
+		// 작은 줄 (엔진 표기 같은 긴 영문)
 		Small,
-		/** 빈칸 (Size = 높이) */
+		// 빈칸 (Size = 높이)
 		Gap,
-		/** 마지막 인사 (가운데 오면 멈춤) */
+		// 마지막 인사 (가운데 오면 멈춤)
 		End
 	};
 
@@ -46,7 +46,7 @@ namespace TGCredits
 		float Size = 0.f;
 	};
 
-	// 크레딧 내용 (11/17): 게임 크레딧 순서 — 제목 · 팀 → 파트별 제작진(기획서 「2. 파트 분배」의 파트 · 맡은 일) → 쓴 애셋 · 글꼴 · 소리 → 엔진 → 특별 감사 → 마지막 인사
+	// 크레딧 내용 (일반 게임 크레딧 순서): 제목 · 팀 → 파트별 제작진(기획서 「2. 파트 분배」의 파트 · 맡은 일) → 쓴 애셋 · 글꼴 · 소리 → 엔진 → 특별 감사 → 마지막 인사
 	const FEntry Entries[] = {
 		{ EKind::Title, TEXT("태극 : 수묵화") },
 		{ EKind::Subtitle, TEXT("내일배움캠프 Unreal 10기 · 11조") },
@@ -91,7 +91,7 @@ namespace TGCredits
 		{ EKind::End, TEXT("플레이해 주셔서 감사합니다") },
 	};
 
-	// 메인 메뉴 아래 작은 글 (11/17 방장님: 이번 판이 첫 버전)
+	// 메인 메뉴 아래 작은 글 (버전 · 저작권)
 	const TCHAR* Version = TEXT("v1.0.0");
 	const TCHAR* Copyright = TEXT("© 2026 Team 11 · 내일배움캠프 Unreal 10기");
 
@@ -259,7 +259,7 @@ void UTGCreditsWidget::NativeConstruct()
 	CloseTime = -1.f;
 	bFastKey = false;
 	bFastMouse = false;
-	// 첫 프레임에 화면 아래에 있게 (틱 전에 위치를 잡음)
+	// 첫 프레임에 글이 보이지 않게 틱 전에 화면 아래로 내려 둠
 	if (Roll)
 	{
 		Roll->SetRenderTranslation(FVector2D(0.f, 4000.f));

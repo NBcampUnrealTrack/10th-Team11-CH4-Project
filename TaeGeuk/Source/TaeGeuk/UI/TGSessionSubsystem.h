@@ -64,7 +64,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void AddOwnedItems(const TArray<FName>& ItemIDs);
 
-	/** 받은 장비인지 (입고 있는 것은 장비 창이 따로 셈) */
+	/** 받은 장비면 true (입고 있는 것은 장비 창이 따로 셈) */
 	UFUNCTION(BlueprintPure, Category = "UI|Session")
 	bool IsItemOwned(FName ItemID) const;
 
@@ -72,11 +72,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI|Session")
 	TArray<FName> GetOwnedItems() const;
 
-	/** 맵을 옮길 때 입던 장비를 맡김  */
+	/** 맵을 옮길 때 입던 장비를 맡김 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void SetCarriedGear(const TArray<FName>& ItemIDs);
 
-	/** 맡긴 장비가 있는지 */
+	/** 맡긴 장비가 있으면 true */
 	UFUNCTION(BlueprintPure, Category = "UI|Session")
 	bool HasCarriedGear() const;
 
@@ -88,7 +88,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void SetCarriedQi(float Qi);
 
-	/** 맡긴 기가 있는지 */
+	/** 맡긴 기가 있으면 true */
 	UFUNCTION(BlueprintPure, Category = "UI|Session")
 	bool HasCarriedQi() const;
 
@@ -96,11 +96,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	float TakeCarriedQi();
 
-	/** 기록(시간·처치·각성·사망)과 받은 장비를 처음으로 (설정은 그대로) */
+	/** 기록(시간 · 처치 · 각성 · 사망)과 받은 장비를 처음으로 되돌림 (설정은 그대로 둠) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void ResetRecord();
 
-	/** 새 판: 기록 · 받은 장비에 더해 퀘스트 진행과 레벨 · 경험치도 처음으로 (설정은 그대로) */
+	/** 새 판: 기록 · 받은 장비에 더해 퀘스트 진행과 레벨 · 경험치도 처음으로 되돌림 (설정은 그대로 둠) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void ResetForNewGame();
 

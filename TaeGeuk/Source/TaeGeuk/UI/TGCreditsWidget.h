@@ -10,9 +10,9 @@ class UTextBlock;
 class UVerticalBox;
 
 /**
- * 제작진 (엔딩 크레딧, 11/16 QA 4단계)
+ * 제작진 (엔딩 크레딧)
  * 먹 바탕 위로 제목 · 팀 · 역할 · 쓴 애셋이 천천히 올라가고, 마지막 인사가 가운데 오면 멈춤
- * Space · 마우스를 누르는 동안 빠르게, ESC로 닫음 (끝나면 몇 초 뒤 저절로 닫힘)
+ * Space · Enter · 마우스를 누르는 동안 빨라지고 ESC로 닫음 (끝나면 몇 초 뒤 저절로 닫힘)
  * 글 내용은 TGCreditsWidget.cpp의 TGCredits::Entries 한곳에서 고침 (메인 메뉴 아래 버전 · 저작권 줄도 여기)
  */
 UCLASS()
@@ -21,7 +21,7 @@ class TAEGEUK_API UTGCreditsWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 닫힐 때 (메인 메뉴가 포커스를 되찾음) */
+	/** 닫힌 뒤 알림 (메인 메뉴가 포커스를 되찾음) */
 	FSimpleDelegate OnClosed;
 
 	/** 닫음 (어두워진 뒤 화면에서 빠짐) */
@@ -47,7 +47,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Credits")
 	float ScrollSpeed = 70.f;
 
-	/** Space · 마우스를 누르는 동안 빠르기 배율 */
+	/** Space · Enter · 마우스를 누르는 동안 빠르기 배율 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Credits")
 	float FastMultiplier = 5.f;
 

@@ -19,9 +19,9 @@ class UTextBlock;
 class UTexture2D;
 
 /**
- * 메인메뉴 (게임 시작 · 설정 · 게임 종료)
+ * 메인메뉴 (게임 시작 · 설정 · 제작진 · 게임 종료)
  * 배경 그림 위 왼쪽에 제목과 메뉴, 설정은 오른쪽 한지 판 (일시정지 설정과 같은 값)
- * 게임 시작은 프롤로그가 있으면 프롤로그, 없으면 바로 시작 레벨로
+ * 게임 시작은 프롤로그를 켜 두면 프롤로그, 아니면 바로 시작 레벨로 넘어감
  */
 UCLASS()
 class TAEGEUK_API UTGMainMenuWidget : public UUserWidget
@@ -50,7 +50,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	FName StartLevel = FName(TEXT("/Game/Taegeuk/Maps/L_VillageWorld"));
 
-	/** 게임 시작 때 프롤로그를 보여 줄지 */
+	/** 게임 시작 때 프롤로그를 보여 줄지 여부 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	bool bPlayPrologue = false;
 
@@ -58,15 +58,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	TSubclassOf<UUserWidget> PrologueWidgetClass;
 
-	/** 배경 그림 */
+	/** 배경 그림 (비우면 T_menu_keyart) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	TSoftObjectPtr<UTexture2D> Background;
 
-	/** 제목 뒤 부드러운 먹 그늘 */
+	/** 제목 뒤에 부드러운 먹 그늘을 깔지 여부 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
 	bool bTitleInkShadow = true;
 
-	// 제목 C안 배치 · 연출 (11/17): WBP_TGMainMenu 기본값에서 고치면 빌드 없이 바뀜. 자리는 1920 x 1080 기준
+	// 제목 배치 · 연출: WBP_TGMainMenu 기본값에서 고치면 빌드 없이 바뀜. 자리는 1920 x 1080 기준
 
 	/** 먹 원 · 「태극」 가운데 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
@@ -119,7 +119,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title")
 	float MenuTop = 640.f;
 
-	/** 나타나는 때 (X = 시작 초, Y = 걸리는 초) */
+	/** 꽃가지 먹이 나타나는 때 (X = 시작 초, Y = 걸리는 초, 아래 시간 값도 같은 형식) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu|Title|Timing")
 	FVector2D BranchTime = FVector2D(0.15f, 1.6f);
 
@@ -152,7 +152,7 @@ private:
 	UFUNCTION()
 	void HandleQuit();
 
-	/** 제작진 (올라가는 크레딧) */
+	/** 제작진 버튼: 올라가는 크레딧을 띄움 */
 	UFUNCTION()
 	void HandleCredits();
 
@@ -170,15 +170,15 @@ private:
 
 	/**
 	 * 제목 먹 그림 한 장 (M_UI_TitleInk로 칠하고 Start초부터 Seconds 동안 나타남)
-	 * Mode 0 = 번지며 나타남(Dir 쪽으로 쓰듯), 1 = 원을 긋듯 / Width에 맞춰 그림 비율대로 높이
+	 * Mode 0 = Dir 쪽으로 쓰듯 번지며 나타남, 1 = 원을 긋듯 나타남. 높이는 Width에 맞춰 그림 비율대로 정함
 	 */
 	UImage* AddTitleInk(UCanvasPanel* Root, UMaterialInterface* Base, const TCHAR* TexturePath, const FLinearColor& Tint, bool bTextureColor,
 		const FVector2D& Position, const FVector2D& Alignment, float Width, float Mode, const FVector2D& Dir, float Sway, float Start, float Seconds);
 
-	/** 제목 그림이 나타나는 정도 */
+	/** 지난 시간에 맞춰 제목 그림이 나타나는 정도와 낙관 크기를 갱신 */
 	void TickTitle();
 
-	/** 화면이 어두워진 뒤 프롤로그 또는 레벨로 */
+	/** 프롤로그를 띄우거나 시작 레벨로 넘어감 (프롤로그는 화면이 어두워진 뒤) */
 	void FinishStart();
 
 	float Elapsed = 0.f;

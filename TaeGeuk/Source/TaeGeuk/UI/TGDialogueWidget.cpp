@@ -116,9 +116,16 @@ void UTGDialogueWidget::ShowPage(int32 Index)
 	LineTexts[0]->SetText(FText::FromString(First));
 	LineTexts[1]->SetText(FText::FromString(Second));
 	LineTexts[2]->SetText(Page.SubText);
+	// 줄이 길면 오른쪽 다음 표시(먹 화살)에 닿지 않게 그 줄만 살짝 줄임
+	const float MaxWidth = TGDialogue::BoxSize.X - 84.f - 48.f - TGDialogue::TextX;
 	for (UTextBlock* Line : LineTexts)
 	{
 		Line->SetRenderOpacity(0.f);
+		Line->SetRenderTransformPivot(FVector2D(0.f, 0.5f));
+		Line->ForceLayoutPrepass();
+		const float Width = Line->GetDesiredSize().X;
+		const float Scale = Width > MaxWidth ? MaxWidth / Width : 1.f;
+		Line->SetRenderScale(FVector2D(Scale, Scale));
 	}
 	NextMark->SetRenderOpacity(0.f);
 }

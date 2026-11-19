@@ -13,7 +13,6 @@ class UTGNoticeWidget;
 class UTGMenuWidget;
 class UTGDamageNumberWidget;
 class UTGEquipWidget;
-class UTGRewardWidget;
 class UTGPromptWidget;
 class UTGVictoryWidget;
 class UTGScreenInkWidget;
@@ -23,7 +22,6 @@ class UTexture2D;
 class USceneComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTGDialogueFinished);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTGRewardFinished, ETGEquipSet, Set, bool, bEquipped);
 class UDamageType;
 class UTGSessionSubsystem;
 class AEnemyCharacter;
@@ -41,7 +39,7 @@ class FBoolProperty;
  * 게임 상태는 팀 델리게이트(체력, 레벨 업, 기술 해금, 장비 변경, 천마 사망)를 구독해서 위젯에 넘기고 플레이어 상태 소리(UTGSoundSubsystem)를 부름
  * 화면 톤(평소 수묵 톤, 각성 흑백) 후처리도 여기서 화면 전체에 걸어 레벨마다 볼륨을 두지 않아도 됨
  * 플레이어가 적에게 준 피해를 숫자로 띄움 (UTGDamageNumberWidget, 일시정지 설정에서 끔)
- * 장비 창(I)과 퀘스트 보상 창(UTGEquipWidget · UTGRewardWidget)을 띄우고, 떠 있는 동안 게임을 멈춤
+ * 장비 창(I, UTGEquipWidget)을 띄우고 떠 있는 동안 게임을 멈춤. 퀘스트 보상은 보스 처치와 같은 작은 획득 판(UTGVictoryWidget, F 바로 장착)
  * 대화 창(UTGDialogueWidget)과 상호작용 표시(UTGPromptWidget)는 대화 · 상호작용 담당이 부르는 함수로 띄움
  */
 UCLASS()
@@ -66,7 +64,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Notice")
 	void PushNotice(const FText& Title, const FText& Detail, float Duration = 2.5f, bool bStamp = false);
 
-	/** 화면에 띄운 알림 띠 위젯  */
+	/** 화면에 띄운 알림 띠 위젯 */
 	UFUNCTION(BlueprintPure, Category = "UI|Notice")
 	UTGNoticeWidget* GetNoticeWidget() const;
 
@@ -74,78 +72,53 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void TogglePause();
 
-	/**
-	 * 보스 처치 연출  */
+	/** 보스 처치 · 퀘스트 보상 획득 판을 띄움 (RewardSet의 세 부위 · 세트 효과, F로 바로 장착) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Victory")
 	void ShowBossDefeated(const FText& Title, ETGEquipSet RewardSet);
 
-	/** 보스 처치 연출 위젯  */
+	/** 보스 처치 연출 위젯 */
 	UFUNCTION(BlueprintPure, Category = "UI|Victory")
 	UTGVictoryWidget* GetVictoryWidget() const;
 
-	/** 클리어 연출 바로 띄우기*/
+	/** 클리어 연출을 바로 띄움 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void ShowClearScreen();
 
-	/** 화면에 띄운 메뉴 위젯  */
+	/** 화면에 띄운 메뉴 위젯 */
 	UFUNCTION(BlueprintPure, Category = "UI|Menu")
 	UTGMenuWidget* GetMenuWidget() const;
 
-	/** 퀘스트 보상 창 띄우기 */
-	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
-	void ShowReward(ETGEquipSet Set, const FText& QuestName);
-
-	/** 퀘스트 보상 창 + 다음 퀘스트 연계 */
-	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
-	void ShowQuestReward(ETGEquipSet Set, const FText& QuestName, const FText& NextQuestTitle, const FText& NextQuestProgress);
-
-	/** 보상 세 부위를 한 번에 입고 보상 창을 닫음 (F) */
-	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
-	void AcceptReward();
-
-	/** 보상을 입지 않고 보관하고 보상 창을 닫음 (ESC) */
-	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
-	void KeepReward();
-
-	/** 보상 창이 닫혔을 때 (받은 세트, 바로 장착했는지). 퀘스트 담당이 다음 퀘스트를 이어 받는 곳 */
-	UPROPERTY(BlueprintAssignable, Category = "UI|Equipment")
-	FTGRewardFinished OnRewardFinished;
+	/** 퀘스트 진행 문구: 사냥은 '쓰러뜨림 3 / 12', 연습은 누를 키 ('우클릭 받아치기 · 1 / 2', 한 번이면 'F 대화') — 왼쪽 퀘스트 칸 · 알림 띠가 같이 씀 */
+	static FText FormatQuestProgress(FName QuestId, bool bPractice, int32 Current, int32 Required);
 
 	/** 장비 창 열기 · 닫기 (I, 일시정지 · 사망 · 클리어 화면 중에는 무시) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
 	void ToggleEquipment();
 
-	/** 장비 창 · 보상 창을 모두 닫고 게임을 다시 돌림 */
+	/** 장비 창을 닫고 게임을 다시 돌림 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
 	void CloseWindows();
 
-	/** 장비 창 위젯  */
+	/** 장비 창 위젯 */
 	UFUNCTION(BlueprintPure, Category = "UI|Equipment")
 	UTGEquipWidget* GetEquipWidget() const;
 
-	/** 보상 창 위젯  */
-	UFUNCTION(BlueprintPure, Category = "UI|Equipment")
-	UTGRewardWidget* GetRewardWidget() const;
-
-	/**
-	 * 대화 시작
-	 * F 계속 · ESC 넘김. 마지막 장을 넘기거나 건너뛰면 OnDialogueFinished
-	 */
+	/** 대화 시작 (F 계속 · ESC 건너뜀, 마지막 장을 넘기거나 건너뛰면 OnDialogueFinished) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Dialogue")
 	void StartDialogue(const FText& Speaker, UTexture2D* Portrait, const TArray<FTGDialoguePage>& Pages);
 
-	/** 대화 끝내기 */
+	/** 대화를 끝내고 HUD · 조작을 되돌림 (OnDialogueFinished 알림) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Dialogue")
 	void EndDialogue();
 
 	UFUNCTION(BlueprintPure, Category = "UI|Dialogue")
 	bool IsInDialogue() const;
 
-	/** 대화가 끝났을 때  */
+	/** 대화가 끝났을 때 알림 */
 	UPROPERTY(BlueprintAssignable, Category = "UI|Dialogue")
 	FTGDialogueFinished OnDialogueFinished;
 
-	/** 대화 창 위젯  */
+	/** 대화 창 위젯 */
 	UFUNCTION(BlueprintPure, Category = "UI|Dialogue")
 	UTGDialogueWidget* GetDialogueWidget() const;
 
@@ -176,7 +149,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|HUD")
 	TSubclassOf<UTGHUDWidget> HUDWidgetClass;
 
-	/** 화면 톤 후처리 머티리얼 . */
+	/** 화면 톤 후처리 머티리얼 (평소 수묵 톤 · 각성 흑백) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Tone")
 	TObjectPtr<UMaterialInterface> InkToneMaterial;
 
@@ -190,15 +163,15 @@ protected:
 
 	// 게임 상태 연결
 
-	/** 레이더 적과 보스를 다시 찾는 간격  */
+	/** 레이더 적 · 보스 · 말 걸 대상을 다시 찾는 간격 (초) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	float ScanInterval = 0.1f;
 
-	/** 레이더에 넣을 적의 최대 거리  */
+	/** 레이더에 넣을 적의 최대 거리 (m) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	float RadarSearchRange = 45.f;
 
-	/** 보스 체력바를 띄우는 거리  */
+	/** 보스 체력바를 띄우는 거리 (m) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	float BossBarRange = 50.f;
 
@@ -206,10 +179,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText CheonmaName;
 
-	/** 호법(중간 보스) 체력바 이름 · 아래 줄 문구 (천마가 근처에 없을 때 같은 보스 체력바에 띄움) */
+	/** 호법(중간 보스) 체력바 이름 (천마가 근처에 없을 때 같은 보스 체력바에 띄움) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText MidBossName;
 
+	/** 호법 체력바 아래 줄 문구 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Bind")
 	FText MidBossSubtitle;
 
@@ -241,14 +215,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	FString PhaseInkMontageKey = TEXT("Ganggi");
 
-	/** 강기 시작 뒤 기를 모으는 때와 충격파 때 */
+	/** 강기 시작 뒤 기를 모으는 때 (초) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	float PhaseInkChargeTime = 7.3f;
 
+	/** 강기 시작 뒤 충격파 때 (초) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	float PhaseInkBurstTime = 8.9f;
 
-	/** 전환 대기 뒤 강기 몽타주를 기다리는 시간 (못 찾으면 이때부터 재생) */
+	/** 전환 대기 뒤 강기 몽타주를 기다리는 시간 (초, 못 찾으면 이때부터 재생) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Boss")
 	float PhaseInkMontageWait = 2.f;
 
@@ -256,14 +231,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
 	bool bSmoothCameraCollision = true;
 
-	/** 장애물에 걸릴 때 · 풀릴 때 카메라 거리 빠르기 (0 = 즉시) */
+	/** 장애물에 걸릴 때 카메라 거리 빠르기 (0 = 즉시) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
 	float CameraPullInSpeed = 0.f;
 
+	/** 장애물에서 풀릴 때 카메라 거리 빠르기 (0 = 즉시) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Camera")
 	float CameraPullOutSpeed = 4.f;
 
-	/** 알림 띠 위젯 클래스  */
+	/** 알림 띠 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	TSubclassOf<UTGNoticeWidget> NoticeWidgetClass;
 
@@ -271,45 +247,43 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	FText LevelUpNoticeFormat;
 
-	/** 레벨 업 알림 설명  */
+	/** 레벨 업 알림 설명 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	FText LevelUpNoticeDetail;
 
-	/** 기술 해금 알림 제목  */
+	/** 기술 해금 알림 제목 (ETGSkillSlot 순서) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	TArray<FText> SkillUnlockTitles;
 
-	/** 기술 해금 알림 설명  */
+	/** 기술 해금 알림 설명 (ETGSkillSlot 순서) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Notice")
 	TArray<FText> SkillUnlockDetails;
 
-	/** 일시정지 · 사망 · 클리어 위젯 클래스  */
+	/** 일시정지 · 사망 · 클리어 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Menu")
 	TSubclassOf<UTGMenuWidget> MenuWidgetClass;
 
-	/** 천마가 쓰러지고 클리어 화면을 띄우기까지 */
+	/** 천마가 쓰러진 뒤 클리어 화면을 띄우기까지 기다리는 시간 (초) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Menu")
 	float ClearDelay = 3.f;
 
-	/** 피해 숫자 위젯 클래스  */
+	/** 피해 숫자 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|DamageNumber")
 	TSubclassOf<UTGDamageNumberWidget> DamageNumberClass;
 
-	/** 공격력의 몇 배 이상이면 큰 숫자로  */
+	/** 큰 피해로 보는 기준 (공격력의 배수, 큰 숫자 · 묵직한 피격 소리) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|DamageNumber")
 	float BigHitRatio = 2.f;
 
-	/** 장비 창 · 보상 창 위젯 클래스  */
+	/** 장비 창 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Equipment")
 	TSubclassOf<UTGEquipWidget> EquipWidgetClass;
 
-	UPROPERTY(EditDefaultsOnly, Category = "UI|Equipment")
-	TSubclassOf<UTGRewardWidget> RewardWidgetClass;
-
-	/** 대화 창 · 상호작용 표시 위젯 클래스  */
+	/** 대화 창 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Dialogue")
 	TSubclassOf<UTGDialogueWidget> DialogueWidgetClass;
 
+	/** 상호작용 표시 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Interact")
 	TSubclassOf<UTGPromptWidget> PromptWidgetClass;
 
@@ -317,7 +291,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Interact")
 	float TalkRange = 300.f;
 
-	/** 보스 처치 연출 위젯 클래스  */
+	/** 보스 처치 연출 위젯 클래스 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Victory")
 	TSubclassOf<UTGVictoryWidget> VictoryWidgetClass;
 
@@ -325,7 +299,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Victory")
 	FText ClearBannerText;
 
-	/** 숫자를 띄우는 높이  */
+	/** 피해 숫자를 띄우는 높이 (맞은 적 머리 위로 cm) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|DamageNumber")
 	float DamageNumberHeight = 10.f;
 
@@ -333,13 +307,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
 	TMap<FName, ETGEquipSet> QuestRewardSets;
 
-	/** 보상 창 대신 보스 처치 창으로 받는 퀘스트 */
+	/** 획득 판을 「잔당 소탕」 대신 「호법 처치」 띠로 띄우는 퀘스트 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
 	TSet<FName> BossQuests;
 
 	/** 보스 처치 퀘스트를 마쳤을 때 띠 글자 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
 	FText GuardianDefeatedText;
+
+	/** 사냥 퀘스트를 마쳤을 때 띠 글자 (보상은 호법 처치와 같은 작은 획득 판) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
+	FText HuntClearedText;
 
 	/** 연습 단계인지 읽을 퀘스트 표 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Quest")
@@ -379,7 +357,7 @@ private:
 	UFUNCTION()
 	void HandleSkillUnlocked(ETGSkillSlot SkillSlot);
 
-	/** 캐릭터 Q·E 쿨타임 알림을 위젯 쿨타임 칸으로 넘김  */
+	/** 캐릭터 Q·E 쿨타임 알림을 위젯 쿨타임 칸으로 넘김 */
 	UFUNCTION()
 	void HandleSkillCooldownChanged(uint8 SkillSlot, float RemainingTime, float TotalCooldown);
 
@@ -400,17 +378,15 @@ private:
 	/** F: 클리어 · 사망 화면에서 마을로 */
 	void HandleClearKey();
 
-	/** Space: 사망 화면에서 이 레벨 시작 자리로 부활 */
-	void HandleReviveKey();
-
-	/** 마을 사람 · 촌장 평소 대화: 가까운 대상 머리 위에 표시하고 F로 한마디 */
+	// 마을 사람 · 촌장 평소 대화: 가까운 대상 머리 위에 표시하고 F로 한마디
 	void UpdateTalkTarget();
 	bool TryTalk();
 	TWeakObjectPtr<AActor> TalkTarget;
 	int32 TalkCount = 0;
 
-	/** 퀘스트 대화 쪽이 받아 갈 F (누른 프레임) · HUD 밖에서 표시를 마지막으로 띄운 때 */
-	uint64 InteractPressFrame = 0;
+	// 퀘스트 대화 쪽이 받아 갈 F를 누른 때(실제 초, 안 눌렸으면 음수) · 받아 주는 시간 · HUD 밖에서 표시를 마지막으로 띄운 때
+	double InteractPressTime = -1.0;
+	static constexpr double InteractPressWindow = 0.3;
 	double ExternalPromptTime = -1.0;
 
 	/** 입던 장비를 세션에 맡기고 마을 맵으로 */
@@ -422,34 +398,21 @@ private:
 	/** 맵을 옮길 때 입던 장비와 기를 세션에 맡김 */
 	void StashForTravel();
 
-	/** 키 지정: ESC(창 닫기 → 일시정지) · I(장비 창) · F(보상 장착 → 클리어 뒤 마을로) */
+	// 키 지정: ESC(획득 판 · 대화 · 창 닫기 → 일시정지) · I(장비 창) · F(보상 장착 · 대화 넘김 · 말 걸기 → 클리어 뒤 마을로)
 	void HandleEscapeKey();
 	void HandleEquipKey();
 	void HandleFKey();
-
-	/** 보상 창 단추 */
-	UFUNCTION()
-	void HandleRewardEquipRequested();
-
-	UFUNCTION()
-	void HandleRewardKeepRequested();
-
-	/** 보상 받기 마무리 */
-	void FinishReward(bool bEquipped);
-
-	/** 보상 창이 닫히면 이어 받을 퀘스트 */
-	ETGEquipSet PendingRewardSet = ETGEquipSet::None;
-	FText PendingNextQuestTitle;
-	FText PendingNextQuestProgress;
+	/** V: 눌렀는데 마시는 동작이 시작되지 않으면(쿨타임 · 경직 · 회피 등) HUD 호리병을 흔들어 알림 (틱에서 눌린 순간을 봄) */
+	void HandlePotionKey();
 
 	/** 퀘스트가 바뀌면 이번 프레임 것을 모아 다음 틱에 처리 */
 	UFUNCTION()
 	void HandleQuestChanged(FName QuestId, FTGHuntQuestProgress Progress);
 
-	/** 마친 퀘스트는 보상 창 · 보스 처치 창, 이어 열린 퀘스트는 알림 띠 */
+	/** 마친 퀘스트는 획득 판, 이어 열린 퀘스트는 알림 띠로 띄움 */
 	void ProcessQuestChanges();
 
-	/** 퀘스트 진행 문구 ('처치 0 / 8', 연습은 '진행 0 / 1') */
+	/** 퀘스트 진행 문구 (FormatQuestProgress) */
 	FText QuestProgressText(FName QuestId, const FTGHuntQuestProgress& Progress) const;
 
 	/** 연습 마당 단계인지 */
@@ -458,7 +421,7 @@ private:
 	/** 앞 퀘스트를 몇 번 거쳐야 하는지 (한꺼번에 마쳤을 때 앞 퀘스트 보상부터) */
 	int32 QuestDepth(FName QuestId) const;
 
-	/** 보상이 한꺼번에 생기면 차례로 띄움. 마지막 보상 창이 닫힐 때만 다음 퀘스트 알림 */
+	/** 보상이 한꺼번에 생기면 획득 판을 하나씩 차례로 띄움 */
 	void ShowNextQueuedReward();
 	TArray<FName> RewardQueue;
 
@@ -470,13 +433,13 @@ private:
 	UFUNCTION()
 	void HandleEquipCloseRequested();
 
-	/** 장비 창 · 보상 창이 떠 있는지 */
+	/** 장비 창이 떠 있는지 */
 	bool IsWindowOpen() const;
 
 	/** 창이 뜨고 닫힐 때 게임 멈춤 · 마우스 · HUD 숨김 */
 	void SetWindowMode(bool bOpen);
 
-	/** 사망 화면 열기·닫기  */
+	// 사망 화면 열기·닫기
 	void HandlePlayerDied();
 	void HandlePlayerRevived();
 
@@ -508,9 +471,6 @@ private:
 	TObjectPtr<UTGEquipWidget> EquipWidget;
 
 	UPROPERTY()
-	TObjectPtr<UTGRewardWidget> RewardWidget;
-
-	UPROPERTY()
 	TObjectPtr<UTGDialogueWidget> DialogueWidget;
 
 	UPROPERTY()
@@ -538,11 +498,11 @@ private:
 	/** 전환 대기를 처음 본 시각 (-1 = 아님) */
 	float PhaseInkWaitStart = -1.f;
 
-	/** 보스 처치 획득 창에 띄운 장비 (F로 바로 장착), 클리어 연출인지 여부 */
+	// 획득 판에 띄운 장비 (F로 바로 장착), 클리어 연출인지 여부
 	TArray<FName> VictoryRewardItems;
 	bool bVictoryIsClear = false;
 
-	/** 클리어 연출이 떠 있는지  */
+	/** 클리어 연출이 떠 있는지 */
 	bool IsClearShown() const;
 
 	/** 대화 동안 조작을 막은 캐릭터 */
@@ -557,14 +517,14 @@ private:
 	/** 사망 화면이 뜬 때 (곧바로 F를 눌러 넘어가지 않게) */
 	double DeathShownTime = -1.0;
 
-	/** 구독 중인 조종 대상·캐릭터·게임 인스턴스·장비·천마 */
+	// 구독 중인 조종 대상·캐릭터·게임 인스턴스·장비·천마
 	TWeakObjectPtr<APawn> BoundPawn;
 	TWeakObjectPtr<ATGPlayerCharacter> BoundPlayer;
 	TWeakObjectPtr<UTGGameInstance> BoundGameInstance;
 	TWeakObjectPtr<UTGEquipmentComponent> BoundEquipment;
 	TWeakObjectPtr<UCheonmaHealthComponent> BoundCheonma;
 
-	/** 팀 캐릭터의 보호된 값(각성·검기)을 블루프린트처럼 이름으로 읽기 위한 속성 정보 */
+	// 팀 캐릭터 · 천마의 보호된 값(기 · 각성 · 검기 등)을 블루프린트처럼 이름으로 읽기 위한 속성 정보
 	FFloatProperty* QiProperty = nullptr;
 	FFloatProperty* MaxQiProperty = nullptr;
 	FFloatProperty* SwordEnergyProperty = nullptr;
@@ -572,19 +532,21 @@ private:
 	FFloatProperty* HealCooldownProperty = nullptr;
 	FFloatProperty* Phase2HPProperty = nullptr;
 
-	/** 호리병을 마신 시각 (-1 = 아직 안 마심), 지난 프레임에 회복 몽타주가 돌던지 */
+	// 호리병을 마신 시각 (-1 = 아직 안 마심), 지난 프레임에 회복 몽타주가 돌았는지
 	float HealUsedTime = -1.f;
 	bool bWasHealing = false;
+	/** V를 누른 시각 (월드 초, 마시는 동작이 시작되면 지움) */
+	float PotionPressTime = -1.f;
 
 	/** 사운드 서브시스템 (없으면 소리만 안 남) */
 	class UTGSoundSubsystem* GetSoundSubsystem() const;
 
-	/** 지난 체력 (줄었을 때 피격·사망 소리, 처음 값과 최대치가 바뀐 경우는 건너뜀) */
+	// 지난 체력 (줄었을 때 피격·사망 소리, 처음 값과 최대치가 바뀐 경우는 건너뜀)
 	float LastHealth = 0.f;
 	float LastMaxHealth = 0.f;
 	bool bHealthKnown = false;
 
-	/** 마지막으로 위젯에 넘긴 값 (바뀔 때만 다시 넘김, -1은 아직 안 넘김) */
+	// 마지막으로 위젯에 넘긴 값 (바뀔 때만 다시 넘김, -1은 아직 안 넘김)
 	float LastStamina = -1.f;
 	float LastMaxStamina = -1.f;
 	float LastQiFraction = -1.f;
@@ -594,11 +556,11 @@ private:
 	bool bBossShown = false;
 	bool bBindingEnabled = true;
 	bool bRestoringGear = false;
-	/** 이 맵이 열릴 때 세션에 맡긴 장비 · 기가 있었는지 (떠나는 맵의 HUD가 맡긴 것을 꺼내지 않게) */
+	// 이 맵이 열릴 때 세션에 맡긴 장비 · 기가 있었는지 (떠나는 맵의 HUD가 맡긴 것을 꺼내지 않게)
 	bool bCarriedGearPending = false;
 	bool bCarriedQiPending = false;
 
-	/** 맵이 닫힐 때 맡길 값 (캐릭터가 먼저 정리돼도 쓸 수 있게 매 프레임 적어 둠) */
+	// 맵이 닫힐 때 맡길 값 (캐릭터가 먼저 정리돼도 쓸 수 있게 매 프레임 적어 둠)
 	TArray<FName> CachedGear;
 	float CachedQi = -1.f;
 	float ScanTimer = 0.f;

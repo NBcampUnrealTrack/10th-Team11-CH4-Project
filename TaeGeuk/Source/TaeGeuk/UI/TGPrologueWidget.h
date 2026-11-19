@@ -9,7 +9,9 @@ class UImage;
 class UTextBlock;
 class UTexture2D;
 
-/** 프롤로그 한 장면 (그림 + 글 한두 줄) */
+/**
+ * 프롤로그 한 장면 (그림 + 글 한두 줄)
+ */
 USTRUCT(BlueprintType)
 struct TAEGEUK_API FTGPrologueShot
 {
@@ -29,7 +31,7 @@ struct TAEGEUK_API FTGPrologueShot
 /**
  * 게임 시작 뒤 프롤로그
  * 장면마다 그림이 천천히 다가오고 아래에 글이 한 줄씩 나타남. 장면 사이는 어둠으로 넘어감
- * F · 클릭은 다음 장면, ESC는 건너뜀. 끝나면 시작 레벨로
+ * F · Space · Enter · 클릭은 다음 장면, ESC는 건너뜀. 끝나면 시작 레벨로 넘어감
  */
 UCLASS()
 class TAEGEUK_API UTGPrologueWidget : public UUserWidget
@@ -39,11 +41,11 @@ class TAEGEUK_API UTGPrologueWidget : public UUserWidget
 public:
 	UTGPrologueWidget(const FObjectInitializer& ObjectInitializer);
 
-	/** 다음 장면으로 (마지막이면 끝냄) */
+	/** 다음 장면으로 넘김 (마지막이면 끝냄) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Prologue")
 	void NextShot();
 
-	/** 프롤로그를 건너뛰고 시작 레벨로 */
+	/** 프롤로그를 건너뛰고 시작 레벨로 넘어감 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Prologue")
 	void Skip();
 
@@ -57,7 +59,7 @@ protected:
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
-	/** 장면 목록 */
+	/** 장면 목록 (기본 장면은 생성자에서 채움) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Prologue")
 	TArray<FTGPrologueShot> Shots;
 

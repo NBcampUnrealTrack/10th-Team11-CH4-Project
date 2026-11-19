@@ -1,5 +1,7 @@
 ﻿#include "UI/TGHUDWidget.h"
 #include "UI/TGUIStyle.h"
+#include "TGGameInstance.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -14,7 +16,7 @@
 // 이 파일 전용 도우미 함수
 namespace TGHUD
 {
-	// 16진 색 코드를 선형 색으로
+	// 16진 색 코드를 선형 색으로 바꿈
 	FLinearColor Hex(const TCHAR* Code, float Alpha = 1.f)
 	{
 		FLinearColor Color(FColor::FromHex(Code));
@@ -22,7 +24,7 @@ namespace TGHUD
 		return Color;
 	}
 
-	// 평소 글자색
+	// 평소 글자색 (InkHex는 주 글자, Ink2Hex는 보조 글자)
 	const TCHAR* InkHex = TEXT("15120F");
 	const TCHAR* Ink2Hex = TEXT("3B352D");
 
@@ -44,7 +46,6 @@ namespace TGHUD
 		return Hex(TEXT("000000"), 0.4f);
 	}
 
-	// 위젯 표시·숨김
 	void Show(UWidget* Widget, bool bShow)
 	{
 		if (Widget)
@@ -53,7 +54,6 @@ namespace TGHUD
 		}
 	}
 
-	// 머티리얼 스칼라 값 설정
 	void SetParam(UMaterialInstanceDynamic* Mid, FName Name, float Value)
 	{
 		if (Mid)
@@ -78,7 +78,6 @@ namespace TGHUD
 		Text->SetShadowColorAndOpacity(Shadow);
 	}
 
-	// 소수 첫째 자리 숫자
 	FText OneDecimal(float Value)
 	{
 		FNumberFormattingOptions Options;
@@ -122,6 +121,7 @@ UTGHUDWidget::UTGHUDWidget(const FObjectInitializer& ObjectInitializer)
 	AwakeText = LOCTEXT("OrbAwake", "각성 중");
 	ReadyText = LOCTEXT("OrbReady", "각성");
 	LockedText = LOCTEXT("OrbLocked", "10레벨 해금");
+	ESkillLockedText = LOCTEXT("ELocked", "{0}레벨 해금");
 }
 
 void UTGHUDWidget::NativeConstruct()
@@ -147,10 +147,10 @@ void UTGHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
-	// 체력·보스 체력바 잔상 감소
+	// 체력바 잔상 감소
 	TGHUD::TickGhost(GhostFrac, GhostHold, HPFrac, 0.5f, MidHP, InDeltaTime);
 
-	// 맞으면 체력바와 수치가 잠깐 흔들리다 제자리로
+	// 맞으면 체력바와 수치가 잠깐 흔들리다 제자리로 돌아옴 (폭은 세기에 따라 2~7에서 0.32초 동안 줄어듦, 세로는 절반)
 	if (HurtShakeTime > 0.f)
 	{
 		HurtShakeTime = FMath::Max(HurtShakeTime - InDeltaTime, 0.f);
@@ -159,6 +159,19 @@ void UTGHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		HPBar->SetRenderTranslation(Offset);
 		HPValue->SetRenderTranslation(Offset);
 	}
+
+	// 호리병을 못 마셨을 때 고개 젓듯 좌우로 세 번(8.3Hz로 0.36초) 짧게 흔들리다 제자리로 돌아옴
+	if (PotionDeniedTime > 0.f)
+	{
+		PotionDeniedTime = FMath::Max(PotionDeniedTime - InDeltaTime, 0.f);
+		const float Elapsed = 0.36f - PotionDeniedTime;
+		const float Amount = 7.f * (PotionDeniedTime / 0.36f);
+		const FVector2D Offset(PotionDeniedTime > 0.f ? FMath::Sin(Elapsed * 2.f * PI * 8.3f) * Amount : 0.f, 0.f);
+		Gourd->SetRenderTranslation(Offset);
+		KeyV->SetRenderTranslation(Offset);
+		KeyVText->SetRenderTranslation(Offset);
+	}
+	// 보스 체력바 잔상 감소
 	TGHUD::TickGhost(BossGhost, BossHold, BossFrac, 0.35f, MidBoss, InDeltaTime);
 
 	// 퀘스트가 바뀌면 진행 줄(새 퀘스트면 제목도)이 핏빛으로 잠깐 커졌다가 먹색으로 돌아옴
@@ -227,8 +240,73 @@ void UTGHUDWidget::EnsureInit()
 	}
 	BurstTime = -1.f;
 
+	// E 슬롯 봉인은 WBP_TGHUD에 없어 코드로 만듦: 사슬은 태극 구슬과 같은 그림 · 비율(구슬보다 가로 1.38배 · 세로 1.30배)로
+	// E 아이콘 가운데에, 문구는 구슬 아래 「10레벨 해금」과 같은 글꼴로 아이콘 아래에 놓음
+	if (UCanvasPanel* Root = ECool ? Cast<UCanvasPanel>(ECool->GetParent()) : nullptr; Root && OrbChains && WidgetTree)
+	{
+		const UCanvasPanelSlot* CoolSlot = Cast<UCanvasPanelSlot>(ECool->Slot);
+		const UCanvasPanelSlot* OrbSlot = Cast<UCanvasPanelSlot>(Orb->Slot);
+		const UCanvasPanelSlot* ChainSlot = Cast<UCanvasPanelSlot>(OrbChains->Slot);
+		if (CoolSlot && OrbSlot && ChainSlot)
+		{
+			const FVector2D Center = CoolSlot->GetPosition() + CoolSlot->GetSize() * 0.5f;
+			const FVector2D Scale = ChainSlot->GetSize() / OrbSlot->GetSize().ComponentMax(FVector2D(1.f, 1.f));
+			// 사슬 크기는 쿨타임 덮개(86×86)가 아니라 조금 더 큰 E 아이콘(97×96) 기준
+			const FVector2D IconSize = CoolSlot->GetSize() * (97.f / 86.f);
+
+			EChains = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("EChains"));
+			EChains->SetBrush(OrbChains->GetBrush());
+			if (UCanvasPanelSlot* ChainSlotE = Root->AddChildToCanvas(EChains))
+			{
+				ChainSlotE->SetAnchors(CoolSlot->GetAnchors());
+				ChainSlotE->SetAlignment(FVector2D(0.5f, 0.5f));
+				ChainSlotE->SetPosition(Center);
+				ChainSlotE->SetSize(IconSize * Scale);
+				ChainSlotE->SetZOrder(CoolSlot->GetZOrder());
+			}
+
+			if (OrbText)
+			{
+				ELockText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ELockText"));
+				ELockText->SetFont(OrbText->GetFont());
+				ELockText->SetJustification(ETextJustify::Center);
+				if (UCanvasPanelSlot* TextSlotE = Root->AddChildToCanvas(ELockText))
+				{
+					const UCanvasPanelSlot* OrbTextSlot = Cast<UCanvasPanelSlot>(OrbText->Slot);
+					TextSlotE->SetAnchors(CoolSlot->GetAnchors());
+					TextSlotE->SetAlignment(FVector2D(0.5f, 0.f));
+					// E 키 덮개(아래 끝 -53)보다 아래에 놓음
+					TextSlotE->SetPosition(FVector2D(Center.X, OrbTextSlot ? FMath::Max(OrbTextSlot->GetPosition().Y, -50.f) : -50.f));
+					TextSlotE->SetAutoSize(true);
+					TextSlotE->SetZOrder(OrbTextSlot ? OrbTextSlot->GetZOrder() : 10);
+				}
+			}
+		}
+	}
+
 	// 글자 테두리·기록 불투명도를 위젯 기본값 대신 평소 톤으로 맞춤
 	ApplyTone(false);
+	ApplySkillLocks();
+}
+
+void UTGHUDWidget::ApplySkillLocks()
+{
+	// 해금 판정은 게임 인스턴스 기준 (E = 5레벨, TGGameInstance::SkillUnlockLevels)
+	const UTGGameInstance* GameInstance = GetGameInstance<UTGGameInstance>();
+	const int32 UnlockLevel = GameInstance ? GameInstance->GetSkillUnlockLevel(ETGSkillSlot::E) : 5;
+	const bool bLocked = GameInstance ? !GameInstance->IsSkillUnlocked(ETGSkillSlot::E) : CurLevel < UnlockLevel;
+	TGHUD::Show(EChains, bLocked);
+	TGHUD::Show(ELockText, bLocked);
+	if (ELockText && bLocked)
+	{
+		ELockText->SetText(FText::Format(ESkillLockedText, FText::AsNumber(UnlockLevel)));
+		TGHUD::Tone(ELockText, TGHUD::Hex(TGHUD::Ink2Hex), TGHUD::EdgeLight(), 2);
+	}
+}
+
+void UTGHUDWidget::PlayPotionDenied()
+{
+	PotionDeniedTime = 0.36f;
 }
 
 void UTGHUDWidget::PlayHurt(float Strength)
@@ -268,6 +346,7 @@ void UTGHUDWidget::SetLevel(int32 NewLevel)
 	CurLevel = NewLevel;
 	LvValue->SetText(FText::AsNumber(NewLevel));
 	ApplyQi();
+	ApplySkillLocks();
 }
 
 void UTGHUDWidget::SetQi(float Fraction)
@@ -587,7 +666,7 @@ void UTGHUDWidget::ApplyQi()
 
 void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 {
-	// 글자 위젯과 평소·각성 색
+	// 글자 위젯 하나의 평소색 · 각성색 · 불투명도
 	struct FTextTone
 	{
 		UTextBlock* Text;
@@ -622,7 +701,7 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		}
 	}
 
-	// 퀘스트 칸은 안개가 옅은 곳(어두운 땅·밝은 하늘)에서도 읽히게: 진행 줄도 진한 먹, 종이빛 테두리를 진하게 (QA 11/16)
+	// 퀘스트 칸은 안개가 옅은 곳(어두운 땅·밝은 하늘)에서도 읽히게 진행 줄도 진한 먹으로, 종이빛 테두리는 진하게 함
 	bQuestAwakeTone = bAwakeTone;
 	if (!bAwakeTone)
 	{
@@ -632,7 +711,7 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		}
 	}
 
-	// 체력 수치는 흰 체력바 위에 있어 반대로 반전
+	// 체력 수치는 흰 체력바 위에 있어 다른 글자와 반대로 반전
 	TGHUD::Tone(HPValue, TGHUD::Hex(bAwakeTone ? TGHUD::InkHex : TEXT("FBF7EE")), TGHUD::Hex(bAwakeTone ? TEXT("FBF7EE") : TGHUD::InkHex), 2);
 	TGHUD::Tone(QCoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);
 	TGHUD::Tone(ECoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);

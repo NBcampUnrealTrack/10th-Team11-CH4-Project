@@ -7,7 +7,6 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "UI/TGHUD.h"
 #include "Kismet/GameplayStatics.h"
 #include "Enemy/EnemyCharacter.h"
 #include "Enemy/Ranged/EnemyRangedCharacter.h"
@@ -40,13 +39,6 @@ public:
 		if (Map != TEXT("L_VillageWorldone")) { Test.AddError(TEXT("Requires standalone field map")); return true; }
 		APawn* Player = UGameplayStatics::GetPlayerPawn(World, 0);
 		if (!Player) { return false; }
-		if (APlayerController* PC = Cast<APlayerController>(Player->GetController()))
-		{
-			if (ATGHUD* HUD = Cast<ATGHUD>(PC->GetHUD()))
-			{
-				HUD->KeepReward();
-			}
-		}
 		UTGSpawnHistory* History = World->GetGameInstance()->GetSubsystem<UTGSpawnHistory>();
 		if (Stage == 3)
 		{

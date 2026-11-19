@@ -21,7 +21,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep")
 	FName FootBone = FName(TEXT("foot_l"));
 
-	/** 달리기 걸음인지 (눈에서는 걷기 · 달리기 소리가 다름) */
+	/** 달리기 걸음 여부 (눈에서는 걷기 · 달리기 소리가 다름) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Footstep")
 	bool bRun = true;
 };
