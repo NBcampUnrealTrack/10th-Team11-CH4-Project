@@ -247,6 +247,8 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			CounterAttackRemainingTime = 0.f;
 			bCounterAttackReady = false;
 			bCounterAttackActive = false;
+			bComboQueuedAfterDodgeAttack = false;
+			bComboAfterCounter = false;
 		}
 	}
 	// 기본 공격 쿨타임 관리
@@ -2028,16 +2030,10 @@ void ATGPlayerCharacter::TryBasicAttack()
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
 
 	// 패링 성공 후 반격 입력 처리
-	if (bCounterAttackReady)
+	if (bCounterAttackReady && CounterAttackMontage)
 	{
-		StartBasicAttack(0);
-
-		if (bIsAttacking)
-		{
-			bCounterAttackReady = false;
-			CounterAttackRemainingTime = 0.f;
-			bCounterAttackActive = true;
-		}
+		LastBasicAttackInputTime = GetWorld()->GetTimeSeconds();
+		StartCounterAttack();
 		return;
 	}
 
@@ -2093,7 +2089,8 @@ void ATGPlayerCharacter::TryBasicAttack()
 		return;
 	}
 	const bool bHasLastAttack = BasicAttackComboIndex != INDEX_NONE;
-	const bool bContinueCombo = bDoCombo && bHasLastAttack;
+	// 반격 직후에는 시간과 상관없이 지정 타수로 이어짐
+	const bool bContinueCombo = (bDoCombo && bHasLastAttack) || bComboAfterCounter;
 
 	// 콤보가 이어지지 않는 상태 + W 입력 중 → 전진 공격
 	if (!bContinueCombo && bMoveForwardPressed && ForwardAttackMontage)
@@ -2153,10 +2150,10 @@ void ATGPlayerCharacter::StartBasicAttack(int32 Index)
 
 	const float MontageLength = PlayAnimMontage(BasicAttackMontage, 1.f, BasicAttackMontages[Index]);
 	if (MontageLength <= 0.f) return;
-
 	bIsAttacking = true;
 	BasicAttackComboIndex = Index;
 	QueuedComboIndex = INDEX_NONE;
+	bComboAfterCounter = false;
 
 	// 몽타주가 끝나거나 끊기면 공격 상태 해제
 	FOnMontageEnded EndDelegate;
@@ -2168,7 +2165,34 @@ void ATGPlayerCharacter::StartBasicAttack(int32 Index)
 		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
 	}
 }
+void ATGPlayerCharacter::StartCounterAttack()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || PlayAnimMontage(CounterAttackMontage) <= 0.f) return;
 
+	// 반격 기회 소모
+	bCounterAttackReady = false;
+	CounterAttackRemainingTime = 0.f;
+
+	bIsAttacking = true;
+	QueuedComboIndex = INDEX_NONE;
+	bComboQueuedAfterDodgeAttack = false;
+
+	// 반격 후 다음 입력은 지정 타수부터
+	const int32 NextIndex = FMath::Clamp(CounterNextComboNumber - 1, 0, BasicAttackMontages.Num() - 1);
+	BasicAttackComboIndex = NextIndex - 1;
+	bComboAfterCounter = true;
+
+	// 대쉬/전진 공격과 같은 방식으로 블렌드 아웃 시 예약된 콤보 연결
+	FOnMontageBlendingOutStarted BlendOutDelegate;
+	BlendOutDelegate.BindUObject(this, &ATGPlayerCharacter::OnDodgeAttackBlendingOut);
+	AnimInstance->Montage_SetBlendingOutDelegate(BlendOutDelegate, CounterAttackMontage);
+
+	if (BasicAttackSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, BasicAttackSound, GetActorLocation());
+	}
+}
 FName ATGPlayerCharacter::GetRecoverySectionName(int32 Index) const
 {
 	return FName(*(BasicAttackMontages[Index].ToString() + RecoverySectionSuffix));
@@ -2503,8 +2527,10 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		SpawnKunai();
 		return;
 	}
+	//반격 몽타주
+	const bool bIsCounterHit = CounterAttackMontage && BranchingPointPayload.SequenceAsset == CounterAttackMontage;
 	//회피 공격 몽타주
-	const bool bIsDodgeAttackHit = (DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage) ||	(ForwardAttackMontage && BranchingPointPayload.SequenceAsset == ForwardAttackMontage);
+	const bool bIsDodgeAttackHit = (DodgeAttackMontage && BranchingPointPayload.SequenceAsset == DodgeAttackMontage) || (ForwardAttackMontage && BranchingPointPayload.SequenceAsset == ForwardAttackMontage) || bIsCounterHit;
 
 	// 다른 몽타주에 Hit 노티파이 들어가는거 방지용
 	if (!bIsAttacking || NotifyName != BasicAttackNotify ||	(BranchingPointPayload.SequenceAsset != BasicAttackMontage && !bIsDodgeAttackHit)) return;
@@ -2526,17 +2552,25 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	int32 bHitCount = 0;
 
 	// 반격 공격은 원형 범위 판정 및 피해량 2배 적용
-	if (bCounterAttackActive)
+	//if (bCounterAttackActive)
+	//{
+	//	DamageScale *= CounterAttackDamageMultiplier;
+	//	bHitCount = ApplyCounterAttack(DamageScale);
+	//	bCounterAttackActive = false;
+	//}
+	//else
+	//{
+	//	bHitCount = ApplyBasicAttack(DamageScale);
+	//}
+	if (bIsCounterHit)
 	{
 		DamageScale *= CounterAttackDamageMultiplier;
 		bHitCount = ApplyCounterAttack(DamageScale);
-		bCounterAttackActive = false;
 	}
 	else
 	{
 		bHitCount = ApplyBasicAttack(DamageScale);
 	}
-
 	if (bHitCount > 0 && BasicAttackEnemyHitShake)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -2772,6 +2806,7 @@ UAnimMontage* ATGPlayerCharacter::GetActiveSpecialAttackMontage() const
 
 	if (DodgeAttackMontage && AnimInstance->Montage_IsActive(DodgeAttackMontage)) return DodgeAttackMontage;
 	if (ForwardAttackMontage && AnimInstance->Montage_IsActive(ForwardAttackMontage)) return ForwardAttackMontage;
+	if (CounterAttackMontage && AnimInstance->Montage_IsActive(CounterAttackMontage)) return CounterAttackMontage;
 	return nullptr;
 }
 void ATGPlayerCharacter::OnDodgeAttackBlendingOut(UAnimMontage* Montage, bool bInterrupted)
