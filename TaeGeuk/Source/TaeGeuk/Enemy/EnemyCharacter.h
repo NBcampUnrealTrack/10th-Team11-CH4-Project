@@ -118,6 +118,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy|Health")
 	float GetMaxHealth() const { return MaxHealth; }
 
+	// 맞을 때 자기 피격 이펙트를 직접 띄우는 적이면 true. 때린 쪽이 이펙트를 겹쳐 띄우지 않도록 묻는다.
+	bool HasHitEffect() const { return HitEffect != nullptr; }
+
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.

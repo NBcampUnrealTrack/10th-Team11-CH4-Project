@@ -2488,6 +2488,10 @@ void ATGPlayerCharacter::PlayHitFeedback(AActor* HitActor, const AActor* SourceA
 {
 	if (!HitActor) return;
 
+	// 자기 피격 이펙트를 직접 띄우는 적(일반몹, 중간보스)에게는 겹치지 않게 띄우지 않는다
+	const AEnemyCharacter* EnemyWithOwnEffect = Cast<AEnemyCharacter>(HitActor);
+	if (EnemyWithOwnEffect && EnemyWithOwnEffect->HasHitEffect()) return;
+
 	const UPrimitiveComponent* EnemyCollision = Cast<UPrimitiveComponent>(HitActor->GetRootComponent());
 	if (!EnemyCollision) return;
 
