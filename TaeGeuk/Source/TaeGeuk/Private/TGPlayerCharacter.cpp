@@ -2492,6 +2492,8 @@ void ATGPlayerCharacter::PlayBasicAttackHitShake(bool bFinalHit) const
 void ATGPlayerCharacter::PlayHitFeedback(AActor* HitActor, const AActor* SourceActor) const
 {
 	if (!HitActor) return;
+	const AEnemyCharacter* EnemyWithOwnEffect = Cast<AEnemyCharacter>(HitActor);
+	if (EnemyWithOwnEffect && EnemyWithOwnEffect->HasHitEffect()) return;
 
 	const UPrimitiveComponent* EnemyCollision = Cast<UPrimitiveComponent>(HitActor->GetRootComponent());
 	if (!EnemyCollision) return;
