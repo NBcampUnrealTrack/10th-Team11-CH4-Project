@@ -46,10 +46,10 @@ private:
 	const FEnemySpawnType* PickType(const FEnemyStagePhase& Phase) const;
 
 	// Bearing(도) 방향의 거리 띠 안에서 자리를 찾아 스폰한다.
-	AEnemyCharacter* SpawnInBand(TSubclassOf<AEnemyCharacter> EnemyClass, float MinDistance, float MaxDistance, const APawn& Player, float Bearing, int32 MinLevel, int32 MaxLevel);
+	AEnemyCharacter* SpawnInBand(TSubclassOf<AEnemyCharacter> EnemyClass, float MinDistance, float MaxDistance, const APawn& Player, float Bearing, int32 MinLevel, int32 MaxLevel, float HealthScale = 1.f, float DamageScale = 1.f);
 
 	// Point 근처의, 플레이어가 걸어서 갈 수 있는 바닥에 스폰한다. 자리가 안 되면 nullptr.
-	AEnemyCharacter* SpawnAt(TSubclassOf<AEnemyCharacter> EnemyClass, const FVector& Point, const APawn& Player, int32 MinLevel, int32 MaxLevel);
+	AEnemyCharacter* SpawnAt(TSubclassOf<AEnemyCharacter> EnemyClass, const FVector& Point, const APawn& Player, int32 MinLevel, int32 MaxLevel, float HealthScale = 1.f, float DamageScale = 1.f);
 
 	UFUNCTION()
 	void HandleEnemyDied(AEnemyCharacter* Enemy);

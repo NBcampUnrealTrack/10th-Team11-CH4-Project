@@ -27,6 +27,7 @@ public:
 	// 돌진할 수 있는지. 거리가 맞고, 쿨타임이 끝났고, 타깃까지 벽 없이 곧게 달릴 수 있어야 한다.
 	virtual bool CanSpecialAttack(const AActor* Target) const override;
 	virtual bool TrySpecialAttack(AActor* Target) override;
+	virtual void ScaleStats(float HealthScale, float DamageScale) override;
 
 protected:
 	virtual void BeginPlay() override;
