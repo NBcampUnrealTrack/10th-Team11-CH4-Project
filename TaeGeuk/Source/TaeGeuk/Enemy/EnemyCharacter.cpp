@@ -515,6 +515,14 @@ float AEnemyCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Damage
 		return 0.f;
 	}
 
+	if (HitEffect)
+	{
+		const APawn* InstigatorPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+		const AActor* Attacker = InstigatorPawn ? InstigatorPawn : DamageCauser;
+		const FVector ToAttacker = Attacker ? (Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+		Multicast_PlayHitEffect(ToAttacker.IsNearlyZero() ? GetActorForwardVector() : ToAttacker);
+	}
+
 	Health = FMath::Max(Health - ActualDamage, 0.f);
 	if (Health <= 0.f)
 	{
@@ -803,6 +811,19 @@ void AEnemyCharacter::Multicast_PlayHitReact_Implementation(bool bStaggered)
 	}
 
 	BP_OnHitReact(bStaggered);
+}
+
+void AEnemyCharacter::Multicast_PlayHitEffect_Implementation(FVector_NetQuantizeNormal ToAttacker)
+{
+	if (!HitEffect)
+	{
+		return;
+	}
+
+	// 때린 쪽을 보는 몸통 겉면, 가슴 높이. 때린 사람의 카메라에서 몸에 가리지 않는다.
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const FVector Location = GetActorLocation() + ToAttacker * Capsule->GetScaledCapsuleRadius() + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() * 0.25f);
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitEffect, Location, FVector(ToAttacker).Rotation());
 }
 
 void AEnemyCharacter::Multicast_Die_Implementation()

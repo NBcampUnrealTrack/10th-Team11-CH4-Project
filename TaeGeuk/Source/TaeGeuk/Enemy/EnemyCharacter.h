@@ -393,6 +393,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	TObjectPtr<UAnimMontage> HitReactMontage;
 
+	// 피해를 입을 때마다 맞은 쪽 몸통에 터뜨리는 이펙트. 경직되지 않는 타격과 죽는 타격에도 나온다. 모든 머신에서 보인다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|HitEffect")
+	TObjectPtr<UNiagaraSystem> HitEffect;
+
 	// 예비동작 동안 메시에 덮어 그린다. 애니메이션이 없어도 공격 신호가 보이게 한다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
 	TObjectPtr<UMaterialInterface> TelegraphOverlayMaterial;
@@ -471,6 +475,10 @@ private:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayHitReact(bool bStaggered);
+
+	// 죽는 타격에도 보여야 해서 Multicast_PlayHitReact와 따로 보낸다.
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayHitEffect(FVector_NetQuantizeNormal ToAttacker);
 
 	// 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
 	UFUNCTION(NetMulticast, Reliable)
