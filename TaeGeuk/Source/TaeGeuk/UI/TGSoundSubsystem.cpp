@@ -26,7 +26,7 @@ namespace TGSound
 	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Music.SC_Music");
 	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Ambience.SC_Ambience");
 
-	// 서브시스템이 트는 소리 (Count 0은 한 개짜리)
+	// 서브시스템이 트는 소리 (Count 0 = 번호 없는 한 개, N = _01~_N 변형, DebounceSeconds 안에 다시 부르면 건너뜀)
 	struct FCueDef
 	{
 		const TCHAR* Folder;
@@ -122,7 +122,7 @@ namespace TGSound
 	// 천마 사망 뒤 BGM 끄는 시간
 	constexpr float BossMusicFadeSeconds = 2.2f;
 
-	// 발소리: 흙 · 돌 · 나무는 걷기 · 달리기 공용, 눈은 따로 (음량은 에셋에)
+	// 발소리: 흙 · 돌 · 나무는 걷기 · 달리기 공용, 눈은 따로 (음량은 에셋에서 정함)
 	struct FStepSetDef
 	{
 		const TCHAR* Name;
@@ -354,7 +354,8 @@ void UTGSoundSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		SetRegion(ETGSoundRegion::Village);
 	}
-	else if (MapName.Contains(TEXT("BossWorld")))
+	// 보스 맵: 근정전 맵(Demo_Geunjeongjeon)과 L_BossWorld
+	else if (MapName.Contains(TEXT("BossWorld")) || MapName.Contains(TEXT("Geunjeongjeon")))
 	{
 		SetRegion(ETGSoundRegion::Gyoju1);
 	}
@@ -534,7 +535,7 @@ void UTGSoundSubsystem::SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack
 	Current.Curve = Curve;
 	Current.LoopAt = LoopAt;
 	ApplyTrackVolume(Current, 0.f);
-	// 게임을 멈춰도 배경음은 계속
+	// 게임을 멈춰도 배경음이 계속 나도록 UI 소리로 둠
 	Component->bIsUISound = true;
 	Component->SoundClassOverride = &Current == &Music ? MusicClass : AmbienceClass;
 	Component->Play();
@@ -751,7 +752,7 @@ UAudioComponent* UTGSoundSubsystem::PlayCueInternal(ETGSoundCue Cue, const FVect
 		LevelUpTime = Time;
 	}
 
-	// 창 소리는 일시정지 중에도 나도록 UI 소리로
+	// 창 소리는 일시정지 중에도 나도록 UI 소리로 틂
 	const bool bWindowCue = Cue == ETGSoundCue::Hover || Cue == ETGSoundCue::Select
 		|| Cue == ETGSoundCue::WindowOpen || Cue == ETGSoundCue::WindowClose;
 	if (bWindowCue && !Location)
@@ -1003,7 +1004,7 @@ bool UTGSoundSubsystem::CanPlayAudio() const
 
 double UTGSoundSubsystem::Now() const
 {
-	// 각성 슬로 모션에도 섞는 시간이 늘어나지 않게 실제 시간으로
+	// 각성 슬로 모션에도 섞는 시간이 늘어나지 않게 실제 시간으로 셈
 	const UWorld* World = GetWorld();
 	return World ? World->GetRealTimeSeconds() : 0.0;
 }

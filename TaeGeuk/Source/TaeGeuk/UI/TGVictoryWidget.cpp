@@ -65,6 +65,8 @@ void UTGVictoryWidget::ShowVictory(const FText& Title, const TArray<FTGVictoryLi
 	BannerRoot->SetVisibility(ESlateVisibility::HitTestInvisible);
 	BannerRoot->SetRenderOpacity(0.f);
 	PopupRoot->SetVisibility(ESlateVisibility::Collapsed);
+	// 줄은 판이 뜬 뒤 하나씩 번져 나오므로 처음엔 모두 투명
+	RevealRows(0.f);
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
@@ -135,18 +137,47 @@ void UTGVictoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		BannerRoot->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	// 획득 창: 띠가 머무는 동안 아래에서 떠오르고, 키를 누를 때까지 남음
+	// 획득 창: 띠가 머무는 동안 아래에서 천천히 떠오르고, 안의 줄은 위에서부터 하나씩 번져 나옴. 키를 누를 때까지 남음
 	if (bHasPopup && Elapsed >= PopupDelay)
 	{
-		const float T = TGVictory::EaseOut((Elapsed - PopupDelay) / 0.45f);
+		const float Local = Elapsed - PopupDelay;
+		const float T = TGVictory::EaseOut(Local / FMath::Max(PopupInSeconds, 0.01f));
 		PopupRoot->SetVisibility(ESlateVisibility::HitTestInvisible);
 		PopupRoot->SetRenderOpacity(T);
-		PopupRoot->SetRenderTranslation(FVector2D(0.f, 16.f * (1.f - T)));
+		PopupRoot->SetRenderTranslation(FVector2D(0.f, 24.f * (1.f - T)));
+		RevealRows(Local);
 	}
 	else if (!bHasPopup && Elapsed >= OutStart + BannerOutSeconds)
 	{
 		HideVictory();
 	}
+}
+
+void UTGVictoryWidget::RevealRows(float Local)
+{
+	// 판이 반쯤 떠올랐을 때 첫 줄부터 시작
+	const float Start = PopupInSeconds * 0.35f;
+	const float In = FMath::Max(RowInSeconds, 0.01f);
+	int32 Index = 0;
+	auto Reveal = [&](UWidget* Row)
+	{
+		if (!Row)
+		{
+			return;
+		}
+		const float R = TGVictory::EaseOut((Local - Start - Index * RowStaggerSeconds) / In);
+		Row->SetRenderOpacity(R);
+		Row->SetRenderTranslation(FVector2D(-14.f * (1.f - R), 0.f));
+		++Index;
+	};
+	if (RowBox)
+	{
+		for (UWidget* Row : RowBox->GetAllChildren())
+		{
+			Reveal(Row);
+		}
+	}
+	Reveal(PromptRow);
 }
 
 void UTGVictoryWidget::BuildTree()
@@ -163,7 +194,7 @@ void UTGVictoryWidget::BuildTree()
 	{
 		BannerSlot->SetAnchors(FAnchors(0.f, 0.42f, 1.f, 0.42f));
 		BannerSlot->SetAlignment(FVector2D(0.f, 0.5f));
-		// 번짐 그림을 화면보다 넓게 늘려 위아래만 흐려지게
+		// 번짐 그림을 화면보다 넓게 늘려 위아래만 흐려지게 함
 		BannerSlot->SetOffsets(FMargin(-1100.f, 0.f, -1100.f, BandHeight));
 	}
 	UImage* Band = Image(WidgetTree, GlowPath, FLinearColor(0.f, 0.f, 0.f, 0.92f));
@@ -209,6 +240,7 @@ void UTGVictoryWidget::BuildTree()
 	UHorizontalBoxSlot* PromptSlot = Prompt->AddChildToHorizontalBox(PromptLabel);
 	PromptSlot->SetVerticalAlignment(VAlign_Center);
 	PromptSlot->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
+	PromptRow = Prompt;
 	UVerticalBoxSlot* PromptRowSlot = Lines->AddChildToVerticalBox(Prompt);
 	PromptRowSlot->SetHorizontalAlignment(HAlign_Right);
 	PromptRowSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));

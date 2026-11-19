@@ -44,7 +44,7 @@ namespace TGMainMenu
 	const TCHAR* BackgroundMaterialPath = TEXT("/Game/Taegeuk/UI/Materials/M_UI_MenuBG.M_UI_MenuBG");
 	const TCHAR* CrossPath = TEXT("/Game/Taegeuk/UI/Textures/Icons/T_cross.T_cross");
 
-	// 제목 C안 (11/17 QA 4단계): 그림은 먹 농도 알파(검은 RGB) — 머티리얼에서 칠함, 꽃잎 · 낙관은 그림 색 그대로
+	// 제목 그림: 먹 농도를 알파에 담은 검은 그림이라 머티리얼에서 색을 칠함 (꽃잎 · 낙관은 그림 색 그대로)
 	const TCHAR* TitleMaterialPath = TEXT("/Game/Taegeuk/UI/Materials/M_UI_TitleInk.M_UI_TitleInk");
 	const TCHAR* TitleEnsoPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_enso.T_title_enso");
 	const TCHAR* TitleTaegeukPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_taegeuk.T_title_taegeuk");
@@ -54,9 +54,9 @@ namespace TGMainMenu
 	const TCHAR* TitleBranchInkPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_branch_ink.T_title_branch_ink");
 	const TCHAR* TitlePetalsPath = TEXT("/Game/Taegeuk/UI/Textures/Title/T_title_branch_petals.T_title_branch_petals");
 
-	// 제목 자리 · 크기 · 색 · 나타나는 때는 UTGMainMenuWidget 편집 칸 (WBP_TGMainMenu 기본값, 11/17)
+	// 제목 자리 · 크기 · 색 · 나타나는 때는 UTGMainMenuWidget 편집 칸에서 정함 (WBP_TGMainMenu 기본값)
 
-	// 그림 원래 크기: 에디터에서 텍스처를 아직 만드는 중이면 GetSizeX가 임시 크기라 비율이 깨져서 원본 크기를 먼저 씀 (11/17)
+	// 그림 원래 크기: 에디터에서 텍스처를 아직 만드는 중이면 GetSizeX가 임시 크기라 비율이 깨지므로 원본 크기를 먼저 씀
 	FVector2D TextureSize(const UTexture2D* Texture)
 	{
 		const FIntPoint Imported = Texture->GetImportedSize();
@@ -118,7 +118,7 @@ void UTGMainMenuWidget::StartGame()
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	if (!bPlayPrologue)
 	{
-		// 이동 연출의 먹이 메뉴 위로 번지므로 메뉴는 따로 어두워지지 않음 (11/16)
+		// 이동 연출의 먹이 메뉴 위로 번지므로 메뉴는 따로 어두워지지 않음
 		LeaveTime = -2.f;
 		FinishStart();
 		return;
@@ -332,7 +332,7 @@ UImage* UTGMainMenuWidget::AddTitleInk(UCanvasPanel* Root, UMaterialInterface* B
 	}
 	else
 	{
-		// 머티리얼이 없으면 그림만 (연출 없이)
+		// 머티리얼이 없으면 연출 없이 그림만 띄움
 		Picture->SetBrushFromTexture(Texture);
 		Picture->SetColorAndOpacity(bTextureColor ? FLinearColor(1.f, 1.f, 1.f, Tint.A) : Tint);
 	}
@@ -382,7 +382,7 @@ void UTGMainMenuWidget::BuildTree()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
 	WidgetTree->RootWidget = Root;
 
-	// 배경 그림 (조금 어둡게)
+	// 배경 그림 (조금 어둡게 칠함)
 	BackgroundImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Background"));
 	UTexture2D* BackgroundTexture = Background.IsNull() ? LoadObject<UTexture2D>(nullptr, BackgroundPath) : Background.LoadSynchronous();
 	if (BackgroundTexture)
@@ -390,7 +390,7 @@ void UTGMainMenuWidget::BuildTree()
 		BackgroundImage->SetBrushFromTexture(BackgroundTexture);
 	}
 	BackgroundImage->SetColorAndOpacity(FLinearColor(0.78f, 0.76f, 0.72f, 1.f));
-	// 배경 움직임 (11/16 QA): 안개 흐름 · 화로 불빛 흔들림 · 가장자리 먹 숨쉬기. 어둡게 하는 색은 머티리얼 안에서
+	// 배경 움직임: 안개 흐름 · 화로 불빛 흔들림 · 가장자리 먹 숨쉬기 (어둡게 하는 색은 머티리얼 안에서 처리)
 	if (UMaterialInterface* BackgroundBase = LoadObject<UMaterialInterface>(nullptr, BackgroundMaterialPath))
 	{
 		BackgroundMaterial = UMaterialInstanceDynamic::Create(BackgroundBase, this);
@@ -413,7 +413,7 @@ void UTGMainMenuWidget::BuildTree()
 	Shade->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 1.f));
 	Place(Root, Shade, FAnchors(0.f, 0.5f), FVector2D(0.5f, 0.5f), FVector2D(330.f, 0.f), FVector2D(1300.f, 1500.f));
 
-	// 제목 (11/17 QA 4단계 C안): 먹 원 안 붓글씨 「태극」, 아래 「수묵화」와 먹 붓 띠, 원 오른쪽 아래 낙관, 왼쪽 위에서 들어오는 수묵 꽃가지
+	// 제목: 먹 원 안 붓글씨 「태극」, 아래 「수묵화」와 먹 붓 띠, 원 오른쪽 아래 낙관, 왼쪽 위에서 들어오는 수묵 꽃가지
 	// 처음 열릴 때 꽃가지가 번지고 → 원을 긋고 → 글씨가 번지고 → 낙관이 찍힘. 꽃가지는 그 뒤로 천천히 흔들림
 	if (bTitleInkShadow)
 	{
@@ -496,7 +496,7 @@ void UTGMainMenuWidget::BuildTree()
 
 	UVerticalBox* Settings = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Settings"));
 	Panel->SetContent(Settings);
-	// 제목 줄: 설정 + 오른쪽 위 먹 X 닫기 (11/16 QA: ESC로만 닫혀서)
+	// 제목 줄: 설정 + 오른쪽 위 먹 X 닫기 버튼 (ESC 말고 마우스로도 닫기)
 	UHorizontalBox* TitleRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	UHorizontalBoxSlot* SettingsTitleSlot = TitleRow->AddChildToHorizontalBox(MakeText(WidgetTree, TitleFont, 28, Ink, LOCTEXT("SettingsTitle", "설정")));
 	SettingsTitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));

@@ -13,7 +13,7 @@ class USkeletalMeshComponent;
 class AEnemyCharacter;
 class UCheonmaHealthComponent;
 
-/** 지역  */
+/** BGM · 환경음을 고르는 지역 */
 UENUM(BlueprintType)
 enum class ETGSoundRegion : uint8
 {
@@ -25,7 +25,7 @@ enum class ETGSoundRegion : uint8
 	Gyoju2
 };
 
-/** 서브시스템이 직접 트는 소리  */
+/** 서브시스템이 직접 트는 소리 */
 UENUM(BlueprintType)
 enum class ETGSoundCue : uint8
 {
@@ -78,7 +78,10 @@ enum class ETGDuckEvent : uint8
 	Count UMETA(Hidden)
 };
 
-/** BGM 또는 환경음 한 곡 (바꿀 때 이전 곡은 줄어들며 꺼짐) */
+/**
+ * BGM 또는 환경음 한 곡
+ * 곡을 바꾸면 이전 곡은 줄어들며 꺼짐
+ */
 USTRUCT()
 struct FTGSoundTrack
 {
@@ -90,7 +93,7 @@ struct FTGSoundTrack
 	UPROPERTY()
 	TObjectPtr<USoundBase> Sound = nullptr;
 
-	/** 지역 기본 음량  */
+	/** 지역 기본 음량 dB */
 	float BaseDb = 0.f;
 	float FromDb = 0.f;
 	float ToDb = 0.f;
@@ -109,7 +112,10 @@ struct FTGSoundTrack
 	float LoopAt = 0.f;
 };
 
-/** 소리 하나의 변형들 (무작위로 고르고 바로 앞과 같은 것은 피함) */
+/**
+ * 소리 하나의 변형 묶음
+ * 무작위로 고르되 바로 앞에 튼 것은 피함
+ */
 USTRUCT()
 struct FTGCueVariants
 {
@@ -140,7 +146,7 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
-	/** 지역을 바꿈  */
+	/** 지역을 바꾸고 그 지역 BGM · 환경음으로 섞어 넘김 */
 	UFUNCTION(BlueprintCallable, Category = "Sound|BGM")
 	void SetRegion(ETGSoundRegion NewRegion);
 
@@ -158,11 +164,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
 	void PlayCue(ETGSoundCue Cue);
 
-	/** 소리를 거리비율로 그 위치에서 틂 */
+	/** 소리를 그 위치에서 틂 (멀수록 작게 들림) */
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
 	void PlayCueAtLocation(ETGSoundCue Cue, FVector Location);
 
-	/** 한 번 짧게 배경음을 낮춤 (스킬 사운드에 따라 단계 전환) */
+	/** 배경음을 한 번 짧게 낮췄다 되돌림 (스킬 · 보스 단계 전환 같은 순간 소리 때) */
 	UFUNCTION(BlueprintCallable, Category = "Sound|Mix")
 	void RequestDuck(ETGDuckEvent Event);
 
@@ -178,11 +184,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
 	void NotifyPlayerDeath(bool bDead);
 
-	/** 발 닿는 노티파이가 부름: 발밑 표면에 맞는 발소리를 그 발 위치에서 */
+	/** 발밑 표면에 맞는 발소리를 그 발 위치에서 냄 (발소리 노티파이가 부름) */
 	void PlayFootstep(USkeletalMeshComponent* Mesh, FName FootBone, bool bRun);
 
 private:
-	/** 곡을 바꿈 (같은 곡이면 음량만 옮기고 이어서 틂). Curve · LoopAt은 BGM만 */
+	/** 곡을 바꿈 (같은 곡이면 음량만 옮기고 이어서 틂, Curve · LoopAt은 BGM만 씀) */
 	void SwitchTrack(FTGSoundTrack& Current, TArray<FTGSoundTrack>& Fading, USoundBase* Sound, float BaseDb, float Seconds,
 		int32 Curve = INDEX_NONE, float LoopAt = 0.f);
 
@@ -201,16 +207,16 @@ private:
 	/** 바뀌는 중인 음량·비율을 지금 시각에 맞춤 */
 	void UpdateTrack(FTGSoundTrack& Track, double Time) const;
 
-	/** 지역 사운드를 실제 재생 음량으로 넣음 */
+	/** 기본 음량에 ExtraDb를 더하고 섞는 비율을 곱해 오디오 컴포넌트 음량으로 넣음 */
 	void ApplyTrackVolume(FTGSoundTrack& Track, float ExtraDb) const;
 
 	/** BGM·환경음 음량과 끝난 곡 정리 */
 	void UpdateMix(double Time);
 
-	/** 지금 걸린 사운드 중 가장 큰 값 */
+	/** 지금 걸린 배경음 낮춤 중 가장 많이 낮추는 값 (dB, bMusic이면 BGM 기준) */
 	float GetDuckDb(double Time, bool bMusic) const;
 
-	/** 적·천마 상태를 살펴 사망·단계 소리와 전투 사운드를 정함 */
+	/** 적 · 천마 상태를 살펴 사망 · 단계 소리를 내고 전투 중 배경음 낮춤을 켜고 끔 */
 	void ScanWorld();
 
 	USoundBase* PickVariant(ETGSoundCue Cue);
@@ -252,11 +258,14 @@ private:
 	double LastStepLeft = -1000.0;
 	double LastStepRight = -1000.0;
 
-	/** 각성이 켜지면 기 소리 줄이는용도 */
+	/** 각성이 시작되면 줄일 기 가득 소리 */
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> QiFullComponent;
 
-	/** 걸린 배경 사운드 조절 요청 */
+	/**
+	 * 걸려 있는 배경음 낮춤 요청
+	 * ReleaseTime부터 되돌아가고, -1이면 끌 때까지 유지함
+	 */
 	struct FTGDuckRequest
 	{
 		ETGDuckEvent Event = ETGDuckEvent::DrawSword;

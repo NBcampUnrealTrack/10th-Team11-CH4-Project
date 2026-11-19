@@ -4,7 +4,6 @@
 #include "UI/TGMenuWidget.h"
 #include "UI/TGDamageNumberWidget.h"
 #include "UI/TGEquipWidget.h"
-#include "UI/TGRewardWidget.h"
 #include "UI/TGPromptWidget.h"
 #include "UI/TGVictoryWidget.h"
 #include "UI/TGScreenInkWidget.h"
@@ -78,9 +77,9 @@ ATGHUD::ATGHUD()
 	MidBossName = LOCTEXT("MidBossName", "호법");
 	MidBossSubtitle = LOCTEXT("MidBossSubtitle", "마교 호법");
 	BossPhaseFormat = LOCTEXT("BossPhase", "{0}단계");
-	// 알림 띠 문구
+	// 알림 띠 위젯과 문구
 	NoticeWidgetClass = UTGNoticeWidget::StaticClass();
-	// 11/17: 배치는 위젯 블루프린트(WBP_TGNotice), 없으면 C++이 직접 만든 화면
+	// 배치는 위젯 블루프린트(WBP_TGNotice)를 쓰고, 없으면 C++이 직접 만든 화면을 씀
 	static ConstructorHelpers::FClassFinder<UTGNoticeWidget> NoticeFinder(TEXT("/Game/Taegeuk/UI/Widgets/WBP_TGNotice.WBP_TGNotice_C"));
 	if (NoticeFinder.Succeeded())
 	{
@@ -102,9 +101,8 @@ ATGHUD::ATGHUD()
 	MenuWidgetClass = UTGMenuWidget::StaticClass();
 	DamageNumberClass = UTGDamageNumberWidget::StaticClass();
 	EquipWidgetClass = UTGEquipWidget::StaticClass();
-	RewardWidgetClass = UTGRewardWidget::StaticClass();
 	DialogueWidgetClass = UTGDialogueWidget::StaticClass();
-	// 11/17: 배치는 위젯 블루프린트(WBP_TGDialogue), 없으면 C++이 직접 만든 화면
+	// 배치는 위젯 블루프린트(WBP_TGDialogue)를 쓰고, 없으면 C++이 직접 만든 화면을 씀
 	static ConstructorHelpers::FClassFinder<UTGDialogueWidget> DialogueFinder(TEXT("/Game/Taegeuk/UI/Widgets/WBP_TGDialogue.WBP_TGDialogue_C"));
 	if (DialogueFinder.Succeeded())
 	{
@@ -116,7 +114,7 @@ ATGHUD::ATGHUD()
 	HurtWidgetClass = UTGHurtWidget::StaticClass();
 	ClearBannerText = LOCTEXT("ClearBanner", "교주 토벌");
 
-	// 퀘스트 보상 (필드 1 · 2는 보상 창, 호법은 보스 처치 창)
+	// 퀘스트 보상 세트 (필드 1 · 2 사냥은 「잔당 소탕」, 호법은 「호법 처치」 띠로 같은 획득 판에 띄움)
 	QuestRewardSets = {
 		{ FName(TEXT("VillageStart")), ETGEquipSet::DawnMist },
 		{ FName(TEXT("VillageQuest02")), ETGEquipSet::MoonHalo },
@@ -125,6 +123,7 @@ ATGHUD::ATGHUD()
 	};
 	BossQuests = { FName(TEXT("NewRow")), FName(TEXT("VillageQuest03")) };
 	GuardianDefeatedText = LOCTEXT("GuardianDefeated", "호법 처치");
+	HuntClearedText = LOCTEXT("HuntCleared", "잔당 소탕");
 	QuestTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(TEXT("/Game/Taegeuk/Quest/DT_HuntQuests.DT_HuntQuests")));
 
 	// 기본 HUD 위젯 지정
@@ -132,7 +131,7 @@ ATGHUD::ATGHUD()
 		WidgetFinder(TEXT("/Game/Taegeuk/UI/Widgets/WBP_TGHUD.WBP_TGHUD_C"));
 	HUDWidgetClass = WidgetFinder.Class;
 
-	// 화면 톤 후처리: 화면 전체, 레벨 후처리 볼륨보다 나중에 섞이게
+	// 화면 톤 후처리는 화면 전체에 걸고, 레벨 후처리 볼륨보다 나중에 섞이게 함
 	InkTonePostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("InkTonePostProcess"));
 	InkTonePostProcess->bUnbound = true;
 	InkTonePostProcess->Priority = 10.f;
@@ -176,11 +175,6 @@ UTGMenuWidget* ATGHUD::GetMenuWidget() const
 UTGEquipWidget* ATGHUD::GetEquipWidget() const
 {
 	return EquipWidget;
-}
-
-UTGRewardWidget* ATGHUD::GetRewardWidget() const
-{
-	return RewardWidget;
 }
 
 UTGDialogueWidget* ATGHUD::GetDialogueWidget() const
@@ -278,12 +272,14 @@ void ATGHUD::HideInteractPromptFor(const UObject* Target)
 
 bool ATGHUD::ConsumeInteractPress(const UObject* Target)
 {
-	// F 처리 순서와 액터 틱 순서가 어긋나도 받게 누른 프레임과 다음 프레임까지 인정
-	if (InteractPressFrame == 0 || GFrameCounter - InteractPressFrame > 1 || !PromptWidget || !PromptWidget->IsShowingFor(Target))
+	// 맵에 놓인 마을 어귀는 0.1초 간격으로 틱하므로, 받는 쪽이 놓치지 않게 누른 뒤 InteractPressWindow(0.3초) 동안 받음
+	const UWorld* World = GetWorld();
+	if (InteractPressTime < 0.0 || !World || World->GetRealTimeSeconds() - InteractPressTime > InteractPressWindow
+		|| !PromptWidget || !PromptWidget->IsShowingFor(Target))
 	{
 		return false;
 	}
-	InteractPressFrame = 0;
+	InteractPressTime = -1.0;
 	return true;
 }
 
@@ -364,13 +360,13 @@ bool ATGHUD::TryTalk()
 	TArray<FTGDialoguePage> Pages;
 	if (Target->IsA<ACivilianCharacter>())
 	{
-		// 마을 사람마다 다른 말로 시작하고, 다시 걸면 다음 말
+		// 마을 사람마다 다른 말로 시작하고, 다시 걸면 다음 말을 함
 		const TArray<FText> Lines = {
-			LOCTEXT("CivilianLine1", "마교 놈들이 또 계곡에 나타났대요!\n문단속부터 해야겠어요…"),
-			LOCTEXT("CivilianLine2", "밤마다 계곡 쪽에서 쇠 부딪는 소리가 들려요.\n무사님도 조심하세요."),
+			LOCTEXT("CivilianLine1", "마교 놈들이 또 마을 뒷편에 나타났대요!\n문단속부터 해야겠어요…"),
+			LOCTEXT("CivilianLine2", "밤마다 마을 뒷편에서 쇠 부딪는 소리가 들려요.\n무사님도 조심하세요."),
 			LOCTEXT("CivilianLine3", "무림맹은 대체 뭘 하는 건지…\n이러다 마을이 다 비겠어요."),
 			LOCTEXT("CivilianLine4", "아이고, 깜짝이야!\n무사님이셨군요. 촌장님이 기다리세요."),
-			LOCTEXT("CivilianLine5", "호리병은 꼭 챙기세요.\n계곡에선 한 모금이 목숨을 살린대요.")
+			LOCTEXT("CivilianLine5", "호리병은 꼭 챙기세요.\n마을 뒷편에선 한 모금이 목숨을 살린대요.")
 		};
 		const int32 Index = static_cast<int32>((GetTypeHash(Target->GetFName()) + static_cast<uint32>(TalkCount)) % static_cast<uint32>(Lines.Num()));
 		Pages.Add(Page(Lines[Index]));
@@ -378,7 +374,7 @@ bool ATGHUD::TryTalk()
 	}
 	else
 	{
-		// 촌장: 연습 마당 단계면 연습 이야기, 아니면 계곡 이야기
+		// 촌장: 연습 마당 단계면 연습 이야기, 아니면 마을 뒷편 이야기
 		bool bPracticing = false;
 		if (const UTGSpawnHistory* History = BoundHistory.Get(); History && !History->WasPracticeSkipped())
 		{
@@ -394,103 +390,18 @@ bool ATGHUD::TryTalk()
 		}
 		if (bPracticing)
 		{
-			Pages.Add(Page(LOCTEXT("ChiefIdlePractice", "연습목은 마당 한가운데 있네.\n몸이 풀리면 계곡으로 나가게."),
-				LOCTEXT("ChiefIdlePracticeSub", "마당을 벗어나면 연습은 언제든 건너뛰어도 좋네.")));
+			Pages.Add(Page(LOCTEXT("ChiefIdlePractice", "허수아비는 연무장 한가운데 서 있소.\n검이 손에 익거든 마을 뒷편으로 나서시오."),
+				LOCTEXT("ChiefIdlePracticeSub", "연무장을 벗어나면 수련은 언제든 건너뛸 수 있소.")));
 		}
 		else
 		{
-			Pages.Add(Page(LOCTEXT("ChiefIdleField", "계곡 앞쪽부터 잔당을 쓸어 주게.\n마을 어귀를 나서면 길이 이어지네."),
-				LOCTEXT("ChiefIdleFieldSub", "다치거든 무리하지 말고 호리병을 마시게.")));
+			Pages.Add(Page(LOCTEXT("ChiefIdleField", "마을 뒷편 초입의 마졸부터 베어 주시오.\n마을 어귀를 나서면 길이 닿아 있소."),
+				LOCTEXT("ChiefIdleFieldSub", "내상(內傷)을 입거든 무리 말고 호리병을 기울이시오.")));
 		}
 		StartDialogue(LOCTEXT("TalkChief", "촌장"), LoadObject<UTexture2D>(nullptr, ChiefPortrait), Pages);
 	}
 	++TalkCount;
 	return IsInDialogue();
-}
-
-void ATGHUD::ShowReward(ETGEquipSet Set, const FText& QuestName)
-{
-	ShowQuestReward(Set, QuestName, FText::GetEmpty(), FText::GetEmpty());
-}
-
-void ATGHUD::ShowQuestReward(ETGEquipSet Set, const FText& QuestName, const FText& NextQuestTitle, const FText& NextQuestProgress)
-{
-	if (!RewardWidget || Set == ETGEquipSet::None)
-	{
-		return;
-	}
-	// 일시정지 · 사망 · 클리어 화면 위에는 띄우지 않음
-	if (MenuWidget && MenuWidget->GetScreen() != ETGMenuScreen::None)
-	{
-		return;
-	}
-	if (EquipWidget && EquipWidget->IsOpen())
-	{
-		EquipWidget->CloseWindow();
-	}
-	RewardWidget->ShowReward(Set, QuestName);
-	PendingRewardSet = Set;
-	PendingNextQuestTitle = NextQuestTitle;
-	PendingNextQuestProgress = NextQuestProgress;
-	// 띄우는 순간 가진 장비로 기록
-	if (UTGSessionSubsystem* Session = GetSession())
-	{
-		Session->AddOwnedItems(RewardWidget->GetRewardItems());
-	}
-	SetWindowMode(true);
-}
-
-void ATGHUD::AcceptReward()
-{
-	if (!RewardWidget || !RewardWidget->IsOpen())
-	{
-		return;
-	}
-	if (ATGPlayerCharacter* Player = BoundPlayer.Get())
-	{
-		if (UTGEquipmentComponent* Equipment = Player->FindComponentByClass<UTGEquipmentComponent>())
-		{
-			for (const FName& ItemID : RewardWidget->GetRewardItems())
-			{
-				Equipment->Equip(ItemID);
-			}
-		}
-	}
-	FinishReward(true);
-}
-
-void ATGHUD::KeepReward()
-{
-	if (RewardWidget && RewardWidget->IsOpen())
-	{
-		FinishReward(false);
-	}
-}
-
-void ATGHUD::FinishReward(bool bEquipped)
-{
-	// 창을 먼저 닫아야 숨겨 둔 알림 띠가 다시 보임
-	CloseWindows();
-	if (!PendingNextQuestTitle.IsEmpty())
-	{
-		if (HUDWidget)
-		{
-			HUDWidget->SetQuest(PendingNextQuestTitle, PendingNextQuestProgress);
-		}
-		PushNotice(LOCTEXT("NewQuest", "새 퀘스트"),
-			PendingNextQuestProgress.IsEmpty() ? PendingNextQuestTitle : FText::Format(LOCTEXT("NewQuestDetail", "{0} · {1}"), PendingNextQuestTitle, PendingNextQuestProgress),
-			3.f);
-	}
-	const ETGEquipSet Set = PendingRewardSet;
-	PendingRewardSet = ETGEquipSet::None;
-	PendingNextQuestTitle = FText::GetEmpty();
-	PendingNextQuestProgress = FText::GetEmpty();
-	OnRewardFinished.Broadcast(Set, bEquipped);
-	// 한꺼번에 마친 퀘스트의 다음 보상
-	if (RewardQueue.Num() > 0)
-	{
-		ShowNextQueuedReward();
-	}
 }
 
 void ATGHUD::ToggleEquipment()
@@ -504,7 +415,7 @@ void ATGHUD::ToggleEquipment()
 		CloseWindows();
 		return;
 	}
-	if ((MenuWidget && MenuWidget->GetScreen() != ETGMenuScreen::None) || (RewardWidget && RewardWidget->IsOpen()))
+	if (MenuWidget && MenuWidget->GetScreen() != ETGMenuScreen::None)
 	{
 		return;
 	}
@@ -518,16 +429,12 @@ void ATGHUD::CloseWindows()
 	{
 		EquipWidget->CloseWindow();
 	}
-	if (RewardWidget)
-	{
-		RewardWidget->CloseWindow();
-	}
 	SetWindowMode(false);
 }
 
 bool ATGHUD::IsWindowOpen() const
 {
-	return (EquipWidget && EquipWidget->IsOpen()) || (RewardWidget && RewardWidget->IsOpen());
+	return EquipWidget && EquipWidget->IsOpen();
 }
 
 void ATGHUD::SetWindowMode(bool bOpen)
@@ -563,21 +470,16 @@ void ATGHUD::HandleEscapeKey()
 	{
 		return;
 	}
-	// 보스 처치 획득 창은 ESC로 닫음
+	// 획득 판은 ESC로 닫음 (입지 않고 가진 장비로만 둠), 기다리던 다음 보상이 있으면 이어서 띄움
 	if (VictoryWidget && VictoryWidget->IsOpen() && !bVictoryIsClear)
 	{
 		VictoryWidget->HideVictory();
+		ShowNextQueuedReward();
 		return;
 	}
 	if (IsInDialogue())
 	{
 		EndDialogue();
-		return;
-	}
-	// 보상 창에서 ESC는 보관
-	if (RewardWidget && RewardWidget->IsOpen())
-	{
-		KeepReward();
 		return;
 	}
 	if (IsWindowOpen())
@@ -594,17 +496,29 @@ void ATGHUD::HandleEquipKey()
 	{
 		return;
 	}
-	// 보상 창이 떠 있으면 장착 · 보관을 먼저 고름
-	if (RewardWidget && RewardWidget->IsOpen())
+	ToggleEquipment();
+}
+
+void ATGHUD::HandlePotionKey()
+{
+	// 대화 · 창 · 메뉴 중이나 멈춘 동안에는 호리병 입력이 아님
+	const UWorld* World = GetWorld();
+	if (!World || !HUDWidget || IsInDialogue() || IsWindowOpen() || IsClearShown() || UGameplayStatics::IsGamePaused(World)
+		|| (MenuWidget && MenuWidget->GetScreen() != ETGMenuScreen::None))
 	{
 		return;
 	}
-	ToggleEquipment();
+	const ATGPlayerCharacter* Player = BoundPlayer.Get();
+	if (!Player || Player->bIsDead)
+	{
+		return;
+	}
+	PotionPressTime = World->GetTimeSeconds();
 }
 
 void ATGHUD::HandleFKey()
 {
-	// 보스 처치 획득 창: 클리어면 마을로, 장비면 바로 장착
+	// 획득 판(사냥 · 호법 보상): 클리어면 마을로, 장비면 바로 장착하고 기다리던 다음 보상을 띄움
 	if (VictoryWidget && VictoryWidget->IsPopupShown())
 	{
 		if (bVictoryIsClear)
@@ -623,6 +537,7 @@ void ATGHUD::HandleFKey()
 			}
 		}
 		VictoryWidget->HideVictory();
+		ShowNextQueuedReward();
 		return;
 	}
 	// 대화: 한 걸음 넘기고 장이 바뀌면 종이 넘기는 소리, 마지막 장이면 끝
@@ -642,36 +557,21 @@ void ATGHUD::HandleFKey()
 		}
 		return;
 	}
-	if (RewardWidget && RewardWidget->IsOpen())
-	{
-		AcceptReward();
-		return;
-	}
 	// 메뉴 화면이 없으면 상호작용: 마을 사람 · 촌장 한마디, 아니면 퀘스트 대화 쪽이 받아 감
 	if (!MenuWidget || MenuWidget->GetScreen() == ETGMenuScreen::None)
 	{
 		if (!TryTalk())
 		{
-			InteractPressFrame = GFrameCounter;
+			InteractPressTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : -1.0;
 		}
 		return;
 	}
 	HandleClearKey();
 }
 
-void ATGHUD::HandleRewardEquipRequested()
-{
-	AcceptReward();
-}
-
 void ATGHUD::HandleEquipCloseRequested()
 {
 	CloseWindows();
-}
-
-void ATGHUD::HandleRewardKeepRequested()
-{
-	KeepReward();
 }
 
 void ATGHUD::TogglePause()
@@ -767,7 +667,7 @@ void ATGHUD::ShowBossDefeated(const FText& Title, ETGEquipSet RewardSet)
 	{
 		return;
 	}
-	// 받은 세 부위를 획득 창 줄로
+	// 받은 세 부위를 획득 판 줄로 넣음
 	TArray<FTGVictoryLine> Lines;
 	VictoryRewardItems.Reset();
 	if (RewardSet != ETGEquipSet::None)
@@ -783,6 +683,14 @@ void ATGHUD::ShowBossDefeated(const FText& Title, ETGEquipSet RewardSet)
 				Line.Icon = Part.Icon;
 				VictoryRewardItems.Add(Part.ItemID);
 			}
+		}
+		// 맨 아래 줄은 세트 이름과 세트 효과
+		FTGSetInfo SetInfo;
+		if (TGItemUI::FindSet(RewardSet, SetInfo) && !SetInfo.Effect.IsEmpty())
+		{
+			FTGVictoryLine& Line = Lines.AddDefaulted_GetRef();
+			Line.Label = FText::Format(LOCTEXT("SetEffectLine", "{0} 세트"), SetInfo.Name);
+			Line.Value = SetInfo.Effect;
 		}
 		if (UTGSessionSubsystem* Session = GetSession())
 		{
@@ -954,16 +862,6 @@ void ATGHUD::BeginPlay()
 			EquipWidget->OnCloseRequested.AddDynamic(this, &ATGHUD::HandleEquipCloseRequested);
 		}
 	}
-	if (RewardWidgetClass)
-	{
-		RewardWidget = CreateWidget<UTGRewardWidget>(PlayerController, RewardWidgetClass);
-		if (RewardWidget)
-		{
-			RewardWidget->AddToViewport(16);
-			RewardWidget->OnEquipRequested.AddDynamic(this, &ATGHUD::HandleRewardEquipRequested);
-			RewardWidget->OnKeepRequested.AddDynamic(this, &ATGHUD::HandleRewardKeepRequested);
-		}
-	}
 
 	// 일시정지 · 사망 · 클리어는 알림 띠보다 위
 	if (MenuWidgetClass)
@@ -992,7 +890,6 @@ void ATGHUD::BeginPlay()
 #endif
 		BindUIKey(EKeys::I, &ATGHUD::HandleEquipKey);
 		BindUIKey(EKeys::F, &ATGHUD::HandleFKey);
-		BindUIKey(EKeys::SpaceBar, &ATGHUD::HandleReviveKey);
 	}
 
 	// 팀 캐릭터의 각성 값은 보호 속성이라 이름으로 읽음
@@ -1013,14 +910,14 @@ void ATGHUD::BeginPlay()
 		HUDWidget->SetLevel(GameInstance->GetLevel());
 	}
 
-	// 퀘스트를 마치면 보상 창, 이어 열린 퀘스트는 알림 띠
+	// 퀘스트를 마치면 획득 판, 이어 열린 퀘스트는 알림 띠
 	if (UTGSpawnHistory* History = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTGSpawnHistory>() : nullptr)
 	{
 		BoundHistory = History;
 		History->OnQuestChanged.AddUniqueDynamic(this, &ATGHUD::HandleQuestChanged);
 	}
 
-	// 앞 맵에서 맡긴 장비 · 기가 있는지
+	// 앞 맵에서 맡긴 장비 · 기가 있는지 기억함
 	if (const UTGSessionSubsystem* Session = GetSession())
 	{
 		bCarriedGearPending = Session->HasCarriedGear();
@@ -1087,7 +984,7 @@ void ATGHUD::Tick(float DeltaSeconds)
 		UpdateTalkTarget();
 	}
 
-	// 웨이포인트: 목표는 가끔 다시 고르고 화면 자리는 매 프레임 (HUD가 숨으면 같이 숨음)
+	// 웨이포인트: 목표는 WaypointInterval마다 다시 고르고 화면 자리는 매 프레임 맞춤 (HUD가 숨으면 같이 숨음)
 	if (WaypointWidget)
 	{
 		WaypointTimer += DeltaSeconds;
@@ -1099,7 +996,7 @@ void ATGHUD::Tick(float DeltaSeconds)
 		const ESlateVisibility HUDVisibility = HUDWidget->GetVisibility();
 		WaypointWidget->SetSuppressed(HUDVisibility == ESlateVisibility::Collapsed || HUDVisibility == ESlateVisibility::Hidden || IsInDialogue());
 		WaypointWidget->UpdatePlacement();
-		// 같은 목표까지 거리를 퀘스트 칸 진행 줄 끝에도
+		// 같은 목표까지 거리를 퀘스트 칸 진행 줄 끝에도 붙임
 		HUDWidget->SetQuestDistance(WaypointWidget->GetShownMeters());
 	}
 }
@@ -1151,6 +1048,7 @@ void ATGHUD::BindPlayer(APawn* Pawn)
 	LastPotion = -1.f;
 	HealUsedTime = -1.f;
 	bWasHealing = false;
+	PotionPressTime = -1.f;
 	LastGems = -1;
 	LastAwake = -1;
 	PollPlayer();
@@ -1180,7 +1078,7 @@ void ATGHUD::PollPlayer()
 		return;
 	}
 
-	// 맵을 옮길 때 맡길 장비와 기
+	// 맵을 옮길 때 맡길 장비와 기를 적어 둠
 	CachedQi = QiProperty ? QiProperty->GetPropertyValue_InContainer(Player) : -1.f;
 	CachedGear.Reset();
 	if (const UTGEquipmentComponent* Equipment = BoundEquipment.Get())
@@ -1242,7 +1140,7 @@ void ATGHUD::PollPlayer()
 		const float Fraction = MaxQi > 0.f ? FMath::Clamp(QiProperty->GetPropertyValue_InContainer(Player) / MaxQi, 0.f, 1.f) : 0.f;
 		if (Fraction != LastQiFraction)
 		{
-			// 기가 가득 차는 순간 한 번
+			// 기가 가득 차는 순간 한 번만 소리를 냄
 			if (Sound && LastQiFraction >= 0.f && LastQiFraction < 1.f && Fraction >= 1.f && LastAwake == 0)
 			{
 				Sound->PlayCue(ETGSoundCue::QiFull);
@@ -1261,11 +1159,31 @@ void ATGHUD::PollPlayer()
 		HealUsedTime = Now;
 	}
 	bWasHealing = bHealing;
+	// V를 눌렀는데 잠깐 사이 마시는 동작이 시작되지 않았으면 호리병을 흔들어 「지금은 안 됨」을 보임
+	// (V는 캐릭터의 호리병 입력이 먹으므로 HUD 키 묶음 대신 눌린 순간을 직접 봄, 연습 마당과 같은 방식)
+	if (const APlayerController* PotionController = GetOwningPlayerController();
+		PotionController && PotionController->WasInputKeyJustPressed(EKeys::V) && !bHealing)
+	{
+		HandlePotionKey();
+	}
+	if (PotionPressTime >= 0.f)
+	{
+		if (bHealing)
+		{
+			PotionPressTime = -1.f;
+		}
+		else if (Now - PotionPressTime > 0.12f)
+		{
+			PotionPressTime = -1.f;
+			HUDWidget->PlayPotionDenied();
+			UE_LOG(LogTemp, Verbose, TEXT("[HUD] 호리병 못 마심 표시 (흔들림)"));
+		}
+	}
 	const float HealCooldown = HealCooldownProperty ? HealCooldownProperty->GetPropertyValue_InContainer(Player) : 15.f;
 	const float Potion = HealUsedTime < 0.f ? 1.f : FMath::Clamp((Now - HealUsedTime) / FMath::Max(HealCooldown, 0.01f), 0.f, 1.f);
 	if (Potion != LastPotion)
 	{
-		// 다시 가득 차는 순간 한 번
+		// 호리병이 다시 가득 차는 순간 한 번만 소리를 냄
 		if (Sound && LastPotion >= 0.f && LastPotion < 1.f && Potion >= 1.f)
 		{
 			Sound->PlayCue(ETGSoundCue::PotionReady);
@@ -1280,7 +1198,7 @@ void ATGHUD::PollPlayer()
 		const int32 Gems = FMath::Clamp(FMath::FloorToInt(SwordEnergyProperty->GetPropertyValue_InContainer(Player)), 0, 3);
 		if (Gems != LastGems)
 		{
-			// 각성 중 검기 옥이 늘 때
+			// 각성 중 검기 옥이 늘 때 소리를 냄
 			if (Sound && LastGems >= 0 && Gems > LastGems && LastAwake == 1)
 			{
 				Sound->PlayCue(ETGSoundCue::GemUp);
@@ -1906,71 +1824,33 @@ void ATGHUD::ProcessQuestChanges()
 	}
 	if (RewardQueue.Num() > 0)
 	{
-		if (!(RewardWidget && RewardWidget->IsOpen()))
-		{
-			ShowNextQueuedReward();
-		}
-		// 보상 창이 떴으면 다음 퀘스트는 창이 닫힐 때 알림
-		if (RewardWidget && RewardWidget->IsOpen())
-		{
-			return;
-		}
+		ShowNextQueuedReward();
 	}
 	for (const FName Id : Started)
 	{
 		FTGHuntQuestProgress Progress;
 		History->GetQuestProgress(Id, Progress);
-		PushNotice(IsPracticeQuest(Id) ? LOCTEXT("PracticeNotice", "연습 마당") : LOCTEXT("NewQuest", "새 퀘스트"),
+		PushNotice(IsPracticeQuest(Id) ? LOCTEXT("PracticeNotice", "수련") : LOCTEXT("NewQuest", "새 의뢰"),
 			FText::Format(LOCTEXT("NewQuestDetail", "{0} · {1}"), Progress.Title, QuestProgressText(Id, Progress)), 3.f);
 	}
-	// 연습 마지막 단계를 마침
+	// 연습 마지막 단계를 마치면 수련 끝 알림
 	if (Started.Num() == 0 && bOnlyPractice)
 	{
-		PushNotice(LOCTEXT("PracticeNotice", "연습 마당"), LOCTEXT("PracticeDone", "연습을 모두 마쳤습니다"), 3.f);
+		PushNotice(LOCTEXT("PracticeNotice", "수련"), LOCTEXT("PracticeDone", "몸이 풀렸다. 이제 마을 뒷편으로"), 3.f);
 	}
 }
 
 void ATGHUD::ShowNextQueuedReward()
 {
-	UTGSpawnHistory* History = BoundHistory.Get();
-	while (History && RewardQueue.Num() > 0)
+	// 사냥 보상도 호법 처치와 같은 작은 획득 판으로 띄움 (먹 띠 큰 글자 → 아래 획득 판, F 바로 장착 · 게임은 멈추지 않음)
+	// 판은 한 번에 하나라 F · ESC로 닫을 때 다음 것을 띄움
+	if (RewardQueue.Num() == 0 || !VictoryWidget || VictoryWidget->IsOpen())
 	{
-		const FName Id = RewardQueue[0];
-		RewardQueue.RemoveAt(0);
-		const ETGEquipSet Set = QuestRewardSets.FindRef(Id);
-		if (BossQuests.Contains(Id))
-		{
-			ShowBossDefeated(GuardianDefeatedText, Set);
-			continue;
-		}
-		// 마지막 보상이면 지금 열린 퀘스트를 창이 닫힐 때 알림 (사냥 퀘스트를 먼저)
-		FText NextTitle;
-		FText NextProgress;
-		if (RewardQueue.Num() == 0)
-		{
-			FName NextId;
-			for (const TPair<FName, ETGHuntQuestState>& Known : QuestStates)
-			{
-				if (Known.Value == ETGHuntQuestState::Active && (NextId.IsNone() || (IsPracticeQuest(NextId) && !IsPracticeQuest(Known.Key))))
-				{
-					NextId = Known.Key;
-				}
-			}
-			FTGHuntQuestProgress Next;
-			if (!NextId.IsNone() && History->GetQuestProgress(NextId, Next) && Next.State == ETGHuntQuestState::Active)
-			{
-				NextTitle = Next.Title;
-				NextProgress = QuestProgressText(NextId, Next);
-			}
-		}
-		FTGHuntQuestProgress Done;
-		History->GetQuestProgress(Id, Done);
-		ShowQuestReward(Set, Done.Title, NextTitle, NextProgress);
-		if (RewardWidget && RewardWidget->IsOpen())
-		{
-			return;
-		}
+		return;
 	}
+	const FName Id = RewardQueue[0];
+	RewardQueue.RemoveAt(0);
+	ShowBossDefeated(BossQuests.Contains(Id) ? GuardianDefeatedText : HuntClearedText, QuestRewardSets.FindRef(Id));
 }
 
 int32 ATGHUD::QuestDepth(FName QuestId) const
@@ -1988,8 +1868,43 @@ int32 ATGHUD::QuestDepth(FName QuestId) const
 
 FText ATGHUD::QuestProgressText(FName QuestId, const FTGHuntQuestProgress& Progress) const
 {
-	const FText Format = IsPracticeQuest(QuestId) ? LOCTEXT("PracticeProgress", "진행 {0} / {1}") : LOCTEXT("HuntProgress", "처치 {0} / {1}");
-	return FText::Format(Format, FText::AsNumber(Progress.CurrentKills), FText::AsNumber(Progress.RequiredKills));
+	return FormatQuestProgress(QuestId, IsPracticeQuest(QuestId), Progress.CurrentKills, Progress.RequiredKills);
+}
+
+FText ATGHUD::FormatQuestProgress(FName QuestId, bool bPractice, int32 Current, int32 Required)
+{
+	const FText Count = FText::Format(LOCTEXT("QuestCount", "{0} / {1}"), FText::AsNumber(Current), FText::AsNumber(Required));
+	if (!bPractice)
+	{
+		return FText::Format(LOCTEXT("HuntProgress", "쓰러뜨림 {0}"), Count);
+	}
+	// 연습은 누를 키를 앞에 붙이고, 한 번이면 횟수는 뺌
+	FText Key;
+	if (QuestId == TEXT("PracticeTalk"))
+	{
+		Key = LOCTEXT("KeyTalk", "F 대화");
+	}
+	else if (QuestId == TEXT("PracticeCombo"))
+	{
+		Key = LOCTEXT("KeyCombo", "좌클릭 이어 베기");
+	}
+	else if (QuestId == TEXT("PracticeParry"))
+	{
+		Key = LOCTEXT("KeyParry", "우클릭 받아치기");
+	}
+	else if (QuestId == TEXT("PracticeDodge"))
+	{
+		Key = LOCTEXT("KeyDodge", "Shift 피하기");
+	}
+	else if (QuestId == TEXT("PracticeGourd"))
+	{
+		Key = LOCTEXT("KeyGourd", "V 마시기");
+	}
+	if (Key.IsEmpty())
+	{
+		return Count;
+	}
+	return Required <= 1 ? Key : FText::Format(LOCTEXT("PracticeProgress", "{0} · {1}"), Key, Count);
 }
 
 bool ATGHUD::IsPracticeQuest(FName QuestId) const
@@ -2010,19 +1925,6 @@ void ATGHUD::HandleClearKey()
 	if (Screen == ETGMenuScreen::Clear || (Screen == ETGMenuScreen::Death && DeathShownTime >= 0.0 && GetWorld()->GetRealTimeSeconds() - DeathShownTime > 1.0))
 	{
 		ReturnToVillage();
-	}
-}
-
-void ATGHUD::HandleReviveKey()
-{
-	// 사망 화면이 뜨고 1초 뒤부터 (죽는 순간 누르던 키로 넘어가지 않게)
-	if (!MenuWidget || MenuWidget->GetScreen() != ETGMenuScreen::Death || DeathShownTime < 0.0 || GetWorld()->GetRealTimeSeconds() - DeathShownTime <= 1.0)
-	{
-		return;
-	}
-	if (ATGPlayerCharacter* Player = BoundPlayer.Get(); Player && Player->bIsDead)
-	{
-		Player->RespawnPlayer();
 	}
 }
 

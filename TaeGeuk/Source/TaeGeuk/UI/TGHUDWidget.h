@@ -56,6 +56,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetPotion(float Fraction);
 
+	/** V를 눌렀지만 마시지 못했을 때(쿨타임 · 경직 · 회피 등) 호리병이 좌우로 짧게 흔들림 */
+	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
+	void PlayPotionDenied();
+
 	/** 스킬 쿨타임 표시 (SkillSlot 0은 Q, 1은 E, Remaining이 0이면 숨김) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetSkillCooldown(int32 SkillSlot, float Remaining, float Total);
@@ -64,7 +68,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetRadarFoes(const TArray<FVector2D>& Offsets, const TArray<int32>& Kinds);
 
-	/** 미니맵 방향 표시 (각도는 위쪽 기준 시계 방향, 마을은 ViewAngle 사용, NorthAngle은 북쪽 표시를 없애서 쓰지 않음) */
+	/** 미니맵 방향 표시 (각도는 위쪽 기준 시계 방향, 마을은 ViewAngle 사용, NorthAngle은 북쪽 표시가 없어 쓰지 않음) */
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetMinimapHeading(float ViewAngle, float NorthAngle);
 
@@ -80,11 +84,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|HUD")
 	void SetQuest(const FText& Title, const FText& Progress);
 
-	/** 지금 띄운 퀘스트 제목 (일시정지의 지금 상황) */
+	/** 지금 띄운 퀘스트 제목 (일시정지 화면의 지금 상황 칸에 씀) */
 	UFUNCTION(BlueprintPure, Category = "UI|HUD")
 	FText GetQuestTitle() const;
 
-	/** 지금 띄운 퀘스트 진행도 (거리는 빼고) */
+	/** 지금 띄운 퀘스트 진행도 (끝에 붙인 거리는 뺌) */
 	UFUNCTION(BlueprintPure, Category = "UI|HUD")
 	FText GetQuestProgress() const;
 
@@ -131,19 +135,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|HUD")
 	int32 QiUnlockLevel = 10;
 
+	/** E 슬롯 해금 전 아이콘 아래 문구 ({0} = 해금 레벨) */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|HUD")
+	FText ESkillLockedText;
+
 	/** 레이더 표시 반경 (미터) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|HUD")
 	float RadarRange = 30.f;
 
 	// WBP_TGHUD 위젯 연결 (변수 이름과 위젯 이름이 같아야 함)
 
-	/** 체력·스태미나바 */
+	// 체력·스태미나바
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> HPBar;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> STBar;
 
-	/** 각성 게이지 (태극 문양, 게이지, 게이지 끝 R 키, 검기 옥) */
+	// 각성 게이지 (태극 문양, 게이지, 게이지 끝 R 키, 검기 옥)
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Taeguk;
 	UPROPERTY(meta = (BindWidget))
@@ -157,7 +165,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Gem3;
 
-	/** 태극 구슬 (구슬, 봉인 사슬, 사용 가능 빛, R 키) */
+	// 태극 구슬 (구슬, 봉인 사슬, 사용 가능 빛, R 키)
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Orb;
 	UPROPERTY(meta = (BindWidget))
@@ -167,31 +175,31 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> KeyR;
 
-	/** 호리병과 V 키 */
+	// 호리병과 V 키
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Gourd;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> KeyV;
 
-	/** Q·E 쿨타임 덮개 */
+	// Q·E 쿨타임 덮개
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> QCool;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> ECool;
 
-	/** 미니맵과 구역 이름 밑줄 */
+	// 미니맵과 구역 이름 밑줄
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> Minimap;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> ZoneLine;
 
-	/** 퀘스트 앞 표시와 왼쪽 위 글 뒤 안개 (글이 비면 숨김) */
+	// 퀘스트 앞 표시와 왼쪽 위 글 뒤 안개 (글이 비면 숨김)
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> QuestMark;
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> MistTL;
 
-	/** 보스 체력바 (뒤 안개, 바탕, 채움, 테두리, 단계 눈금) */
+	// 보스 체력바 (뒤 안개, 바탕, 채움, 테두리, 단계 눈금)
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> MistBoss;
 	UPROPERTY(meta = (BindWidget))
@@ -203,7 +211,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> BossTick;
 
-	/** 각성 중 화면 위·아래 어둠 띠 */
+	// 각성 중 화면 위·아래 어둠 띠
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> FadeT;
 	UPROPERTY(meta = (BindWidget))
@@ -213,7 +221,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UCanvasPanel> MinimapMarkers;
 
-	/** 구역 이름, 퀘스트, 보스 이름·단계 글자 */
+	// 구역 이름, 퀘스트, 보스 이름·단계 글자
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ZoneText;
 	UPROPERTY(meta = (BindWidget))
@@ -225,13 +233,13 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> BossPhase;
 
-	/** 각성 남은 시간, 게이지 끝 R 글자 */
+	// 각성 남은 시간, 게이지 끝 R 글자
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> GaugeSecs;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> KeyRGaugeText;
 
-	/** 체력 수치, 레벨 글자 */
+	// 체력 수치, 레벨 글자
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> HPValue;
 	UPROPERTY(meta = (BindWidget))
@@ -239,7 +247,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> LvValue;
 
-	/** 키 글자, 쿨타임 숫자, 구슬 아래 문구 */
+	// 키 글자, 쿨타임 숫자, 구슬 아래 문구
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> KeyVText;
 	UPROPERTY(meta = (BindWidget))
@@ -251,7 +259,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> OrbText;
 
-	/** 획득 기록 (Log0이 최신) */
+	// 획득 기록 (Log0이 최신)
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> Log0;
 	UPROPERTY(meta = (BindWidget))
@@ -260,7 +268,7 @@ protected:
 	TObjectPtr<UTextBlock> Log2;
 
 private:
-	/** 동적 머티리얼과 레이더 점 초기화  */
+	/** 동적 머티리얼 · 레이더 점 · E 슬롯 봉인 표시 초기화 (처음 한 번만) */
 	void EnsureInit();
 
 	/** 구역 · 퀘스트 글이 비었는지에 따라 표시 · 밑줄 · 뒤 안개를 보이거나 숨김 */
@@ -269,10 +277,17 @@ private:
 	/** 레벨·기·각성 상태를 게이지와 구슬 표시에 반영 */
 	void ApplyQi();
 
+	/** E 슬롯 봉인 표시 (구슬과 같은 사슬 + 「5레벨 해금」, WBP_TGHUD에 없어 코드로 만듦) */
+	void ApplySkillLocks();
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> EChains;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ELockText;
+
 	/** 각성 여부에 따라 글자색 반전 */
 	void ApplyTone(bool bAwakeTone);
 
-	/** Set 함수에서 값을 바꿀 동적 머티리얼 */
+	// Set 함수에서 값을 바꿀 동적 머티리얼
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MidHP;
 	UPROPERTY(Transient)
@@ -296,13 +311,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MidBoss;
 
-	/** 레이더 점 위젯과 각 점의 동적 머티리얼 */
+	// 레이더 점 위젯과 각 점의 동적 머티리얼
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> MarkerPool;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> MarkerMids;
 
-	/** 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 각성 남은 시간, 레벨, 기 비율) */
+	// 현재 HUD 상태 (초기화 여부, 기 가득 참, 각성 중, 시간 제한 있는 각성인지, 레벨, 기 비율)
 	bool bInited = false;
 	bool bQiFull = false;
 	bool bAwake = false;
@@ -310,16 +325,19 @@ private:
 	int32 CurLevel = 0;
 	float QiFrac = 0.f;
 
-	/** 체력·보스 체력바 비율과 잔상 (Hold초 동안 머문 뒤 줄어듦) */
+	// 체력바 비율과 잔상 (잔상은 Hold초 동안 머문 뒤 줄어듦, 아래 Boss… 값도 같은 방식)
 	float HPFrac = 0.f;
 	float GhostFrac = 0.f;
 	float GhostHold = 0.f;
 
-	/** 맞은 흔들림 남은 초와 세기 */
+	// 맞은 흔들림 남은 초와 세기
 	float HurtShakeTime = 0.f;
 	float HurtShakeStrength = 0.f;
 
-	/** 퀘스트 진행 줄: 거리 없는 본문, 붙인 거리(m), 바뀌었을 때 번쩍임 남은 초 (진행 줄 · 새 퀘스트면 제목도) */
+	/** 호리병 「지금은 못 마심」 흔들림 남은 초 */
+	float PotionDeniedTime = 0.f;
+
+	// 퀘스트 진행 줄: 거리 없는 본문, 붙인 거리(m), 바뀌었을 때 번쩍임 남은 초 (진행 줄 · 새 퀘스트면 제목도)
 	FText QuestProgressBase;
 	int32 QuestMeters = -1;
 	float QuestFlashTime = 0.f;
