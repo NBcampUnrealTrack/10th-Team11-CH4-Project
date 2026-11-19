@@ -501,9 +501,11 @@ public:
 	bool bCounterAttackActive = false;
 
 	// 반격 가능 지속 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
 	float CounterAttackWindow = 1.5f;
 
 	// 반격 피해 배율
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat")
 	float CounterAttackDamageMultiplier = 2.f;
 
 	// 회피 및 패링 성공 누적 횟수
@@ -598,6 +600,13 @@ public:
 	TObjectPtr<USceneComponent> GourdMesh;
 
 #pragma region AnimVFXAndSFX
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> CounterAttackMontage; // 패리카운터 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat", meta = (ClampMin = "1"))
+	int32 CounterNextComboNumber = 3; 
+	bool bComboAfterCounter = false; // 반격 직후 다음 기본공격을 지정 타수로 고정
+	void StartCounterAttack();
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
 	TObjectPtr<class UNiagaraSystem> HitFX; // 적 타격시 나올 VFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
