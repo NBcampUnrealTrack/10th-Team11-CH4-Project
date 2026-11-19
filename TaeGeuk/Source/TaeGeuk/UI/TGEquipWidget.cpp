@@ -106,7 +106,6 @@ void UTGEquipWidget::Refresh()
 	if (GameInstance)
 	{
 		StatValues[0]->SetText(FText::AsNumber(GameInstance->GetLevel()));
-		// 최고 레벨이면 레벨 옆은 비움
 		StatBonuses[0]->SetText(GameInstance->IsMaxLevel()
 			? FText::GetEmpty()
 			: FText::Format(LOCTEXT("ExpPercent", "경험치 {0}%"), FText::AsNumber(FMath::FloorToInt(GameInstance->GetLevelProgress() * 100.f))));

@@ -49,7 +49,7 @@ struct TAEGEUK_API FTGItemData : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Data")
 	FText DisplayName;
 
-	/** 환약 · 장비 구분 */
+	/** 환약 · 장비 · 비급 구분 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Data")
 	ETGItemType ItemType = ETGItemType::Equipment;
 

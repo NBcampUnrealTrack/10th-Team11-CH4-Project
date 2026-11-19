@@ -13,8 +13,8 @@ class UWidget;
 
 /**
  * 화면 설정 (해상도 · 화면 모드 · 적용)
- * 일시정지 설정과 메인메뉴 설정 판에 같이 들어감. 값은 엔진의 게임 사용자 설정에 저장되어 다음에 켤 때도 그대로
- * 적용하면 정해진 시간 안에 '유지'를 누르지 않을 때 이전 화면으로 되돌림 (화면이 안 나오는 해상도를 골랐을 때)
+ * 일시정지 설정과 메인메뉴 설정 판에 같이 들어감. 값은 엔진의 게임 사용자 설정에 저장되어 다음에 켤 때도 남음
+ * 적용 뒤 정해진 시간 안에 '유지'를 누르지 않으면 이전 화면으로 되돌림 (화면이 안 나오는 해상도를 골랐을 때 대비)
  */
 UCLASS()
 class TAEGEUK_API UTGDisplaySettingsWidget : public UUserWidget
@@ -22,11 +22,11 @@ class TAEGEUK_API UTGDisplaySettingsWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 해상도를 하나 앞 · 뒤로 */
+	/** 해상도를 하나 앞 · 뒤로 옮김 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Display")
 	void StepResolution(int32 Delta);
 
-	/** 화면 모드를 하나 앞 · 뒤로 (전체 화면 · 테두리 없는 창 · 창 모드) */
+	/** 화면 모드를 하나 앞 · 뒤로 옮김 (전체 화면 · 테두리 없는 창 · 창 모드) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Display")
 	void StepWindowMode(int32 Delta);
 
@@ -42,7 +42,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Display")
 	void Revert();
 
-	/** 지금 고른 값 ('2560x1600 전체 화면', 유지를 기다리면 남은 초) */
+	/** 상태 글 (고른 값 · 적용된 값 · 유지 대기 남은 초 · 목록 수) */
 	UFUNCTION(BlueprintPure, Category = "UI|Display")
 	FString GetStateText() const;
 
@@ -103,8 +103,11 @@ private:
 	FIntPoint PrevResolution = FIntPoint::ZeroValue;
 	TEnumAsByte<EWindowMode::Type> PrevWindowMode = EWindowMode::Fullscreen;
 
-	/** 이 모드에서 고를 수 있는 해상도인지 (창 모드는 모니터보다 큰 것 제외) */
+	/** 이 모드에서 고를 수 있는 해상도인지 확인 (모니터보다 크면 제외, 창 모드는 제목줄 · 작업 표시줄만큼 넘치므로 모니터 크기도 제외) */
 	bool IsAllowed(const FIntPoint& Resolution) const;
+
+	/** 에디터 플레이에서는 엔진이 해상도 바꾸기를 처리하지 않으므로 잠금 (실행 파일 · 독립형 게임에서만 바뀜) */
+	bool IsLocked() const;
 
 	/** 지금 고른 해상도 (테두리 없는 창은 모니터 해상도) */
 	FIntPoint GetSelectedResolution() const;
@@ -117,6 +120,13 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UWidget> ResolutionArrows;
+
+	UPROPERTY()
+	TObjectPtr<UWidget> ModeArrows;
+
+	/** 잠겼을 때 이유 */
+	UPROPERTY()
+	TObjectPtr<UTextBlock> NoteText;
 
 	UPROPERTY()
 	TObjectPtr<UButton> ApplyButton;

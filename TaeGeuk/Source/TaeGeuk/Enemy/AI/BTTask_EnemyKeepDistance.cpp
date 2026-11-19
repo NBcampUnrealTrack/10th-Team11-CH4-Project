@@ -39,7 +39,6 @@ EBTNodeResult::Type UBTTask_EnemyKeepDistance::ExecuteTask(UBehaviorTreeComponen
 	if (UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(OwnerComp.GetWorld()))
 	{
 		CombatSubsystem->ReleaseAttackSlot(Enemy, 0.f);
-		CombatSubsystem->NoteRingMember(Target, Enemy);
 	}
 
 	const FEnemySpacingSettings& Spacing = Enemy->GetSpacing();
@@ -50,12 +49,10 @@ EBTNodeResult::Type UBTTask_EnemyKeepDistance::ExecuteTask(UBehaviorTreeComponen
 	Memory->OrbitSign = FMath::FRand() < Spacing.HoldStillChance ? 0 : (FMath::RandBool() ? 1 : -1);
 	Memory->bStrafing = false;
 	Memory->bIssuedMove = false;
-	Memory->bSpreading = false;
-	Memory->SpreadPause = 0.f;
 	Memory->LastLocation = Enemy->GetNavAgentLocation();
 	Memory->LastGoal = FAISystem::InvalidLocation;
 
-	UpdateMove(*AIController, *Enemy, *Target, *Memory, 0.f, false, true);
+	UpdateMove(*AIController, *Enemy, *Target, *Memory, 0.f, false);
 
 	// 첫 틱을 흩어 두어 여러 마리가 같은 프레임에 몰려 경로를 찾지 않게 한다.
 	SetNextTickTime(NodeMemory, FMath::FRandRange(0.2f, Spacing.RepathInterval));
@@ -75,12 +72,6 @@ void UBTTask_EnemyKeepDistance::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 	}
 
 	FBTEnemyKeepDistanceMemory* Memory = CastInstanceNodeMemory<FBTEnemyKeepDistanceMemory>(NodeMemory);
-
-	UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(OwnerComp.GetWorld());
-	if (CombatSubsystem)
-	{
-		CombatSubsystem->NoteRingMember(Target, Enemy);
-	}
 
 	// 첫 틱은 정지 상태에서 막 출발한 참이라 막힘 판정에서 뺀다.
 	const bool bCheckBlocked = Memory->Elapsed > 0.f;
@@ -110,18 +101,16 @@ void UBTTask_EnemyKeepDistance::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 		return;
 	}
 
-	// 원을 조금이라도 돈 뒤에는 공격권이 비는 즉시 덤빈다. 타깃이 틈을 보이면 그 시간도 기다리지 않는다.
+	// 원을 조금이라도 돈 뒤에는 공격권이 비는 즉시 덤빈다.
 	const FEnemySpacingSettings& Spacing = Enemy->GetSpacing();
 	const AEnemyAIController* EnemyController = Cast<AEnemyAIController>(AIController);
-	const bool bOpening = CombatSubsystem && CombatSubsystem->IsTargetOpenTo(Target, Enemy);
-	const float MinCircleTime = bOpening ? 0.f : Spacing.MinCircleTimeBeforeEngage;
-	if (!bSightBlocked && Memory->Elapsed >= MinCircleTime && EnemyController && EnemyController->CanStartStrike(Target))
+	if (!bSightBlocked && Memory->Elapsed >= Spacing.MinCircleTimeBeforeEngage && EnemyController && EnemyController->CanStartStrike(Target))
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;
 	}
 
-	UpdateMove(*AIController, *Enemy, *Target, *Memory, DeltaSeconds, bCheckBlocked, !bSightBlocked);
+	UpdateMove(*AIController, *Enemy, *Target, *Memory, DeltaSeconds, bCheckBlocked);
 	SetNextTickTime(NodeMemory, Spacing.RepathInterval + FMath::FRandRange(-0.05f, 0.05f));
 }
 
@@ -144,7 +133,7 @@ void UBTTask_EnemyKeepDistance::OnTaskFinished(UBehaviorTreeComponent& OwnerComp
 	Super::OnTaskFinished(OwnerComp, NodeMemory, TaskResult);
 }
 
-void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCharacter& Enemy, AActor& Target, FBTEnemyKeepDistanceMemory& Memory, float DeltaSeconds, bool bCheckBlocked, bool bAllowSpread) const
+void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCharacter& Enemy, AActor& Target, FBTEnemyKeepDistanceMemory& Memory, float DeltaSeconds, bool bCheckBlocked) const
 {
 	// 목표점을 진행 방향으로 이만큼 앞서 두어 도착 정지 없이 계속 움직이게 한다.
 	constexpr float LeadFactor = 1.6f;
@@ -158,10 +147,6 @@ void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCh
 	constexpr float AcceptanceRadius = 40.f;
 	// 벽이 이보다 가까우면 목표를 자르지 않고 반대로 돈다.
 	constexpr float WallFlipDistance = 60.f;
-	// 옆 적과의 각도가 바라는 간격의 이 비율보다 좁으면 벌리기 시작하고, 이 비율까지 벌어지면 멈춘다.
-	constexpr float SpreadStartRatio = 0.75f;
-	constexpr float SpreadStopRatio = 0.95f;
-	constexpr float SpreadPauseAfterFlip = 1.5f;
 
 	const FEnemySpacingSettings& Spacing = Enemy.GetSpacing();
 	const FVector SelfLocation = Enemy.GetNavAgentLocation();
@@ -196,33 +181,7 @@ void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCh
 		if (MovedDistance < BlockedMoveRatio * Spacing.StrafeSpeed * DeltaSeconds)
 		{
 			Memory.OrbitSign = -Memory.OrbitSign;
-			Memory.SpreadPause = SpreadPauseAfterFlip;
 		}
-	}
-
-	// 포위: 같은 링의 옆 적과 간격이 좁으면 그 반대쪽으로 돌고, 충분히 벌어지면 그 자리에서 타깃을 본다.
-	Memory.SpreadPause = FMath::Max(Memory.SpreadPause - DeltaSeconds, 0.f);
-	const AEnemyAIController* EnemyController = Cast<AEnemyAIController>(&AIController);
-	const UEnemyCombatSubsystem* CombatSubsystem = UWorld::GetSubsystem<UEnemyCombatSubsystem>(Enemy.GetWorld());
-	const float SurroundMaxGap = EnemyController ? EnemyController->GetEngageRules().SurroundMaxGap : 0.f;
-	float NeighborDelta = 0.f;
-	int32 RingCount = 1;
-	if (bAllowSpread && SurroundMaxGap > 0.f && Memory.SpreadPause <= 0.f && CombatSubsystem
-		&& CombatSubsystem->FindNearestRingNeighbor(&Target, &Enemy, NeighborDelta, RingCount))
-	{
-		const float DesiredGap = FMath::Min(360.f / RingCount, SurroundMaxGap);
-		const float Gap = FMath::Abs(NeighborDelta);
-		if (Gap < DesiredGap * SpreadStartRatio)
-		{
-			Memory.bSpreading = true;
-		}
-		else if (Gap >= DesiredGap * SpreadStopRatio)
-		{
-			Memory.bSpreading = false;
-		}
-
-		// 이웃에서 멀어지는 쪽으로 돈다. 각도는 반시계가 +라 OrbitSign과 부호가 같다.
-		Memory.OrbitSign = Memory.bSpreading ? (NeighborDelta >= 0.f ? 1 : -1) : 0;
 	}
 
 	Memory.LastLocation = SelfLocation;
@@ -272,7 +231,6 @@ void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCh
 		if (bBlocked && FVector::Dist2D(RayStart, NavHitLocation) < WallFlipDistance)
 		{
 			Memory.OrbitSign = -Memory.OrbitSign;
-			Memory.SpreadPause = SpreadPauseAfterFlip;
 			Goal = MakeGoal();
 			bBlocked = UNavigationSystemV1::NavigationRaycast(&Enemy, RayStart, Goal, NavHitLocation, {}, &AIController);
 		}
@@ -310,7 +268,6 @@ void UBTTask_EnemyKeepDistance::UpdateMove(AAIController& AIController, AEnemyCh
 		if (bOrbiting)
 		{
 			Memory.OrbitSign = -Memory.OrbitSign;
-			Memory.SpreadPause = SpreadPauseAfterFlip;
 			return;
 		}
 

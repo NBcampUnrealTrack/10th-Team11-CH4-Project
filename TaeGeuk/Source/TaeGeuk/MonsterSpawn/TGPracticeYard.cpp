@@ -57,11 +57,11 @@ namespace Practice
 	{
 		TArray<FTGDialoguePage> Pages;
 		FTGDialoguePage& First = Pages.AddDefaulted_GetRef();
-		First.Text = NSLOCTEXT("TGPracticeYard", "ElderLine1", "마교 잔당이 다시 계곡에 모여들고 있소.\n무림맹은 소식조차 없으니… 자네가 길을 열어 주겠나?");
-		First.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub1", "계곡 앞쪽부터 잔당을 쓸어 주면 사례는 꼭 하리다.");
+		First.Text = NSLOCTEXT("TGPracticeYard", "ElderLine1", "마교(魔敎)의 잔당이 다시 마을 뒷편에 똬리를 틀었소.\n무림맹(武林盟)은 감감무소식이니… 소협이 검을 들어 주겠소?");
+		First.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub1", "마을 뒷편 초입의 마졸부터 베어 준다면, 이 은혜는 반드시 갚으리다.");
 		FTGDialoguePage& Second = Pages.AddDefaulted_GetRef();
-		Second.Text = NSLOCTEXT("TGPracticeYard", "ElderLine2", "그 전에 몸부터 풀고 가게.\n저 연습목에서 세 번 이어 베어 보게.");
-		Second.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub2", "마당을 벗어나면 연습은 언제든 건너뛰어도 좋네.");
+		Second.Text = NSLOCTEXT("TGPracticeYard", "ElderLine2", "허나 그 전에 검부터 깨우고 가시오.\n저 허수아비에 삼연격을 꽂아 보시오.");
+		Second.SubText = NSLOCTEXT("TGPracticeYard", "ElderSub2", "연무장을 벗어나면 수련은 언제든 건너뛸 수 있소.");
 		return Pages;
 	}
 }
@@ -156,7 +156,6 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 			{
 				bTalking = false;
 				History->RecordPracticeAction(Practice::Talk);
-				bEntered = bInside;
 			}
 			return;
 		}
@@ -192,35 +191,25 @@ void ATGPracticeYard::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+	// 호리병은 실제로 마시는 동작이 시작될 때 셈. 마당 밖에서 마셔도 됨
+	if (IsActive(Practice::Gourd))
+	{
+		UAnimInstance* Anim = Player->GetMesh()->GetAnimInstance();
+		if (Anim && Player->HealMontage && Anim->Montage_IsPlaying(Player->HealMontage))
+		{
+			History->RecordPracticeAction(Practice::Gourd);
+		}
+	}
+	// 마당 밖으로 나가도 연습은 이어지고, 건너뛰기는 마을 어귀 막 앞에서 F로만 받음(TGVillageTutorialExit)
+	// 촌장이 마당 반경 경계에 서 있어 거리로 판정하면 몇 걸음 만에 연습이 건너뛰어지기 때문
 	if (!bInside)
 	{
-		if (bEntered && (IsActive(Practice::Combo) || IsActive(Practice::Parry) || IsActive(Practice::Dodge) || IsActive(Practice::Gourd)))
-		{
-			History->SkipPractice();
-		}
 		ResetDefenseAttack();
 		return;
 	}
-	bEntered = true;
-	if (IsActive(Practice::Combo))
-	{
-
-		ResetDefenseAttack();
-	}
-	else if (IsActive(Practice::Parry) || IsActive(Practice::Dodge))
+	if (IsActive(Practice::Parry) || IsActive(Practice::Dodge))
 	{
 		TrainDefense(*Player, IsActive(Practice::Parry) ? Practice::Parry : Practice::Dodge, DeltaSeconds);
-	}
-	else if (IsActive(Practice::Gourd))
-	{
-
-		ResetDefenseAttack();
-		if (PC->WasInputKeyJustPressed(EKeys::V) && History->RecordPracticeAction(Practice::Gourd))
-		{
-			Player->CurrentHealth = FMath::Min(Player->MaxHealth, Player->CurrentHealth + Player->MaxHealth * 0.1f);
-			Player->OnHealthChanged.Broadcast(Player->CurrentHealth, Player->MaxHealth);
-			ResetDefenseAttack();
-		}
 	}
 	else
 	{

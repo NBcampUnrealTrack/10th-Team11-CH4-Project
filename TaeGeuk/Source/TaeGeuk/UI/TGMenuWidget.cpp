@@ -96,7 +96,6 @@ namespace TGMenu
 		return Slot;
 	}
 
-	// 화면 전체에 채우기
 	void Fill(UCanvasPanel* Canvas, UWidget* Widget)
 	{
 		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget);
@@ -183,7 +182,7 @@ void UTGMenuWidget::GoToTitle()
 	FString Level = TitleLevel.ToString();
 	if (TitleLevel.IsNone())
 	{
-		// 프로젝트 기본 맵
+		// 정하지 않았으면 프로젝트 기본 맵 (끝의 '.에셋 이름'은 떼고 패키지 경로만 씀)
 		FString DefaultMap;
 		GConfig->GetString(TEXT("/Script/EngineSettings.GameMapsSettings"), TEXT("GameDefaultMap"), DefaultMap, GEngineIni);
 		if (!DefaultMap.Split(TEXT("."), &Level, nullptr))
@@ -316,7 +315,7 @@ void UTGMenuWidget::BuildPause(UCanvasPanel* Canvas)
 	PauseRoot = Root;
 	Fill(Canvas, Root);
 
-	// 흐린 배경 + 어둡게
+	// 흐린 배경 위에 어두운 막
 	UBackgroundBlur* Blur = WidgetTree->ConstructWidget<UBackgroundBlur>(UBackgroundBlur::StaticClass(), TEXT("PauseBlur"));
 	Blur->SetBlurStrength(8.f);
 	Fill(Root, Blur);
@@ -416,7 +415,7 @@ void UTGMenuWidget::BuildPause(UCanvasPanel* Canvas)
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		UHorizontalBoxSlot* KeySlot = Row->AddChildToHorizontalBox(MakeText(WidgetTree, BodyFont, 19, Ink, Key.Key));
 		KeySlot->SetPadding(FMargin(0.f, 0.f, 24.f, 0.f));
-		// 조작 설명은 한 줄로 (자동 줄바꿈을 켜면 괄호 안에서 끊김)
+		// 조작 설명은 자동 줄바꿈 없이 한 줄로 둠 (켜면 괄호 안에서 끊김)
 		UTextBlock* Action = MakeText(WidgetTree, BodyFont, 19, InkSoft, Key.Value, ETextJustify::Right);
 		UHorizontalBoxSlot* ActionSlot = Row->AddChildToHorizontalBox(Action);
 		ActionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -493,7 +492,7 @@ void UTGMenuWidget::BuildDeath(UCanvasPanel* Canvas)
 		BandSlot->SetAlignment(FVector2D(0.f, 0.5f));
 		BandSlot->SetOffsets(FMargin(-1100.f, 0.f, -1100.f, 360.f));
 	}
-	// 부드러운 번짐을 두 겹 겹쳐 띠 가운데를 진하게
+	// 부드러운 번짐 그림을 두 겹 겹쳐 띠 가운데를 진하게 함
 	for (int32 Layer = 0; Layer < 2; ++Layer)
 	{
 		UOverlaySlot* BandImageSlot = Band->AddChildToOverlay(MakeImage(WidgetTree, GlowPath, FLinearColor(0.f, 0.f, 0.f, 1.f)));
@@ -507,25 +506,20 @@ void UTGMenuWidget::BuildDeath(UCanvasPanel* Canvas)
 	TitleSlot->SetHorizontalAlignment(HAlign_Center);
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
 
-	// 띠 아래: 다시 일어나기 (Space) · 마을로 돌아가기 (F), 클리어 화면과 같은 먹 붓 판
+	// 띠 아래 가운데: 마을로 돌아가기(F) 안내 하나만, 클리어 화면과 같은 먹 붓 판
 	FSlateBrush InkBrush;
 	InkBrush.SetResourceObject(LoadObject<UTexture2D>(nullptr, ButtonInkPath));
-	auto AddChoice = [&](const TCHAR* Name, const FText& Label, float Side)
+	UBorder* Button = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DeathToVillage"));
+	Button->SetBrush(InkBrush);
+	Button->SetPadding(FMargin(36.f, 10.f));
+	Button->SetContent(MakeText(WidgetTree, BodyFont, 22, Paper, LOCTEXT("DeathToVillage", "F  마을로 돌아가기")));
+	if (UCanvasPanelSlot* ButtonSlot = Root->AddChildToCanvas(Button))
 	{
-		UBorder* Button = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
-		Button->SetBrush(InkBrush);
-		Button->SetPadding(FMargin(36.f, 10.f));
-		Button->SetContent(MakeText(WidgetTree, BodyFont, 22, Paper, Label));
-		if (UCanvasPanelSlot* ButtonSlot = Root->AddChildToCanvas(Button))
-		{
-			ButtonSlot->SetAnchors(FAnchors(0.5f, 0.45f));
-			ButtonSlot->SetAlignment(FVector2D(Side < 0.f ? 1.f : 0.f, 0.f));
-			ButtonSlot->SetPosition(FVector2D(Side * 24.f, 200.f));
-			ButtonSlot->SetAutoSize(true);
-		}
-	};
-	AddChoice(TEXT("DeathRevive"), LOCTEXT("DeathRevive", "Space  다시 일어나기"), -1.f);
-	AddChoice(TEXT("DeathToVillage"), LOCTEXT("DeathToVillage", "F  마을로 돌아가기"), 1.f);
+		ButtonSlot->SetAnchors(FAnchors(0.5f, 0.45f));
+		ButtonSlot->SetAlignment(FVector2D(0.5f, 0.f));
+		ButtonSlot->SetPosition(FVector2D(0.f, 200.f));
+		ButtonSlot->SetAutoSize(true);
+	}
 }
 
 void UTGMenuWidget::BuildClear(UCanvasPanel* Canvas)

@@ -1,6 +1,8 @@
 ﻿#include "UI/TGSessionSubsystem.h"
 #include "AudioDevice.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MonsterSpawn/TGSpawnHistory.h"
@@ -19,10 +21,39 @@ namespace TGVolume
 	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Ambience.SC_Ambience");
 }
 
+namespace TGScreen
+{
+	// 저장된 해상도가 모니터보다 크면(창 모드는 모니터와 같아도) 화면이 잘린 채 시작하므로 모니터에 맞춰 되돌림
+	void FitSavedResolutionToMonitor()
+	{
+		UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+		if (GIsEditor || !Settings)
+		{
+			return;
+		}
+		const FIntPoint Desktop = Settings->GetDesktopResolution();
+		const FIntPoint Current = Settings->GetScreenResolution();
+		const EWindowMode::Type Mode = Settings->GetFullscreenMode();
+		const bool bTooLarge = Mode == EWindowMode::Windowed
+			? (Current.X >= Desktop.X || Current.Y >= Desktop.Y)
+			: (Current.X > Desktop.X || Current.Y > Desktop.Y);
+		if (Desktop.X <= 0 || Desktop.Y <= 0 || Mode == EWindowMode::WindowedFullscreen || !bTooLarge)
+		{
+			return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("저장된 해상도 %dx%d가 모니터 %dx%d보다 커서 테두리 없는 창으로 되돌림"), Current.X, Current.Y, Desktop.X, Desktop.Y);
+		Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+		Settings->SetScreenResolution(Desktop);
+		Settings->ApplyResolutionSettings(false);
+		Settings->SaveSettings();
+	}
+}
+
 void UTGSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	StartSeconds = FPlatformTime::Seconds();
+	TGScreen::FitSavedResolutionToMonitor();
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Volumes); ++Index)
 	{
 		float Saved = 1.f;
@@ -180,7 +211,16 @@ float UTGSessionSubsystem::GetVolume(ETGVolume Kind) const
 
 void UTGSessionSubsystem::ApplyVolumes()
 {
-	FAudioDeviceHandle Device = GEngine ? GEngine->GetMainAudioDevice() : FAudioDeviceHandle();
+	// 게임 화면이 쓰는 장치에 검: 에디터 플레이는 게임용 오디오 장치를 따로 만들어서 주 장치에 걸면 아무 소리에도 안 닿음
+	FAudioDeviceHandle Device;
+	if (const UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr)
+	{
+		Device = World->GetAudioDevice();
+	}
+	if (!Device && GEngine)
+	{
+		Device = GEngine->GetMainAudioDevice();
+	}
 	if (!Device)
 	{
 		return;
@@ -208,9 +248,11 @@ void UTGSessionSubsystem::ApplyVolumes()
 			Device->SetSoundMixClassOverride(VolumeMix, Target.Key, Volumes[static_cast<int32>(Target.Value)], 1.f, 0.f, true);
 		}
 	}
-	// 맵마다 다시 걸어도 한 번만 걸리게
+	// 맵마다 다시 걸어도 한 번만 걸리게 뺐다가 다시 넣음
 	Device->PopSoundMixModifier(VolumeMix);
 	Device->PushSoundMixModifier(VolumeMix);
+	UE_LOG(LogTemp, Verbose, TEXT("음량 적용: 장치 %u, 주 장치 %u (전체 %.2f · 효과음 %.2f · 배경음 %.2f · 환경음 %.2f)"), Device.GetDeviceID(),
+		GEngine ? GEngine->GetMainAudioDeviceID() : 0u, Volumes[0], Volumes[1], Volumes[2], Volumes[3]);
 }
 
 void UTGSessionSubsystem::SetMasterVolume(float Volume)

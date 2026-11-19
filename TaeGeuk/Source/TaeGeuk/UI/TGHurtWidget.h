@@ -18,11 +18,11 @@ class TAEGEUK_API UTGHurtWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 맞음 (Strength 0~1, 최대 체력 대비 받은 피해로 정함) */
+	/** 맞은 순간 먹을 번지게 함 (Strength 0~1, 최대 체력 대비 받은 피해로 정함) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Hurt")
 	void PlayHit(float Strength);
 
-	/** 남은 체력 비율 (0~1, 낮으면 맥박) */
+	/** 남은 체력 비율 갱신 (0~1, 낮으면 가장자리 맥박) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Hurt")
 	void SetHealthFraction(float Fraction);
 

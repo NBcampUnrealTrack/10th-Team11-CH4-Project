@@ -1,0 +1,14 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Taeguk Q Draw FX (content)",
+	"Description": "전투 연출 승인본이 쓰는 콘텐츠만 담은 플러그인 (원본 qdraw-v7의 TGQDrawFX에서 필요한 애셋만 옮김, 코드 모듈 없음)",
+	"CanContainContent": true,
+	"Plugins": [
+		{
+			"Name": "Niagara",
+			"Enabled": true
+		}
+	]
+}

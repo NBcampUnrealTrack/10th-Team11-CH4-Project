@@ -12,6 +12,12 @@ class USoundBase;
 class ATGKunaiProjectile;
 class UTGEquipmentComponent;
 class UBoxComponent;
+class UAudioComponent;
+struct FTGMontageSound
+{
+	TWeakObjectPtr<UAnimMontage> Montage;
+	TWeakObjectPtr<UAudioComponent> Audio;
+};
 // 체력 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnHealthChanged,
@@ -36,6 +42,14 @@ class TAEGEUK_API ATGPlayerCharacter : public ACharacter
 public:
 	// Sets default values for this character's properties
 	ATGPlayerCharacter();
+
+	// 전투 연출(CombatFX) 연결점: 파이널 시작 때 화면 안 대상 고정, 관통 검기가 피해를 대신 넣음
+	FSimpleDelegate OnFinalTargetLock;
+	FSimpleDelegate OnPiercingFinalRelease;
+	// 파이널 피해를 대상 하나에 한 번 넣음(일반 몹 · 보스 공식은 ApplyFinalAttackDamage와 같음). 체력이 실제로 줄었으면 true
+	bool DamageFinalTarget(AActor* Target);
+	// R 각성 연출이 각성 몽타주 · 소리 · 타이머를 직접 다룸
+	friend class UTGInkAwakeningFX;
 
 
 
@@ -134,7 +148,7 @@ protected:
 
 	// 쿠나이 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Skill")
-	float KunaiCooldown = 5.f;
+	float KunaiCooldown = 6.f;
 
 	// 각성 자원 설정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Awakening")
@@ -188,7 +202,7 @@ protected:
 	// 발도 종료 후 카메라 회전
 	bool bIsDrawSwordCameraTurning = false;
 	float DrawSwordCameraTurnElapsed = 0.f;
-	float DrawSwordCameraTurnDuration = 0.4f;
+	float DrawSwordCameraTurnDuration = 0.18f; // 초
 	float DrawSwordCameraStartYaw = 0.f;
 
 	// 발도 공격 적중 여부
@@ -250,7 +264,7 @@ protected:
 	float HealDuration = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Item")
-	float HealCooldown = 20.f;
+	float HealCooldown = 15.f; // 초
 
 	// 호리병 사용 상태
 	bool bIsHealing = false;
@@ -569,17 +583,39 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
 	TObjectPtr<class UNiagaraSystem> HitFX; // 적 타격시 나올 VFX
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	FVector HitNiagaraScale = FVector(1.f); // 파티클 크기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	TObjectPtr<class UParticleSystem> HitParticle;  // 적 타격시 나올 파티클
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
+	FVector HitParticleScale = FVector(1.f); // 파티클 크기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|HitFX")
 	TMap<FName, float> HitFXOffsetByTag;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|CameraShake")
 	TSubclassOf<class UCameraShakeBase> BasicAttackEnemyHitShake; // 타격시 재생될 쉐이크
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
-	TObjectPtr<class USoundBase> EnemyHitSound; // 타격시 재생될 사운드
+	TArray<TObjectPtr<class USoundBase>> EnemyHitSounds;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float EnemyHitVolume = 1.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float EnemyHitPitch = 1.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float EnemyHitRandomPitch = 0.1f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
 	int32 MaxEnemyHitSounds = 3;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
 	float EnemyHitSoundInterval = 0.06f; // 여러 적 타격시 사운드 간격
+	void PlayEnemyHitSoundPick();
 	void PlayEnemyHitSounds(int32 HitCount);
 	void PlayHitFeedback(AActor* HitActor, const AActor* SourceActor = nullptr) const;
+	void RegisterMontageSound(UAnimMontage* Montage, UAudioComponent* Audio); // 노티파이 사운드 등록
+
+	UFUNCTION()
+	void OnAnyMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted); // 몽타주 끊김 → 사운드 정지
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Sound")
+	float MontageSoundFadeOutTime = 0.1f; // 끊길 때 사운드 페이드 아웃 시간
+
+	TArray<FTGMontageSound> ActiveMontageSounds;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	TArray<FName> BasicAttackMontages;// 콤보 공격 몽타주
@@ -611,6 +647,13 @@ public:
 	bool CanDodgeAttack() const;
 	void StartDodgeAttack();
 	void OnDodgeAttackBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
+	TObjectPtr<UAnimMontage> ForwardAttackMontage; // 전진공격 몽타주 (W + 좌클릭)
+
+	void StartForwardAttack();
+
+	UAnimMontage* GetActiveSpecialAttackMontage() const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Combat|Animation")
 	FString RecoverySectionSuffix = TEXT("_Recovery"); // 기본공격 회복 몽타주, 접미사만 체크

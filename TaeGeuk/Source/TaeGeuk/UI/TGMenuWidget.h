@@ -57,11 +57,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI|Menu")
 	ETGMenuScreen GetScreen() const;
 
-	/** 처음 화면으로 */
+	/** 진행 기록을 비우고 처음 화면으로 돌아감 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void GoToTitle();
 
-	/** 클리어 뒤 마을로 (기록 · 받은 장비 · 레벨은 그대로) */
+	/** 클리어 뒤 마을로 돌아감 (기록 · 받은 장비 · 레벨은 그대로) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void GoToVillage();
 
@@ -70,7 +70,7 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** 처음 화면 레벨  */
+	/** 처음 화면 레벨 (비우면 프로젝트 기본 맵) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Menu")
 	FName TitleLevel;
 
@@ -78,7 +78,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Menu")
 	FName VillageLevel = FName(TEXT("/Game/Taegeuk/Maps/L_VillageWorld"));
 
-	/** 사망 화면 글자 ('사망') */
+	/** 사망 화면 글자 (비우면 '사망') */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|Menu")
 	FText DeathTitle;
 
@@ -105,7 +105,7 @@ private:
 	UFUNCTION()
 	void HandleDamageNumbersChanged(bool bIsChecked);
 
-	/** 화면 구성 만들기 */
+	// 화면 구성 만들기
 	void BuildTree();
 	void BuildPause(UCanvasPanel* Canvas);
 	void BuildDeath(UCanvasPanel* Canvas);
@@ -114,10 +114,10 @@ private:
 	/** 한 화면만 보이게 하고 입력 방식 바꿈 */
 	void SetScreen(ETGMenuScreen NewScreen);
 
-	/** 사망·클리어 동안 게임 화면을 흑백으로 */
+	/** 사망 화면 동안 게임 화면을 흑백으로 바꾸거나 되돌림 */
 	void SetGrayScreen(bool bGray);
 
-	/** 창 소리  */
+	/** 메뉴 효과음 재생 */
 	void PlayCue(ETGSoundCue Cue) const;
 
 	ETGMenuScreen Screen = ETGMenuScreen::None;

@@ -40,7 +40,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
 	void Refresh();
 
-	/** 부위 탭 (0 팔목보호대, 1 반지, 2 목걸이) */
+	/** 부위 탭을 고름 (0 팔목보호대, 1 반지, 2 목걸이) */
 	UFUNCTION(BlueprintCallable, Category = "UI|Equipment")
 	void SelectSlotTab(int32 Index);
 

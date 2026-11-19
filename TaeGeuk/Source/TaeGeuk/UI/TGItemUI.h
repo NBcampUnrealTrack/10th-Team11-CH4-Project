@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-// 장비 창 · 보상 창이 DT_Item · DT_SetBonus에서 세트와 부위 정보를 찾는 도우미
+// 장비 창 · 획득 판이 DT_Item · DT_SetBonus에서 세트와 부위 정보를 찾는 도우미
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
@@ -9,7 +9,9 @@
 
 #define LOCTEXT_NAMESPACE "TGItemUI"
 
-/** 세트 한 벌 (DT_SetBonus 한 행) */
+/**
+ * 세트 한 벌 (DT_SetBonus 한 행)
+ */
 struct FTGSetInfo
 {
 	ETGEquipSet Set = ETGEquipSet::None;
@@ -19,7 +21,9 @@ struct FTGSetInfo
 	FText Effect;
 };
 
-/** 장비 한 부위 (DT_Item 한 행) */
+/**
+ * 장비 한 부위 (DT_Item 한 행)
+ */
 struct FTGPartInfo
 {
 	FName ItemID;
@@ -35,7 +39,7 @@ namespace TGItemUI
 	inline const TCHAR* ItemTablePath = TEXT("/Game/Taegeuk/Items/Data/DT_Item.DT_Item");
 	inline const TCHAR* SetTablePath = TEXT("/Game/Taegeuk/Items/Data/DT_SetBonus.DT_SetBonus");
 
-	/** 장비 창 탭 · 보상 카드 순서 */
+	/** 장비 창 탭 · 획득 판 줄 순서 */
 	inline const ETGEquipSlot Slots[3] = { ETGEquipSlot::Bracer, ETGEquipSlot::Ring, ETGEquipSlot::Necklace };
 
 	inline UDataTable* ItemTable()
@@ -48,7 +52,6 @@ namespace TGItemUI
 		return LoadObject<UDataTable>(nullptr, SetTablePath);
 	}
 
-	/** 부위 이름 */
 	inline FText SlotName(ETGEquipSlot Slot)
 	{
 		switch (Slot)
@@ -60,7 +63,7 @@ namespace TGItemUI
 		}
 	}
 
-	/** 부위가 올리는 능력치 이름 (팔목보호대 체력, 반지 스태미나, 목걸이 공격력) */
+	/** 부위가 올리는 능력치 이름 */
 	inline FText StatName(ETGEquipSlot Slot)
 	{
 		switch (Slot)
@@ -83,19 +86,19 @@ namespace TGItemUI
 		}
 	}
 
-	/** '+20'처럼 */
+	/** 증가량 표시 글자 (예: '+20') */
 	inline FText Plus(float Value)
 	{
 		return FText::FromString(FString::Printf(TEXT("+%d"), FMath::RoundToInt(Value)));
 	}
 
-	/** '체력 +20'처럼 */
+	/** 능력치 한 줄 글자 (예: '체력 +20') */
 	inline FText StatText(ETGEquipSlot Slot, float Value)
 	{
 		return FText::Format(LOCTEXT("StatLine", "{0} {1}"), StatName(Slot), Plus(Value));
 	}
 
-	/** '2차'처럼 */
+	/** 세트 차수 글자 (예: '2차') */
 	inline FText TierText(int32 Tier)
 	{
 		return FText::Format(LOCTEXT("Tier", "{0}차"), FText::AsNumber(Tier));
@@ -111,7 +114,7 @@ namespace TGItemUI
 		Out.Stat = StatOf(Row);
 	}
 
-	/** 세트를 차수 순서로 */
+	/** 모든 세트를 차수 순서로 정렬해 돌려줌 */
 	inline TArray<FTGSetInfo> GetSets()
 	{
 		TArray<FTGSetInfo> Sets;
@@ -147,7 +150,7 @@ namespace TGItemUI
 		return false;
 	}
 
-	/** 세트의 한 부위 */
+	/** 세트에서 해당 부위의 장비를 찾음 */
 	inline bool FindPart(ETGEquipSet Set, ETGEquipSlot Slot, FTGPartInfo& Out)
 	{
 		bool bFound = false;
@@ -165,7 +168,7 @@ namespace TGItemUI
 		return bFound;
 	}
 
-	/** 아이템 ID로 */
+	/** 아이템 ID로 장비 정보를 찾음 */
 	inline bool FindItem(const FName& ItemID, FTGPartInfo& Out)
 	{
 		UDataTable* Table = ItemTable();

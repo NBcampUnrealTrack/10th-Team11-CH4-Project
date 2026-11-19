@@ -1,21 +1,28 @@
 ﻿
+// 같은 AI 폴더에 있는 헤더를 참조한다.
 #include "BTS_CheonmaValidateTarget.h"
 
-// AI
+// ==========================================
+// AI / Behavior Tree
+// ==========================================
+
 #include "AIController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
 
-// 게임
-#include "Engine/World.h"
-#include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+// ==========================================
+// 천마 스킬 컴포넌트
+// ==========================================
 
-// 천마
 #include "Boss/Cheonma/CheonmaSkillComponent.h"
 
-// 플레이어
+// ==========================================
+// 캐릭터
+// ==========================================
+
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "TGPlayerCharacter.h"
 
 // =====================================================
@@ -26,15 +33,16 @@ UBTS_CheonmaValidateTarget::UBTS_CheonmaValidateTarget()
 {
 	NodeName = TEXT("Cheonma Validate Target");
 
+	// Service Tick 활성화
 	bNotifyTick = true;
 
-	// 0.1초 간격으로 타겟 상태 검사
+	// 0.1초마다 타겟 검사
 	Interval = 0.1f;
-	RandomDeviation = 0.0f;
+	RandomDeviation = 0.f;
 }
 
 // =====================================================
-// Service Tick
+// 타겟 사망 여부 확인
 // =====================================================
 
 void UBTS_CheonmaValidateTarget::TickNode(
@@ -47,6 +55,10 @@ void UBTS_CheonmaValidateTarget::TickNode(
 		NodeMemory,
 		DeltaSeconds
 	);
+
+	// ==========================================
+	// 1. AI / Blackboard 확인
+	// ==========================================
 
 	AAIController* AI =
 		OwnerComp.GetAIOwner();
@@ -62,7 +74,7 @@ void UBTS_CheonmaValidateTarget::TickNode(
 	}
 
 	// ==========================================
-	// 1. 현재 타겟 가져오기
+	// 2. 현재 타겟 가져오기
 	// ==========================================
 
 	AActor* CurrentTarget =
@@ -72,19 +84,14 @@ void UBTS_CheonmaValidateTarget::TickNode(
 			)
 		);
 
-	// ==========================================
-	// 2. 현재 타겟이 없는 경우
-	// ==========================================
-
+	// 타겟이 없다면 검사하지 않음
 	if (!IsValid(CurrentTarget))
 	{
-		// 부활한 플레이어를 다시 찾는다.
-		TryAcquireTarget(AI, Blackboard);
 		return;
 	}
 
 	// ==========================================
-	// 3. 현재 타겟이 플레이어인지 확인
+	// 3. 플레이어 여부 확인
 	// ==========================================
 
 	ATGPlayerCharacter* PlayerTarget =
@@ -92,23 +99,21 @@ void UBTS_CheonmaValidateTarget::TickNode(
 			CurrentTarget
 		);
 
+	// 플레이어 캐릭터가 아니라면 검사하지 않음
 	if (!IsValid(PlayerTarget))
 	{
 		return;
 	}
 
 	// ==========================================
-	// 4. 살아 있는 플레이어라면 유지
+	// 4. 사망 여부 확인
 	// ==========================================
 
+	// 살아 있는 플레이어라면 계속 공격 가능
 	if (!PlayerTarget->bIsDead)
 	{
 		return;
 	}
-
-	// ==========================================
-	// 5. 죽은 플레이어 감지
-	// ==========================================
 
 	UE_LOG(
 		LogTemp,
@@ -120,13 +125,19 @@ void UBTS_CheonmaValidateTarget::TickNode(
 	);
 
 	// ==========================================
-	// 6. Blackboard 타겟 제거
+	// 5. 사망한 플레이어 타겟 제거
 	// ==========================================
 
+	// 기존 타겟 참조를 제거한다.
 	Blackboard->ClearValue(
 		TargetActorKeyName
 	);
 
+	// ==========================================
+	// 6. 이전 추적 위치 제거
+	// ==========================================
+
+	// TargetLocation 키가 존재하는 경우에만 제거
 	if (!TargetLocationKeyName.IsNone() &&
 		Blackboard->GetKeyID(
 			TargetLocationKeyName
@@ -138,7 +149,7 @@ void UBTS_CheonmaValidateTarget::TickNode(
 	}
 
 	// ==========================================
-	// 7. 사용 중인 스킬 중단
+	// 7. 현재 스킬 중단
 	// ==========================================
 
 	APawn* BossPawn = AI->GetPawn();
@@ -150,6 +161,7 @@ void UBTS_CheonmaValidateTarget::TickNode(
 			UCheonmaSkillComponent
 			>();
 
+		// 현재 스킬을 사용 중이라면 중단한다.
 		if (IsValid(SkillComponent) &&
 			SkillComponent->IsBusy())
 		{
@@ -166,14 +178,14 @@ void UBTS_CheonmaValidateTarget::TickNode(
 	}
 
 	// ==========================================
-	// 8. 이동 및 시선 중단
+	// 8. AI 이동 중단
 	// ==========================================
 
 	AI->StopMovement();
 
-	AI->ClearFocus(
-		EAIFocusPriority::Gameplay
-	);
+	// ==========================================
+	// 9. 결과 로그
+	// ==========================================
 
 	UE_LOG(
 		LogTemp,
@@ -182,137 +194,5 @@ void UBTS_CheonmaValidateTarget::TickNode(
 			"[CheonmaAI] Dead Target Cleared | "
 			"TargetActor=None"
 		)
-	);
-
-	// 다음 Service 실행부터 살아 있는 타겟을 재탐색
-}
-
-// =====================================================
-// 살아 있는 플레이어 재탐색
-// =====================================================
-
-void UBTS_CheonmaValidateTarget::TryAcquireTarget(
-	AAIController* AI,
-	UBlackboardComponent* Blackboard)
-{
-	if (!IsValid(AI) || !IsValid(Blackboard))
-	{
-		return;
-	}
-
-	APawn* Boss = AI->GetPawn();
-
-	if (!IsValid(Boss))
-	{
-		return;
-	}
-
-	UWorld* World = Boss->GetWorld();
-
-	if (!IsValid(World))
-	{
-		return;
-	}
-
-	// ==========================================
-	// 1. 탐지 거리 설정
-	// ==========================================
-
-	const float MaxDistanceSq =
-		FMath::Square(
-			FMath::Max(100.0f, DetectionRadius)
-		);
-
-	float ClosestDistanceSq = MaxDistanceSq;
-
-	ATGPlayerCharacter* BestTarget = nullptr;
-
-	// ==========================================
-	// 2. 월드의 플레이어 캐릭터 탐색
-	// ==========================================
-
-	for (TActorIterator<ATGPlayerCharacter> It(World);
-		It;
-		++It)
-	{
-		ATGPlayerCharacter* Candidate = *It;
-
-		// 유효하지 않은 플레이어 제외
-		if (!IsValid(Candidate))
-		{
-			continue;
-		}
-
-		// 죽은 플레이어 제외
-		if (Candidate->bIsDead)
-		{
-			continue;
-		}
-
-		// 플레이어가 조종 중인 캐릭터만 선택
-		if (!Candidate->IsPlayerControlled())
-		{
-			continue;
-		}
-
-		// ======================================
-		// 3. 거리 검사
-		// ======================================
-
-		const float DistanceSq =
-			FVector::DistSquared(
-				Boss->GetActorLocation(),
-				Candidate->GetActorLocation()
-			);
-
-		if (DistanceSq > ClosestDistanceSq)
-		{
-			continue;
-		}
-
-		// ======================================
-		// 4. 시야 검사
-		// ======================================
-
-		if (bRequireLineOfSight &&
-			!AI->LineOfSightTo(Candidate))
-		{
-			continue;
-		}
-
-		// ======================================
-		// 5. 가장 가까운 플레이어 저장
-		// ======================================
-
-		ClosestDistanceSq = DistanceSq;
-
-		BestTarget = Candidate;
-	}
-
-	// ==========================================
-	// 6. 발견한 플레이어가 없다면 종료
-	// ==========================================
-
-	if (!IsValid(BestTarget))
-	{
-		return;
-	}
-
-	// ==========================================
-	// 7. Blackboard 타겟 재등록
-	// ==========================================
-
-	Blackboard->SetValueAsObject(
-		TargetActorKeyName,
-		BestTarget
-	);
-
-	UE_LOG(
-		LogTemp,
-		Warning,
-		TEXT(
-			"[CheonmaAI] Target Reacquired: %s"
-		),
-		*GetNameSafe(BestTarget)
 	);
 }

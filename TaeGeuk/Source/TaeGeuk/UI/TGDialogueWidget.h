@@ -9,7 +9,9 @@ class UImage;
 class UTextBlock;
 class UTexture2D;
 
-/** 대화 한 장 (큰 글 두 줄까지 + 아래 작은 글) */
+/**
+ * 대화 한 장 (큰 글 두 줄까지 + 아래 작은 글)
+ */
 USTRUCT(BlueprintType)
 struct TAEGEUK_API FTGDialoguePage
 {
@@ -19,13 +21,14 @@ struct TAEGEUK_API FTGDialoguePage
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Dialogue", meta = (MultiLine = true))
 	FText Text;
 
-	/** 아래 작은 글  */
+	/** 아래 작은 글 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Dialogue")
 	FText SubText;
 };
 
 /**
- * F는 쓰는 중이면 바로 다 보이고, 다 보였으면 다음 장 / ESC는 대화를 건너뜀 
+ * 대화 창 (위아래 먹 띠 + 아래 한지 판에 초상 · 이름 · 대사를 한 줄씩 씀)
+ * F는 쓰는 중이면 바로 다 보이고, 다 보였으면 다음 장. ESC는 대화를 건너뜀
  */
 UCLASS()
 class TAEGEUK_API UTGDialogueWidget : public UUserWidget
@@ -33,11 +36,11 @@ class TAEGEUK_API UTGDialogueWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 대화 시작  */
+	/** 대화 시작 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Dialogue")
 	void StartDialogue(const FText& Speaker, UTexture2D* Portrait, const TArray<FTGDialoguePage>& Pages);
 
-	/** 한 걸음 넘김: 쓰는 중이면 다 보이게, 다 보였으면 다음 장. 마지막 장을 넘기면 true  */
+	/** 한 걸음 넘김: 쓰는 중이면 다 보이게, 다 보였으면 다음 장. 마지막 장을 넘기면 true */
 	UFUNCTION(BlueprintCallable, Category = "UI|Dialogue")
 	bool Advance();
 
@@ -52,7 +55,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI|Dialogue")
 	int32 GetPageIndex() const;
 
-	/** 지금 장을 다 썼는지 */
+	/** 지금 장을 다 썼는지 여부 */
 	UFUNCTION(BlueprintPure, Category = "UI|Dialogue")
 	bool IsPageWritten() const;
 
@@ -90,7 +93,7 @@ private:
 	TArray<TObjectPtr<UTextBlock>> LineTexts;
 
 protected:
-	// WBP_TGDialogue 위젯 연결 (11/17): 위젯 이름 = 변수 이름, 배치 · 글꼴 · 색은 블루프린트에서 고침
+	// WBP_TGDialogue 위젯 연결: 위젯 이름 = 변수 이름, 배치 · 글꼴 · 색은 블루프린트에서 고침
 	// 블루프린트 없이 이 클래스만 띄우면 BuildTree가 같은 이름으로 만듦
 
 	/** 위아래 먹 띠 */
