@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "UI/TGHUD.h"
 #include "UI/TGHUDWidget.h"
+#include "UI/TGTravelSubsystem.h"
 #include "TimerManager.h"
 
 void UTGQuestHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -54,6 +55,7 @@ void UTGQuestHUDSubsystem::Refresh()
 
 	// 연습과 사냥이 동시에 활성화되면 연습을 먼저 표시한다.
 	const FTGHuntQuestRow* Selected = nullptr;
+	FName SelectedId;
 	FTGHuntQuestProgress Active;
 	const bool bMonsterField = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_VillageWorldone");
 	for (const FName Id : Table->GetRowNames())
@@ -64,6 +66,7 @@ void UTGQuestHUDSubsystem::Refresh()
 			&& (!Selected || (Row->bPracticeAction && !Selected->bPracticeAction)))
 		{
 			Selected = Row;
+			SelectedId = Id;
 			Active = Progress;
 		}
 	}
@@ -75,13 +78,9 @@ void UTGQuestHUDSubsystem::Refresh()
 		return;
 	}
 
-	Widget->SetZone(Selected->bPracticeAction
-		? NSLOCTEXT("TGQuestHUD", "VillageField", "마을 필드")
-		: NSLOCTEXT("TGQuestHUD", "MonsterField", "몬스터 필드"));
-	const FText Format = Selected->bPracticeAction
-		? NSLOCTEXT("TGQuestHUD", "Practice", "진행 {0} / {1}")
-		: NSLOCTEXT("TGQuestHUD", "HuntKills", "처치 {0} / {1}");
-	Widget->SetQuest(Active.Title, FText::Format(Format, FText::AsNumber(Active.CurrentKills), FText::AsNumber(Active.RequiredKills)));
+	// 지역 이름은 로딩 화면의 장소 이름, 진행 문구는 알림 띠 문구와 맞춤
+	Widget->SetZone(UTGTravelSubsystem::GetPlaceName(UGameplayStatics::GetCurrentLevelName(this)));
+	Widget->SetQuest(Active.Title, ATGHUD::FormatQuestProgress(SelectedId, Selected->bPracticeAction, Active.CurrentKills, Active.RequiredKills));
 }
 
 void UTGQuestHUDSubsystem::Deinitialize()

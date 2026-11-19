@@ -118,6 +118,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy|Health")
 	float GetMaxHealth() const { return MaxHealth; }
 
+	// 맞을 때 자기 피격 이펙트를 직접 띄우는 적이면 true. 때린 쪽이 이펙트를 겹쳐 띄우지 않도록 묻는다.
+	bool HasHitEffect() const { return HitEffect != nullptr; }
+
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.
@@ -131,6 +134,9 @@ public:
 
 	// 확률로 타깃 반대쪽 대각선 뒤로 백스텝한다. 시작했으면 true.
 	bool TryDisengage(const AActor* Target);
+
+	// Threat가 이쪽을 보고 휘두르기 시작했을 때 확률로 백스텝해 피한다. 공격, 대시, 경직 중에는 피하지 않는다. 시작했으면 true.
+	bool TryEvade(const AActor* Threat);
 
 	bool IsDashing() const { return CurrentDashKind != EEnemyDashKind::None; }
 
@@ -175,6 +181,11 @@ protected:
 	// 예비동작 동안 바닥에 그릴 판정 모양. 표시하지 않는 적은 false를 돌려준다. 서버 전용.
 	// OutHalfWidth가 0보다 크면 부채꼴 대신 발밑에서 정면으로 뻗는 길이 OutRadius의 직사각형을 그린다.
 	virtual bool GetAttackIndicatorShape(float& OutRadius, float& OutHalfAngle, float& OutHalfWidth) const;
+
+	// 떠 있는 범위 표시의 모양만 바꾼다. 채움과 남은 시간은 그대로 둔다. 이 머신에서만 바뀐다.
+	void SetAttackIndicatorShape(float Radius, float HalfAngle, float HalfWidth);
+
+	virtual void HideAttackIndicator();
 
 	// 예비동작 동안 몸에 붙여 트는 이펙트를 고른다. 공격 종류마다 다른 적은 Variant로 가른다.
 	// 모든 머신에서 불리므로 BP 기본값처럼 어디서나 같은 값만 돌려준다.
@@ -334,6 +345,19 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Disengage")
 	TObjectPtr<UAnimMontage> BackstepMontage;
 
+	// 노리던 타깃이 이쪽을 보고 휘두르기 시작할 때 백스텝으로 피할 확률. 0이면 피하지 않는다.
+	// 빠지는 거리, 시간, 각도, 몽타주는 Disengage 값을 쓴다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EvadeChance = 0.f;
+
+	// 타깃이 이 거리 안에서 휘두를 때만 피한다. 플레이어 공격이 닿는 거리보다 조금 길게 둔다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade")
+	float EvadeRange = 330.f;
+
+	// 한 번 피한 뒤 다시 피하기까지(초). 짧으면 때릴 수가 없다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Evade")
+	float EvadeCooldown = 4.f;
+
 	// 0 이하면 매 타격마다 경직된다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	float MaxPoise = 0.f;
@@ -353,6 +377,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	float StaggerCooldown = 0.2f;
 
+	// 경직 중에 다시 맞으면 경직이 처음부터 다시 걸린다. 다만 첫 경직부터 이 시간(초)을 넘겨서는 이어지지 않는다.
+	// 0 이하면 경직 중에는 다시 경직되지 않는다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
+	float MaxStaggerChainTime = 0.f;
+
+	// 0보다 크면 평소 타격으로는 경직되지 않는다. 체력이 이 비율 이하로 처음 내려간 타격에만 슈퍼아머를 무시하고 한 번 경직된다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StaggerOnceHealthRatio = 0.f;
+
 	// 0 이하면 넉백을 하지 않는다. 플레이어 쪽에서 넉백을 넣을 때 겹치지 않게 끌 수 있다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	float KnockbackDistance = 60.f;
@@ -362,6 +395,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Enemy|Stagger")
 	TObjectPtr<UAnimMontage> HitReactMontage;
+
+	// 피해를 입을 때마다 맞은 쪽 몸통에 터뜨리는 이펙트. 경직되지 않는 타격과 죽는 타격에도 나온다. 모든 머신에서 보인다.
+	UPROPERTY(EditAnywhere, Category = "Enemy|HitEffect")
+	TObjectPtr<UNiagaraSystem> HitEffect;
 
 	// 예비동작 동안 메시에 덮어 그린다. 애니메이션이 없어도 공격 신호가 보이게 한다.
 	UPROPERTY(EditAnywhere, Category = "Enemy|Telegraph")
@@ -442,6 +479,10 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayHitReact(bool bStaggered);
 
+	// 죽는 타격에도 보여야 해서 Multicast_PlayHitReact와 따로 보낸다.
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayHitEffect(FVector_NetQuantizeNormal ToAttacker);
+
 	// 끄는 쪽은 Multicast_SetTelegraph(false)가 같이 한다.
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_ShowAttackIndicator(float Radius, float HalfAngle, float HalfWidth, float Duration);
@@ -454,8 +495,6 @@ private:
 	void Multicast_PlayWindupEffect(uint8 Variant);
 
 	void StopWindupEffect();
-
-	void HideAttackIndicator();
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> AttackIndicatorDynamicMaterial;
@@ -472,7 +511,11 @@ private:
 
 	double NextEngageTime = 0.0;
 	double NextRetreatTime = 0.0;
+	double NextEvadeTime = 0.0;
 	double NextStaggerTime = 0.0;
+	double StaggerEndTime = 0.0;
+	double StaggerChainStartTime = 0.0;
+	bool bHealthStaggerUsed = false;
 	double LastPoiseHitTime = -1.0e9;
 	float Poise = 0.f;
 

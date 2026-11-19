@@ -53,7 +53,7 @@ namespace TGDisplay
 		}
 	}
 
-	// 전체 화면 → 테두리 없는 창 → 창 모드
+	// 화살표로 넘기는 화면 모드 순서
 	const EWindowMode::Type ModeOrder[] = { EWindowMode::Fullscreen, EWindowMode::WindowedFullscreen, EWindowMode::Windowed };
 
 	UGameUserSettings* Settings()
@@ -61,7 +61,7 @@ namespace TGDisplay
 		return GEngine ? GEngine->GetGameUserSettings() : nullptr;
 	}
 
-	// 지금 적용된 화면과 다른지 (테두리 없는 창은 모니터 해상도를 따르니 모드만 봄)
+	// 지금 적용된 화면과 다른지 확인 (테두리 없는 창은 모니터 해상도를 따르니 모드만 봄)
 	bool DiffersFromApplied(const FIntPoint& Resolution, EWindowMode::Type Mode)
 	{
 		const UGameUserSettings* Current = Settings();
@@ -79,7 +79,7 @@ namespace TGDisplay
 
 void UTGDisplaySettingsWidget::StepResolution(int32 Delta)
 {
-	if (Resolutions.Num() == 0 || WindowMode == EWindowMode::WindowedFullscreen || ConfirmLeft >= 0.f)
+	if (Resolutions.Num() == 0 || WindowMode == EWindowMode::WindowedFullscreen || ConfirmLeft >= 0.f || IsLocked())
 	{
 		return;
 	}
@@ -97,7 +97,7 @@ void UTGDisplaySettingsWidget::StepResolution(int32 Delta)
 
 void UTGDisplaySettingsWidget::StepWindowMode(int32 Delta)
 {
-	if (ConfirmLeft >= 0.f)
+	if (ConfirmLeft >= 0.f || IsLocked())
 	{
 		return;
 	}
@@ -111,7 +111,7 @@ void UTGDisplaySettingsWidget::StepWindowMode(int32 Delta)
 	}
 	const int32 Count = UE_ARRAY_COUNT(TGDisplay::ModeOrder);
 	WindowMode = TGDisplay::ModeOrder[(Index + Delta + Count) % Count];
-	// 창 모드로 바꿨는데 모니터보다 크면 들어가는 가장 큰 해상도로
+	// 창 모드로 바꿨는데 모니터보다 커서 고를 수 없으면 들어가는 가장 큰 해상도로 바꿈
 	if (Resolutions.IsValidIndex(ResolutionIndex) && !IsAllowed(Resolutions[ResolutionIndex]))
 	{
 		for (int32 Each = 0; Each < Resolutions.Num(); ++Each)
@@ -129,7 +129,7 @@ void UTGDisplaySettingsWidget::StepWindowMode(int32 Delta)
 void UTGDisplaySettingsWidget::Apply()
 {
 	UGameUserSettings* Settings = TGDisplay::Settings();
-	if (!Settings || ConfirmLeft >= 0.f)
+	if (!Settings || ConfirmLeft >= 0.f || IsLocked())
 	{
 		return;
 	}
@@ -202,6 +202,11 @@ void UTGDisplaySettingsWidget::Refresh()
 		WindowMode = Settings->GetFullscreenMode();
 		ResolutionIndex = FMath::Max(0, Resolutions.IndexOfByKey(Settings->GetScreenResolution()));
 	}
+	// 지금 값이 이 모드에서 고를 수 없는 것이면 들어가는 가장 큰 해상도로 바꿈
+	if (Resolutions.IsValidIndex(ResolutionIndex) && !IsAllowed(Resolutions[ResolutionIndex]))
+	{
+		ResolutionIndex = FMath::Max(0, Resolutions.IndexOfByPredicate([this](const FIntPoint& Each) { return IsAllowed(Each); }));
+	}
 	UpdateTexts();
 }
 
@@ -222,7 +227,7 @@ void UTGDisplaySettingsWidget::NativeConstruct()
 
 void UTGDisplaySettingsWidget::NativeDestruct()
 {
-	// 유지를 누르기 전에 화면을 떠나면 이전 화면으로
+	// 유지를 누르기 전에 화면을 떠나면 이전 화면으로 되돌림
 	Revert();
 	StopConfirm();
 	Super::NativeDestruct();
@@ -323,6 +328,7 @@ void UTGDisplaySettingsWidget::BuildTree()
 	UButton* ModePrev = nullptr;
 	UButton* ModeNext = nullptr;
 	UHorizontalBox* ModeRow = MakeRow(LOCTEXT("WindowMode", "화면 모드"), ModeText, ModePrev, ModeNext, TEXT("Mode"));
+	ModeArrows = ModeRow->GetChildAt(1);
 	ModePrev->OnClicked.AddDynamic(this, &UTGDisplaySettingsWidget::HandleModePrev);
 	ModeNext->OnClicked.AddDynamic(this, &UTGDisplaySettingsWidget::HandleModeNext);
 	Root->AddChildToVerticalBox(ModeRow)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -364,6 +370,13 @@ void UTGDisplaySettingsWidget::BuildTree()
 	RevertButton->OnClicked.AddDynamic(this, &UTGDisplaySettingsWidget::HandleRevert);
 	ConfirmButtons->AddChildToHorizontalBox(RevertButton)->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
 	Root->AddChildToVerticalBox(Confirm)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+
+	// 잠겼을 때 (에디터 플레이) 적용 버튼 자리에 이유
+	NoteText = TGUI::Text(WidgetTree, 16, TGUI::InkSoft,
+		LOCTEXT("EditorLocked", "에디터 플레이에서는 화면 크기가 바뀌지 않습니다.\n독립형 게임 · 실행 파일에서 바꿀 수 있어요."), false, ETextJustify::Right);
+	UVerticalBoxSlot* NoteSlot = Root->AddChildToVerticalBox(NoteText);
+	NoteSlot->SetHorizontalAlignment(HAlign_Right);
+	NoteSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 }
 
 void UTGDisplaySettingsWidget::BuildResolutions()
@@ -384,9 +397,12 @@ void UTGDisplaySettingsWidget::BuildResolutions()
 		Resolutions.AddUnique(Settings->GetScreenResolution());
 		Resolutions.AddUnique(Settings->GetDesktopResolution());
 	}
-	Resolutions.RemoveAll([](const FIntPoint& Resolution)
+	// 모니터보다 큰 해상도(DSR 같은 가상 해상도, 전에 저장된 값)는 화면이 잘리므로 목록에서 뺌
+	const UGameUserSettings* Current = TGDisplay::Settings();
+	const FIntPoint Desktop = Current ? Current->GetDesktopResolution() : FIntPoint::ZeroValue;
+	Resolutions.RemoveAll([&Desktop](const FIntPoint& Resolution)
 	{
-		return Resolution.X <= 0 || Resolution.Y <= 0;
+		return Resolution.X <= 0 || Resolution.Y <= 0 || (Desktop.X > 0 && (Resolution.X > Desktop.X || Resolution.Y > Desktop.Y));
 	});
 	Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B)
 	{
@@ -409,21 +425,31 @@ void UTGDisplaySettingsWidget::UpdateTexts()
 		: FString::Printf(TEXT("%d × %d  %s"), Resolution.X, Resolution.Y, *Aspect)));
 	ModeText->SetText(TGDisplay::ModeName(WindowMode));
 
-	// 테두리 없는 창은 모니터 해상도로만
-	const bool bResolutionFixed = WindowMode == EWindowMode::WindowedFullscreen;
+	// 테두리 없는 창은 모니터 해상도로만, 에디터 플레이는 둘 다 잠금
+	const bool bLocked = IsLocked();
+	const bool bResolutionFixed = WindowMode == EWindowMode::WindowedFullscreen || bLocked;
 	if (ResolutionArrows)
 	{
 		ResolutionArrows->SetIsEnabled(!bResolutionFixed && ConfirmLeft < 0.f);
 		ResolutionArrows->SetRenderOpacity(bResolutionFixed ? 0.45f : 1.f);
+	}
+	if (ModeArrows)
+	{
+		ModeArrows->SetIsEnabled(!bLocked && ConfirmLeft < 0.f);
+		ModeArrows->SetRenderOpacity(bLocked ? 0.45f : 1.f);
+	}
+	if (NoteText)
+	{
+		NoteText->SetVisibility(bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	const bool bChanged = TGDisplay::DiffersFromApplied(Resolution, WindowMode);
 	const bool bWaiting = ConfirmLeft >= 0.f;
 	if (ApplyButton)
 	{
-		ApplyButton->SetIsEnabled(bChanged && !bWaiting);
+		ApplyButton->SetIsEnabled(bChanged && !bWaiting && !bLocked);
 		ApplyButton->SetRenderOpacity(bChanged ? 1.f : 0.45f);
-		ApplyButton->SetVisibility(bWaiting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		ApplyButton->SetVisibility(bWaiting || bLocked ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	}
 	if (ApplyFrame && ApplyLabel)
 	{
@@ -471,13 +497,19 @@ void UTGDisplaySettingsWidget::StopConfirm()
 
 bool UTGDisplaySettingsWidget::IsAllowed(const FIntPoint& Resolution) const
 {
-	if (WindowMode != EWindowMode::Windowed)
-	{
-		return true;
-	}
 	const UGameUserSettings* Settings = TGDisplay::Settings();
 	const FIntPoint Desktop = Settings ? Settings->GetDesktopResolution() : Resolution;
+	if (WindowMode == EWindowMode::Windowed)
+	{
+		return Resolution.X < Desktop.X && Resolution.Y < Desktop.Y;
+	}
 	return Resolution.X <= Desktop.X && Resolution.Y <= Desktop.Y;
+}
+
+bool UTGDisplaySettingsWidget::IsLocked() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->IsPlayInEditor();
 }
 
 FIntPoint UTGDisplaySettingsWidget::GetSelectedResolution() const

@@ -45,7 +45,7 @@ void UTGDamageNumberWidget::AddNumber(FVector WorldLocation, float Damage, bool 
 	Number.WorldLocation = WorldLocation;
 	Number.Age = 0.f;
 	Number.bBig = bBig;
-	// 같은 적이 연달아 맞으면 숫자가 겹치지 않게 옆으로 조금씩
+	// 같은 적이 연달아 맞으면 숫자가 겹치지 않게 옆으로 조금씩 흩뜨림
 	Number.JitterX = FMath::FRandRange(-22.f, 22.f);
 
 	UTextBlock* Text = Texts[Index];
@@ -118,7 +118,7 @@ void UTGDamageNumberWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 			continue;
 		}
 
-		// 맞은 자리를 화면 좌표로 (카메라 뒤면 숨김)
+		// 맞은 자리를 화면 좌표로 옮김 (카메라 뒤면 숨김)
 		FVector2D ScreenPosition;
 		if (!Controller || !UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Number.WorldLocation, ScreenPosition, false))
 		{

@@ -1,19 +1,25 @@
 ﻿
 #include "Boss/Cheonma/Skills/CheonmaSkill_Singong.h"
 
+// AI
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 
+// 천마
 #include "Boss/Cheonma/CheonmaSkillComponent.h"
 
+// 엔진
 #include "Engine/World.h"
-
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
-
-#include "TGPlayerCharacter.h"
 #include "TimerManager.h"
+
+// 플레이어
+#include "TGPlayerCharacter.h"
+
+// UCheonmaDamageType_Knockdown은 기존 프로젝트에서
+// 사용 중인 선언을 그대로 사용한다.
 
 // =====================================================
 // 생성자
@@ -25,17 +31,21 @@ UCheonmaSkill_Singong::UCheonmaSkill_Singong()
 
 	bParryable = true;
 
-	// 1타: 0.8초
-	// 2타: 2.4초
-	// 3타: 3.2초
-	HitIntervals = { 0.8f, 1.6f, 0.8f };
+	// 1타 0.8초
+	// 2타 2.4초
+	// 3타 3.2초
+	HitIntervals = {
+		0.8f,
+		1.6f,
+		0.8f
+	};
 
 	FinalHitDamageType =
 		UCheonmaDamageType_Knockdown::StaticClass();
 }
 
 // =====================================================
-// 몽타주 선택
+// 현재 장비 상태에 맞는 몽타주
 // =====================================================
 
 UAnimMontage* UCheonmaSkill_Singong::GetMontage() const
@@ -47,7 +57,7 @@ UAnimMontage* UCheonmaSkill_Singong::GetMontage() const
 		IsValid(SkillComponent) &&
 		SkillComponent->IsSwordDrawn();
 
-	if (bSwordEquipped && IsValid(SwordMontage.Get()))
+	if (bSwordEquipped && IsValid(SwordMontage))
 	{
 		return SwordMontage.Get();
 	}
@@ -56,15 +66,13 @@ UAnimMontage* UCheonmaSkill_Singong::GetMontage() const
 }
 
 // =====================================================
-// 초기화
+// 스킬 초기화
 // =====================================================
 
 void UCheonmaSkill_Singong::InitializeSkill()
 {
-	UCheonmaSkillComponent* SkillComponent =
-		GetOwnerComponent();
-
-	if (IsValid(SkillComponent))
+	if (UCheonmaSkillComponent* SkillComponent =
+		GetOwnerComponent())
 	{
 		SkillComponent->OnSkillFinished.AddUniqueDynamic(
 			this,
@@ -74,25 +82,26 @@ void UCheonmaSkill_Singong::InitializeSkill()
 }
 
 // =====================================================
-// 천마신공 발동
+// 스킬 시작
 // =====================================================
 
 void UCheonmaSkill_Singong::OnActivated()
 {
+	// 이전 스킬 사용 중 남아 있을 수 있는
+	// 추적 타이머와 이동 설정 정리
 	StopAim();
 
-	// 이전 실행에서 이동 설정이 남았다면 복구한다.
-	if (MovementOwner.IsValid())
-	{
-		RestoreMovementSettings();
-	}
+	RestoreMovementSettings();
 
 	AActor* Boss = GetOwnerActor();
 
+	// 서버에서만 실행
 	if (!IsValid(Boss) ||
 		!Boss->HasAuthority() ||
 		!IsValid(GetAimTarget()))
 	{
+		// 활성화 도중 즉시 Finish 호출하지 않도록
+		// 짧은 지연 후 종료 처리
 		ScheduleTimer(
 			0.01f,
 			[this]()
@@ -104,9 +113,10 @@ void UCheonmaSkill_Singong::OnActivated()
 		return;
 	}
 
-	// Root Motion을 이용한 전진 준비
+	// Root Motion 전진 설정
 	BeginControlledRootMotion();
 
+	// 공격 정보 확인
 	if (HitIntervals.IsEmpty())
 	{
 		ScheduleTimer(
@@ -120,12 +130,12 @@ void UCheonmaSkill_Singong::OnActivated()
 		return;
 	}
 
-	// 첫 번째 공격 예약
+	// 첫 번째 타격 예약
 	ScheduleNextHit(0);
 }
 
 // =====================================================
-// Root Motion 전진 준비
+// Root Motion 전진 시작
 // =====================================================
 
 void UCheonmaSkill_Singong::BeginControlledRootMotion()
@@ -138,37 +148,24 @@ void UCheonmaSkill_Singong::BeginControlledRootMotion()
 		return;
 	}
 
+	// 이동 설정을 복원하기 위한 참조 보관
 	MovementOwner = Boss;
 
-	// 시작 위치는 이동 확인용으로만 저장
+	// 시작 위치 저장
+	// 이동 완료 후 거리 확인에만 사용
 	StartLocation = Boss->GetActorLocation();
 
-	// 현재 Root Motion 배율 저장
+	// 스킬 이전 Root Motion 배율 저장
 	SavedRootMotionScale =
 		Boss->GetAnimRootMotionTranslationScale();
 
-	bMovementSettingsSaved = false;
-
 	// ==========================================
-	// 1. 기존 AI 이동 중단
+	// 1. 캐릭터 회전 설정 백업
 	// ==========================================
 
-	if (AAIController* AI =
-		Cast<AAIController>(Boss->GetController()))
+	if (UCharacterMovementComponent* Movement =
+		Boss->GetCharacterMovement())
 	{
-		AI->StopMovement();
-	}
-
-	// ==========================================
-	// 2. CharacterMovement 설정
-	// ==========================================
-
-	UCharacterMovementComponent* Movement =
-		Boss->GetCharacterMovement();
-
-	if (IsValid(Movement))
-	{
-		// 회전 설정 저장
 		bSavedOrientRotationToMovement =
 			Movement->bOrientRotationToMovement;
 
@@ -180,75 +177,69 @@ void UCheonmaSkill_Singong::BeginControlledRootMotion()
 
 		bMovementSettingsSaved = true;
 
-		// 이동 요청 중단 이후 남은 속도 정리
-		Movement->StopMovementImmediately();
+		// ======================================
+		// 2. 자동 회전 일시 중단
+		// ======================================
 
-		// 천마신공은 직접 회전하므로 자동 회전 차단
+		// 천마신공은 별도의 타겟 추적 로직으로
+		// 방향을 제어한다.
 		Movement->bOrientRotationToMovement = false;
 
 		Movement->bUseControllerDesiredRotation = false;
 
 		Boss->bUseControllerRotationYaw = false;
-
-		// 중요:
-		// DisableMovement()를 호출하지 않는다.
-		//
-		// CharacterMovement가 Root Motion을 받아
-		// Capsule을 이동시킬 수 있어야 한다.
-
-		if (Movement->MovementMode == MOVE_None)
-		{
-			UE_LOG(
-				LogTemp,
-				Error,
-				TEXT(
-					"[Singong] MovementMode is MOVE_None. "
-					"Root Motion movement may be blocked."
-				)
-			);
-		}
 	}
 
 	// ==========================================
-	// 3. Root Motion 배율 설정
+	// 3. AI 이동 중단
 	// ==========================================
 
-	const float NewRootMotionScale =
-		FMath::Clamp(
-			RootMotionTranslationScale,
-			0.05f,
-			1.f
-		);
+	if (AAIController* AI =
+		Cast<AAIController>(Boss->GetController()))
+	{
+		AI->StopMovement();
+	}
 
-	Boss->SetAnimRootMotionTranslationScale(
-		NewRootMotionScale
+	// ==========================================
+	// 4. Root Motion 전진 배율 적용
+	// ==========================================
+
+	// 핵심 변경 사항
+	//
+	// 기존 최대 1.0배 제한을
+	// 최대 3.0배로 확장한다.
+	//
+	// 1.5 = 기본 이동량의 150%
+	// 2.0 = 기본 이동량의 200%
+	// 3.0 = 기본 이동량의 300%
+
+	const float AppliedScale = FMath::Clamp(
+		RootMotionTranslationScale,
+		0.0f,
+		3.0f
 	);
 
-	// ==========================================
-	// 4. 시작 로그
-	// ==========================================
+	Boss->SetAnimRootMotionTranslationScale(
+		AppliedScale
+	);
 
 	UE_LOG(
 		LogTemp,
 		Warning,
 		TEXT(
 			"[Singong] RootMotion START | "
-			"Start=%s | Scale=%.2f | "
-			"MovementMode=%d"
+			"Start=%s | "
+			"PreviousScale=%.2f | "
+			"AppliedScale=%.2f"
 		),
 		*StartLocation.ToString(),
-		NewRootMotionScale,
-		IsValid(Movement)
-		? static_cast<int32>(Movement->MovementMode)
-		: -1
+		SavedRootMotionScale,
+		Boss->GetAnimRootMotionTranslationScale()
 	);
-
-	// 이 함수에서는 Capsule을 직접 이동시키지 않는다.
-	// 전진량은 몽타주의 Root Motion이 담당한다.
 }
 
 // =====================================================
-// 스킬 종료 후 이동 설정 복원
+// 기존 이동 설정 복구
 // =====================================================
 
 void UCheonmaSkill_Singong::RestoreMovementSettings()
@@ -258,7 +249,7 @@ void UCheonmaSkill_Singong::RestoreMovementSettings()
 	if (IsValid(Boss))
 	{
 		// ==========================================
-		// 1. Root Motion 배율 복원
+		// 1. Root Motion 배율 복구
 		// ==========================================
 
 		Boss->SetAnimRootMotionTranslationScale(
@@ -266,15 +257,13 @@ void UCheonmaSkill_Singong::RestoreMovementSettings()
 		);
 
 		// ==========================================
-		// 2. 자동 회전 설정 복원
+		// 2. 기존 회전 설정 복구
 		// ==========================================
 
 		if (bMovementSettingsSaved)
 		{
-			UCharacterMovementComponent* Movement =
-				Boss->GetCharacterMovement();
-
-			if (IsValid(Movement))
+			if (UCharacterMovementComponent* Movement =
+				Boss->GetCharacterMovement())
 			{
 				Movement->bOrientRotationToMovement =
 					bSavedOrientRotationToMovement;
@@ -288,13 +277,13 @@ void UCheonmaSkill_Singong::RestoreMovementSettings()
 		}
 
 		// ==========================================
-		// 3. 실제 전진 거리 확인
+		// 3. 실제 이동 거리 로그
 		// ==========================================
 
 		const FVector EndLocation =
 			Boss->GetActorLocation();
 
-		const float MovedDistance =
+		const float TravelDistance =
 			FVector::Dist2D(
 				StartLocation,
 				EndLocation
@@ -305,18 +294,16 @@ void UCheonmaSkill_Singong::RestoreMovementSettings()
 			Warning,
 			TEXT(
 				"[Singong] RootMotion FINISHED | "
-				"Start=%s | End=%s | "
-				"Distance=%.1f | ScaleRestored=%.2f"
+				"Start=%s | "
+				"End=%s | "
+				"Distance=%.1f | "
+				"ScaleRestored=%.2f"
 			),
 			*StartLocation.ToString(),
 			*EndLocation.ToString(),
-			MovedDistance,
+			TravelDistance,
 			SavedRootMotionScale
 		);
-
-		// 중요:
-		// SetActorLocation(StartLocation)를 사용하지 않는다.
-		// 현재 Capsule 위치를 그대로 유지한다.
 	}
 
 	// ==========================================
@@ -338,13 +325,16 @@ void UCheonmaSkill_Singong::HandleSkillFinished(
 	ECheonmaSkill FinishedSkill,
 	bool bInterrupted)
 {
+	// 천마신공이 아닌 스킬 종료는 무시
 	if (FinishedSkill != ECheonmaSkill::Singong)
 	{
 		return;
 	}
 
+	// 타겟 추적 타이머 중단
 	StopAim();
 
+	// Root Motion 및 이동 설정 복구
 	RestoreMovementSettings();
 }
 
@@ -355,6 +345,7 @@ void UCheonmaSkill_Singong::HandleSkillFinished(
 void UCheonmaSkill_Singong::ScheduleNextHit(
 	int32 HitIndex)
 {
+	// 모든 타격 완료
 	if (!HitIntervals.IsValidIndex(HitIndex))
 	{
 		Finish(false);
@@ -362,12 +353,16 @@ void UCheonmaSkill_Singong::ScheduleNextHit(
 	}
 
 	const float Interval =
-		FMath::Max(0.01f, HitIntervals[HitIndex]);
+		FMath::Max(
+			0.01f,
+			HitIntervals[HitIndex]
+		);
 
+	// 타격 직전 플레이어를 추적할 시간
 	const float ActualAimDuration =
 		FMath::Clamp(
 			AimDuration,
-			0.f,
+			0.0f,
 			Interval
 		);
 
@@ -375,7 +370,7 @@ void UCheonmaSkill_Singong::ScheduleNextHit(
 		Interval - ActualAimDuration;
 
 	// ==========================================
-	// 방향 보정이 필요 없는 경우
+	// 타겟 추적 없이 바로 타격 예약
 	// ==========================================
 
 	if (ActualAimDuration <= KINDA_SMALL_NUMBER)
@@ -392,7 +387,7 @@ void UCheonmaSkill_Singong::ScheduleNextHit(
 	}
 
 	// ==========================================
-	// 공격 직전 방향 보정
+	// 타겟 추적 시작 후 타격 예약
 	// ==========================================
 
 	const auto BeginAimAndScheduleHit =
@@ -423,7 +418,7 @@ void UCheonmaSkill_Singong::ScheduleNextHit(
 }
 
 // =====================================================
-// 현재 공격 타겟 조회
+// 현재 타겟 가져오기
 // =====================================================
 
 AActor* UCheonmaSkill_Singong::GetAimTarget() const
@@ -452,25 +447,28 @@ AActor* UCheonmaSkill_Singong::GetAimTarget() const
 		return nullptr;
 	}
 
-	// Blackboard의 TargetActor 사용
-	ATGPlayerCharacter* PlayerTarget =
+	// ==========================================
+	// Blackboard TargetActor 가져오기
+	// ==========================================
+
+	ATGPlayerCharacter* Player =
 		Cast<ATGPlayerCharacter>(
 			Blackboard->GetValueAsObject(
 				TargetActorKey
 			)
 		);
 
-	if (!IsValid(PlayerTarget) ||
-		PlayerTarget->bIsDead)
+	// 사망한 플레이어는 타겟에서 제외
+	if (!IsValid(Player) || Player->bIsDead)
 	{
 		return nullptr;
 	}
 
-	return PlayerTarget;
+	return Player;
 }
 
 // =====================================================
-// 방향 보정 시작
+// 타겟 추적 시작
 // =====================================================
 
 void UCheonmaSkill_Singong::StartAim()
@@ -493,12 +491,19 @@ void UCheonmaSkill_Singong::StartAim()
 		return;
 	}
 
+	// 첫 타이머 호출에서도 실제 경과 시간이
+	// 정상적으로 계산되도록 초기값 지정
 	LastAimUpdateTime =
 		World->GetTimeSeconds() -
-		FMath::Max(0.01f, AimUpdateInterval);
+		FMath::Max(
+			0.01f,
+			AimUpdateInterval
+		);
 
+	// 즉시 한 번 타겟 방향 갱신
 	UpdateAim();
 
+	// 일정 간격으로 타겟 방향 갱신
 	World->GetTimerManager().SetTimer(
 		AimTimerHandle,
 		this,
@@ -509,7 +514,7 @@ void UCheonmaSkill_Singong::StartAim()
 }
 
 // =====================================================
-// 공격 직전 타겟 방향 회전
+// 타겟 추적 갱신
 // =====================================================
 
 void UCheonmaSkill_Singong::UpdateAim()
@@ -521,7 +526,7 @@ void UCheonmaSkill_Singong::UpdateAim()
 	if (!IsValid(Boss) ||
 		!IsValid(AimTarget) ||
 		!Boss->HasAuthority() ||
-		RotationSpeed <= 0.f)
+		RotationSpeed <= 0.0f)
 	{
 		return;
 	}
@@ -534,14 +539,15 @@ void UCheonmaSkill_Singong::UpdateAim()
 	}
 
 	// ==========================================
-	// 1. 수평 방향 계산
+	// 1. 플레이어 방향 계산
 	// ==========================================
 
 	FVector Direction =
 		AimTarget->GetActorLocation() -
 		Boss->GetActorLocation();
 
-	Direction.Z = 0.f;
+	// 수평 방향만 사용
+	Direction.Z = 0.0f;
 
 	if (Direction.IsNearlyZero())
 	{
@@ -549,7 +555,7 @@ void UCheonmaSkill_Singong::UpdateAim()
 	}
 
 	// ==========================================
-	// 2. 경과 시간 계산
+	// 2. 실제 경과 시간 계산
 	// ==========================================
 
 	const float Now =
@@ -558,26 +564,23 @@ void UCheonmaSkill_Singong::UpdateAim()
 	const float DeltaSeconds =
 		FMath::Clamp(
 			Now - LastAimUpdateTime,
-			0.f,
+			0.0f,
 			0.1f
 		);
 
 	LastAimUpdateTime = Now;
 
 	// ==========================================
-	// 3. 회전 처리
+	// 3. 타겟 방향으로 회전
 	// ==========================================
 
 	const FRotator CurrentRotation =
 		Boss->GetActorRotation();
 
-	const float TargetYaw =
-		Direction.Rotation().Yaw;
-
 	const float NewYaw =
 		FMath::FixedTurn(
 			CurrentRotation.Yaw,
-			TargetYaw,
+			Direction.Rotation().Yaw,
 			RotationSpeed * DeltaSeconds
 		);
 
@@ -591,18 +594,19 @@ void UCheonmaSkill_Singong::UpdateAim()
 }
 
 // =====================================================
-// 방향 보정 중지
+// 타겟 추적 종료
 // =====================================================
 
 void UCheonmaSkill_Singong::StopAim()
 {
 	AActor* Boss = GetOwnerActor();
 
-	if (IsValid(Boss) && IsValid(Boss->GetWorld()))
+	if (IsValid(Boss) &&
+		IsValid(Boss->GetWorld()))
 	{
-		Boss->GetWorld()->GetTimerManager().ClearTimer(
-			AimTimerHandle
-		);
+		Boss->GetWorld()
+			->GetTimerManager()
+			.ClearTimer(AimTimerHandle);
 	}
 }
 
@@ -613,6 +617,7 @@ void UCheonmaSkill_Singong::StopAim()
 void UCheonmaSkill_Singong::DoHit(
 	int32 HitIndex)
 {
+	// 타격 순간 추적 중단
 	StopAim();
 
 	if (!HitIntervals.IsValidIndex(HitIndex))
@@ -621,7 +626,7 @@ void UCheonmaSkill_Singong::DoHit(
 	}
 
 	// ==========================================
-	// 패링된 경우 추가 타격 중지
+	// 1. 패링 취소 확인
 	// ==========================================
 
 	if (IsDeflected())
@@ -630,9 +635,10 @@ void UCheonmaSkill_Singong::DoHit(
 	}
 
 	// ==========================================
-	// 타겟 확인
+	// 2. 현재 타겟 확인
 	// ==========================================
 
+	// 사망한 플레이어라면 공격 중단
 	if (!IsValid(GetAimTarget()))
 	{
 		Finish(true);
@@ -640,14 +646,14 @@ void UCheonmaSkill_Singong::DoHit(
 	}
 
 	// ==========================================
-	// 마지막 타격 여부
+	// 3. 공격 정보
 	// ==========================================
 
 	const bool bIsFinalHit =
 		HitIndex == HitIntervals.Num() - 1;
 
 	// ==========================================
-	// 부채꼴 공격 판정
+	// 4. 부채꼴 공격 판정
 	// ==========================================
 
 	const TArray<AActor*> HitActors =
@@ -660,39 +666,43 @@ void UCheonmaSkill_Singong::DoHit(
 			: nullptr
 		);
 
-	// 타격 처리 도중 패링됐을 가능성 확인
+	// ==========================================
+	// 5. 공격 중 패링 발생 확인
+	// ==========================================
+
 	if (IsDeflected())
 	{
 		return;
 	}
 
 	// ==========================================
-	// 넉백 처리
+	// 6. 넉백 처리
 	// ==========================================
 
 	for (AActor* HitActor : HitActors)
 	{
-		if (!IsValid(HitActor))
+		if (IsValid(HitActor))
 		{
-			continue;
+			Knockback(
+				HitActor,
+				bIsFinalHit
+				? FinalKnockbackStrength
+				: KnockbackStrength
+			);
 		}
-
-		Knockback(
-			HitActor,
-			bIsFinalHit
-			? FinalKnockbackStrength
-			: KnockbackStrength
-		);
 	}
 
 	// ==========================================
-	// 마지막 공격
+	// 7. 마지막 타격 이후 종료
 	// ==========================================
 
 	if (bIsFinalHit)
 	{
 		ScheduleTimer(
-			FMath::Max(0.01f, RecoveryTime),
+			FMath::Max(
+				0.01f,
+				RecoveryTime
+			),
 			[this]()
 			{
 				Finish(false);
@@ -702,6 +712,6 @@ void UCheonmaSkill_Singong::DoHit(
 		return;
 	}
 
-	// 다음 타격
+	// 다음 타격으로 진행
 	ScheduleNextHit(HitIndex + 1);
 }

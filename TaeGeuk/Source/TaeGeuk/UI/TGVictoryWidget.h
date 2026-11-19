@@ -10,7 +10,9 @@ class UTextBlock;
 class UTexture2D;
 class UVerticalBox;
 
-/** 획득 창 한 줄 (아이콘이 있으면 장비 줄, 없으면 기록 줄) */
+/**
+ * 획득 창 한 줄 (아이콘이 있으면 장비 줄, 없으면 기록 줄)
+ */
 USTRUCT(BlueprintType)
 struct TAEGEUK_API FTGVictoryLine
 {
@@ -68,9 +70,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Victory")
 	float BannerOutSeconds = 1.4f;
 
-	/** 획득 창이 뜨는 때  */
+	/** 연출 시작 뒤 획득 창이 뜨는 때 (초) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Victory")
 	float PopupDelay = 2.6f;
+
+	/** 획득 창 판이 아래에서 떠오르는 시간 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Victory")
+	float PopupInSeconds = 0.8f;
+
+	/** 판 안의 줄(장비 · 세트 효과 · 키 안내)이 위에서부터 하나씩 번져 나오는 간격과 한 줄이 나오는 시간 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Victory")
+	float RowStaggerSeconds = 0.22f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Victory")
+	float RowInSeconds = 0.55f;
 
 private:
 	void BuildTree();
@@ -93,4 +106,11 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> PromptLabel;
+
+	/** 키 안내 줄 (F 키 덮개 + 문구) */
+	UPROPERTY()
+	TObjectPtr<UWidget> PromptRow;
+
+	/** 판 안의 줄을 차례로 번지게 함 (Local = 판이 뜨기 시작한 뒤 초) */
+	void RevealRows(float Local);
 };
