@@ -50,6 +50,12 @@ AEnemyChargerCharacter::AEnemyChargerCharacter()
 	ChargeShockMesh->SetVisibility(false);
 }
 
+void AEnemyChargerCharacter::ScaleStats(float HealthScale, float DamageScale)
+{
+	Super::ScaleStats(HealthScale, DamageScale);
+	ChargeDamage *= DamageScale;
+}
+
 void AEnemyChargerCharacter::BeginPlay()
 {
 	Super::BeginPlay();

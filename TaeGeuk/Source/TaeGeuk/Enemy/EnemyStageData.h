@@ -50,6 +50,13 @@ struct FEnemyStagePhase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stage", meta = (ClampMin = "1"))
 	int32 MaxLevel = 1;
+
+	// 이 퀘스트 동안 나오는 적의 체력과 공격력에 곱한다. 1이면 블루프린트 값 그대로다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stage", meta = (ClampMin = "0.1"))
+	float HealthScale = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stage", meta = (ClampMin = "0.1"))
+	float DamageScale = 1.f;
 };
 
 // 시작하자마자 플레이어 앞에 놓는 적 한 마리.

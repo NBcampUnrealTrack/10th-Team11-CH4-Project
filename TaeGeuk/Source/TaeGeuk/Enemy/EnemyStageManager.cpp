@@ -118,11 +118,11 @@ void AEnemyStageManager::SpawnOpening(const FEnemyStagePhase& Phase, const APawn
 	for (const FEnemyOpeningSpawn& Spawn : StageData->Opening)
 	{
 		const FVector Point = Player.GetActorLocation() + Forward * Spawn.Offset.X + Right * Spawn.Offset.Y;
-		if (!SpawnAt(Spawn.EnemyClass, Point, Player, Phase.MinLevel, Phase.MaxLevel))
+		if (!SpawnAt(Spawn.EnemyClass, Point, Player, Phase.MinLevel, Phase.MaxLevel, Phase.HealthScale, Phase.DamageScale))
 		{
 			// 정해 둔 자리가 막혀 있으면 같은 거리의 앞쪽 어딘가에 낸다.
 			const float Distance = Spawn.Offset.Size();
-			SpawnInBand(Spawn.EnemyClass, Distance, Distance + 300.f, Player, Facing.Yaw, Phase.MinLevel, Phase.MaxLevel);
+			SpawnInBand(Spawn.EnemyClass, Distance, Distance + 300.f, Player, Facing.Yaw, Phase.MinLevel, Phase.MaxLevel, Phase.HealthScale, Phase.DamageScale);
 		}
 	}
 
@@ -143,7 +143,7 @@ void AEnemyStageManager::SpawnWave(const FEnemyStagePhase& Phase, const APawn& P
 		{
 			break;
 		}
-		SpawnInBand(Type->EnemyClass, Type->MinDistance, Type->MaxDistance, Player, Bearing, Phase.MinLevel, Phase.MaxLevel);
+		SpawnInBand(Type->EnemyClass, Type->MinDistance, Type->MaxDistance, Player, Bearing, Phase.MinLevel, Phase.MaxLevel, Phase.HealthScale, Phase.DamageScale);
 	}
 
 	UE_LOG(LogEnemyStage, Log, TEXT("Wave for %s: %d -> %d alive (max %d)."), *Phase.QuestId.ToString(), Before, AliveEnemies.Num(), StageData->MaxAlive);
@@ -218,7 +218,7 @@ const FEnemySpawnType* AEnemyStageManager::PickType(const FEnemyStagePhase& Phas
 	return Open.IsEmpty() ? nullptr : Open.Last();
 }
 
-AEnemyCharacter* AEnemyStageManager::SpawnInBand(TSubclassOf<AEnemyCharacter> EnemyClass, float MinDistance, float MaxDistance, const APawn& Player, float Bearing, int32 MinLevel, int32 MaxLevel)
+AEnemyCharacter* AEnemyStageManager::SpawnInBand(TSubclassOf<AEnemyCharacter> EnemyClass, float MinDistance, float MaxDistance, const APawn& Player, float Bearing, int32 MinLevel, int32 MaxLevel, float HealthScale, float DamageScale)
 {
 	const float FarLimit = StageData->MaxSpawnDistance;
 	for (int32 Attempt = 0; Attempt < 48; ++Attempt)
@@ -229,7 +229,7 @@ AEnemyCharacter* AEnemyStageManager::SpawnInBand(TSubclassOf<AEnemyCharacter> En
 		const float Yaw = Bearing + FMath::FRandRange(-HalfArc, HalfArc);
 		const float Distance = FMath::Min(FMath::FRandRange(MinDistance, FMath::Max(MinDistance, MaxDistance)), FarLimit);
 		const FVector Point = Player.GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * Distance;
-		if (AEnemyCharacter* Enemy = SpawnAt(EnemyClass, Point, Player, MinLevel, MaxLevel))
+		if (AEnemyCharacter* Enemy = SpawnAt(EnemyClass, Point, Player, MinLevel, MaxLevel, HealthScale, DamageScale))
 		{
 			return Enemy;
 		}
@@ -237,7 +237,7 @@ AEnemyCharacter* AEnemyStageManager::SpawnInBand(TSubclassOf<AEnemyCharacter> En
 	return nullptr;
 }
 
-AEnemyCharacter* AEnemyStageManager::SpawnAt(TSubclassOf<AEnemyCharacter> EnemyClass, const FVector& Point, const APawn& Player, int32 MinLevel, int32 MaxLevel)
+AEnemyCharacter* AEnemyStageManager::SpawnAt(TSubclassOf<AEnemyCharacter> EnemyClass, const FVector& Point, const APawn& Player, int32 MinLevel, int32 MaxLevel, float HealthScale, float DamageScale)
 {
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	const ANavigationData* NavData = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
@@ -280,6 +280,8 @@ AEnemyCharacter* AEnemyStageManager::SpawnAt(TSubclassOf<AEnemyCharacter> EnemyC
 	Level->MonsterLevel = FMath::RandRange(MinLevel, FMath::Max(MinLevel, MaxLevel));
 	Enemy->AddInstanceComponent(Level);
 	Level->RegisterComponent();
+	// BeginPlay가 체력을 채우기 전에 곱해 둔다.
+	Enemy->ScaleStats(HealthScale, DamageScale);
 	Enemy->FinishSpawning(FTransform(Facing, Location));
 	if (!IsValid(Enemy))
 	{
