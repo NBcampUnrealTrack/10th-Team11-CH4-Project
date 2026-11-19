@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Enemy/EnemyCharacter.h"
@@ -10,6 +10,7 @@ class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class USceneComponent;
 class UAnimMontage;
+class UAnimSequence;
 
 
 UCLASS()
@@ -55,6 +56,10 @@ protected:
 	TObjectPtr<UAnimMontage> TrainingAttackMontage;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Practice|Animation")
 	TObjectPtr<UAnimMontage> TrainingHitMontage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Practice|Animation")
+	TObjectPtr<UAnimSequence> TrainingAttackAnimation;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Practice|Animation")
+	TObjectPtr<UAnimSequence> TrainingHitAnimation;
 	UFUNCTION(BlueprintNativeEvent, Category = "Practice|Animation")
 	void OnTrainingAttackStarted(bool bParryLesson);
 	UFUNCTION(BlueprintNativeEvent, Category = "Practice|Animation")

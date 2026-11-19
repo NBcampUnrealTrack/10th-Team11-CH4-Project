@@ -125,7 +125,7 @@ namespace
 		return true;
 	}
 
-	float Ease(float A, float B, float T)
+	float InkEase(float A, float B, float T)
 	{
 		const float U = FMath::Clamp((T - A) / (B - A), 0.f, 1.f);
 		return U * U * (3 - 2 * U);
@@ -523,7 +523,7 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 			FluidMID->SetScalarParameterValue(TEXT("Clock"), T);
 		}
 		const bool bGas = InkFlag(TEXT("QInkGas"));
-		FluidStudy->SetVariableFloat(TEXT("User.InkRadius"), 4 + (bGas ? 14 : 14) * Ease(1.2f, 1.95f, T));
+		FluidStudy->SetVariableFloat(TEXT("User.InkRadius"), 4 + (bGas ? 14 : 14) * InkEase(1.2f, 1.95f, T));
 		FluidStudy->SetVariableFloat(TEXT("User.InkRate"), (T >= 1.18f && T < 2.55f) ? (bGas ? 80.f : 9000.f) : 0.f);
 		FluidStudy->SetVariableVec3(TEXT("User.InkSource"), Hand - FluidStudy->GetComponentLocation());
 		FluidStudy->SetVariableVec3(TEXT("User.InkVelocity"), R * (FMath::Sin(T * 4) * 60) + Up * 35);
@@ -547,7 +547,7 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 		const FVector HandCore = HandBone + F * 8 + Up * 3,
 					  BodyCore = InkOrigin + F * (bDesignB ? 85 : (FluidStudy ? 95 : 16)) + R * (bDesignB ? 38 : 0) +
 			Up * (bDesignB ? 135 : (FluidStudy ? 118 : 110));
-		const float CoreTravel = InkFlag(TEXT("QInkInterface")) ? Ease(1.85f, 2.67f, T) : Ease(2.55f, 3.30f, T);
+		const float CoreTravel = InkFlag(TEXT("QInkInterface")) ? InkEase(1.85f, 2.67f, T) : InkEase(2.55f, 3.30f, T);
 		PressureOrigin = FMath::Lerp(HandCore, BodyCore, CoreTravel);
 	}
 	if (T >= 3.58f)
@@ -744,14 +744,14 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 		FVector Look = Hand + F * 2;
 		if (T > 1.85f)
 		{
-			const float D = Ease(1.85f, 2.25f, T);
+			const float D = InkEase(1.85f, 2.25f, T);
 			Close += F * D * 7 - R * D * 5;
 			Look = FMath::Lerp(Look, (Hand + Player->GetMesh()->GetSocketLocation(TEXT("hand_r"))) * .5f, D * .7f);
 		}
 		const bool bPigmentStudy = InkDyeA != nullptr;
-		const float HandReveal = FluidStudy ? (bPigmentStudy ? Ease(1.35f, 2.12f, T) : Ease(1.72f, 2.28f, T)) : 0.f;
+		const float HandReveal = FluidStudy ? (bPigmentStudy ? InkEase(1.35f, 2.12f, T) : InkEase(1.72f, 2.28f, T)) : 0.f;
 		Close += (bPigmentStudy ? (F * 180 + R * 125 + Up * 35) : (F * 95 + R * 70 + Up * 20)) * HandReveal;
-		const float Blend = Ease(.22f, .52f, T);
+		const float Blend = InkEase(.22f, .52f, T);
 		Camera->SetActorLocation(FMath::Lerp(SavedEye, Close, Blend));
 		const FQuat Aim = (Look - Close).Rotation().Quaternion();
 		Camera->SetActorRotation(FQuat::Slerp(SavedRotation.Quaternion(), Aim, Blend));
@@ -762,21 +762,21 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 	else
 	{
 		const FVector Look = FluidStudy ? InkOrigin + F * 80 + Up * 125 : Player->GetActorLocation() + F * 32 + Up * 58;
-		const float Return = Ease(4.12f, 4.75f, T);
+		const float Return = InkEase(4.12f, 4.75f, T);
 		const FVector Delta = SavedEye - Player->GetActorLocation();
 		const float EndAngle = FMath::Atan2(FVector::DotProduct(Delta, R), FVector::DotProduct(Delta, F));
 		const float StartAngle = EndAngle + (bDesignB ? .18f : (FluidStudy ? 1.65f : .30f)) -
-			(bDesignB ? 0.f : (FluidStudy ? .45f : .28f)) * Ease(FluidStudy ? 2.30f : 2.72f, 3.50f, T);
+			(bDesignB ? 0.f : (FluidStudy ? .45f : .28f)) * InkEase(FluidStudy ? 2.30f : 2.72f, 3.50f, T);
 		const float Angle = StartAngle + FMath::FindDeltaAngleRadians(StartAngle, EndAngle) * Return;
-		const float Push = Ease(2.8f, 3.46f, T) * (1 - Ease(3.58f, 3.83f, T)) * (bDesignB ? 23.f : (FluidStudy ? 55.f : 23.f));
+		const float Push = InkEase(2.8f, 3.46f, T) * (1 - InkEase(3.58f, 3.83f, T)) * (bDesignB ? 23.f : (FluidStudy ? 55.f : 23.f));
 		const float Radius = FMath::Lerp(480.f - Push, Delta.Size2D(), Return);
 		FVector Pos = Player->GetActorLocation() + (F * FMath::Cos(Angle) + R * FMath::Sin(Angle)) * Radius +
 			Up * FMath::Lerp(85.f, (float)Delta.Z, Return);
-		const float Burst = Ease(3.58f, 3.615f, T) * (1 - Ease(3.615f, 3.85f, T));
+		const float Burst = InkEase(3.58f, 3.615f, T) * (1 - InkEase(3.615f, 3.85f, T));
 		Pos += R * (FMath::Sin((T - 3.58f) * 70) * 2.3f * Burst) + Up * (FMath::Sin((T - 3.58f) * 93) * 1.1f * Burst);
 		Camera->SetActorLocation(Pos);
-		Camera->SetActorRotation(FQuat::Slerp((Look - Pos).Rotation().Quaternion(), SavedRotation.Quaternion(), Ease(4.15f, 4.75f, T)));
-		Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(62.f, SavedFOV, Ease(4.15f, 4.75f, T)) + Burst * 4.5f);
+		Camera->SetActorRotation(FQuat::Slerp((Look - Pos).Rotation().Quaternion(), SavedRotation.Quaternion(), InkEase(4.15f, 4.75f, T)));
+		Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(62.f, SavedFOV, InkEase(4.15f, 4.75f, T)) + Burst * 4.5f);
 	}
 	SetCloseupVisibility(T >= .38f && T < RevealTime + .05f && FVector::Dist(Camera->GetActorLocation(), Player->GetActorLocation()) < 145);
 	if (FluidStudy && InkFlag(TEXT("QFluidSide")) && T >= 2.67f)
@@ -836,7 +836,7 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 	PostMID->SetVectorParameterValue(TEXT("CoreWorld"), FLinearColor(Core.X, Core.Y, Core.Z, 1));
 	const FVector Eye = Camera->GetActorLocation();
 	PostMID->SetVectorParameterValue(TEXT("CameraWorld"), FLinearColor(Eye.X, Eye.Y, Eye.Z, 1));
-	const float Fall = Ease(.35f, 1.10f, T);
+	const float Fall = InkEase(.35f, 1.10f, T);
 	Petal->SetWorldLocation(
 		Hand + Up * (19 * FMath::Pow(1 - Fall, 1.2f)) + F * (9 * (1 - Fall)) + R * (3 * FMath::Sin(Fall * 9) * (1 - Fall)));
 	Petal->SetWorldRotation(FRotator(40 * (1 - Fall) + 10, 30 * Fall, 22 * FMath::Cos(Fall * 7) * (1 - Fall)));
@@ -844,8 +844,8 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 	Petal->SetVariableMaterial(TEXT("User.QMaterial"), PetalMID);
 	Petal->SetVisibility(T >= .30f && T < 1.5f);
 	Petal->SetDesiredAge(FMath::Max(.03f, T - .3f));
-	PetalMID->SetScalarParameterValue(TEXT("PetalVisibility"), 1 - Ease(1.20f, 1.48f, T));
-	const float Alpha = (1 - Ease(0, .30f, T)) + Ease(4.25f, 4.75f, T);
+	PetalMID->SetScalarParameterValue(TEXT("PetalVisibility"), 1 - InkEase(1.20f, 1.48f, T));
+	const float Alpha = (1 - InkEase(0, .30f, T)) + InkEase(4.25f, 4.75f, T);
 	for (int32 I = 0; I < Widgets.Num(); ++I)
 	{
 		if (Widgets[I])
@@ -853,7 +853,7 @@ void UTGInkAwakeningFX::TickComponent(float Dt, ELevelTick Tick, FActorComponent
 			Widgets[I]->SetRenderOpacity(WidgetOpacity[I] * Alpha);
 		}
 	}
-	SetAwakenTone(Ease(1.25f, 1.50f, T));
+	SetAwakenTone(InkEase(1.25f, 1.50f, T));
 	FlowMID->SetScalarParameterValue(TEXT("Clock"), T);
 	CloudMID->SetScalarParameterValue(TEXT("Clock"), T);
 	if (!FluidStudy)
@@ -965,7 +965,7 @@ FVector UTGInkAwakeningFX::MotePosition(const FInkMote& M, float Time) const
 		const FVector Dir = (Out - C).GetSafeNormal().RotateAngleAxis((M.Seed - .5f) * 50, FVector::UpVector);
 		return C + Dir * (20 + RT * (680 + M.Seed * 430)) + FVector::UpVector * (RT * 80);
 	}
-	const float G = FMath::Pow(Ease(2.72f, 3.46f, Time), 1.35f);
+	const float G = FMath::Pow(InkEase(2.72f, 3.46f, Time), 1.35f);
 	return C + (Out - C).RotateAngleAxis(G * 120, FVector::UpVector) * FMath::Pow(1 - G, .72f);
 }
 
@@ -989,12 +989,12 @@ void UTGInkAwakeningFX::DrawClouds()
 		}
 		const FVector P = M.Position + Right * (FMath::Sin(M.Seed * 57) * 2.f) + Up * (FMath::Cos(M.Seed * 43) * 2.f);
 		const float A = M.Seed * 2 * PI;
-		const float Size = M.Radius * (.055f + M.Seed * .045f) * FMath::Lerp(1.f, .55f, Ease(2.62f, 3.49f, T));
+		const float Size = M.Radius * (.055f + M.Seed * .045f) * FMath::Lerp(1.f, .55f, InkEase(2.62f, 3.49f, T));
 		const FVector X = (Right * FMath::Cos(A) + Up * FMath::Sin(A)) * Size, Y = (-Right * FMath::Sin(A) + Up * FMath::Cos(A)) * Size;
 		const int N = V.Num();
 		V.Append({P - X - Y, P + X - Y, P + X + Y, P - X + Y});
 		UV.Append({FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1)});
-		const float Alpha = .70f * Ease(1.84f, 2.02f, T) * (1 - Ease(.12f, .44f, RT));
+		const float Alpha = .70f * InkEase(1.84f, 2.02f, T) * (1 - InkEase(.12f, .44f, RT));
 		for (int J = 0; J < 4; ++J)
 		{
 			Meta.Add(FVector2D(Alpha, M.Seed));
@@ -1058,7 +1058,7 @@ void UTGInkAwakeningFX::AdvanceInk(float TargetTime, const FVector& Hand)
 				U * (FMath::Sin(Q.Y - T) - FMath::Cos(Q.X * .9f + T * 1.2f));
 			const int ParcelIndex = int(&P - InkParcels.GetData());
 			const float Across = float(ParcelIndex % 48) / 47.f, Layer = float(ParcelIndex / 48) / 31.f;
-			const float G = Ease(2.62f + Layer * .14f, 3.49f, T);
+			const float G = InkEase(2.62f + Layer * .14f, 3.49f, T);
 			const float A = -2.35f + Across * 4.7f + Layer * .35f;
 			const FVector Target = PressureOrigin + R * (FMath::Cos(A) * 8) + U * (FMath::Sin(A) * 11) + F * ((Layer - .5f) * 12);
 			const FVector D = Target - P.Position;
@@ -1090,7 +1090,7 @@ void UTGInkAwakeningFX::DrawFlow()
 		FMath::Lerp(Player->GetMesh()->GetSocketLocation(TEXT("hand_l")), Player->GetMesh()->GetSocketLocation(TEXT("middle_01_l")), .55f);
 	const FVector Hand = HB + (Camera->GetActorLocation() - HB).GetSafeNormal() * 2.6f;
 	const FVector C = PressureOrigin;
-	const float G = Ease(2.70f, 3.49f, T);
+	const float G = InkEase(2.70f, 3.49f, T);
 	const FVector Root = FMath::Lerp(Hand, C, G);
 	auto Quad =
 		[&](FVector A, FVector B, FVector D, FVector E, FVector2D Auv, FVector2D Buv, FVector2D Duv, FVector2D Euv, float Role, float Seed)
@@ -1206,7 +1206,7 @@ void UTGInkAwakeningFX::AdvanceInkDetails(float TargetTime, const FVector& Hand)
 			FInkDetail P;
 			P.Seed = Rand.FRand();
 			P.Birth = T;
-			const float Radius = 4 + 16 * Ease(1.2f, 1.95f, T);
+			const float Radius = 4 + 16 * InkEase(1.2f, 1.95f, T);
 			P.Position = Hand + Rand.VRand() * Rand.FRandRange(.1f, 1.f) * Radius;
 			P.Velocity = FVector::ZeroVector;
 			InkDetails.Add(P);
@@ -1222,11 +1222,11 @@ void UTGInkAwakeningFX::AdvanceInkDetails(float TargetTime, const FVector& Hand)
 						FMath::Sin(D.Z * .11f + T) - FMath::Sin(D.X * .14f - T), FMath::Sin(D.X * .13f + T) - FMath::Sin(D.Y * .12f - T)) *
 				.35f;
 			const FVector Turn = FVector::CrossProduct(F, D);
-			FVector Target = Curl * 55 + Turn * 1.65f + N * 95 * (1 - Ease(25, 175, Radius));
+			FVector Target = Curl * 55 + Turn * 1.65f + N * 95 * (1 - InkEase(25, 175, Radius));
 			float Response = 4;
 			if (T >= 2.72f && T < 3.58f)
 			{
-				const float G = Ease(2.72f, 3.5f, T), V = FMath::Clamp(float(FVector::DotProduct(D, R) / 100), -1.f, 1.f);
+				const float G = InkEase(2.72f, 3.5f, T), V = FMath::Clamp(float(FVector::DotProduct(D, R) / 100), -1.f, 1.f);
 				const FVector Fold = (R * V * 35 + F * FMath::Sin(V * 3.1f) * 15 + U * FMath::Sin(V * 2.5f) * 12) * G;
 				const FVector FD = D - Fold;
 				const float Dist = FMath::Max(float(FD.Size()), 1.f);
@@ -1272,7 +1272,7 @@ void UTGInkAwakeningFX::DrawInkDetails()
 		}
 		const FVector Bend = FVector::CrossProduct(Dir, Across);
 		const float Length = FMath::Clamp(float(P.Velocity.Size()) * .052f, 3.f, 19.f), Width = .65f + P.Seed * 2.1f;
-		const float Alpha = Ease(P.Birth, P.Birth + .12f, T) * (1 - Ease(3.72f, 4.08f, T));
+		const float Alpha = InkEase(P.Birth, P.Birth + .12f, T) * (1 - InkEase(3.72f, 4.08f, T));
 		const int Start = V.Num();
 		for (int J = 0; J <= Segments; ++J)
 		{

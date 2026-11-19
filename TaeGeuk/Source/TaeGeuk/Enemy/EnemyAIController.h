@@ -16,8 +16,6 @@ class TAEGEUK_API AEnemyAIController : public AAIController
 	GENERATED_BODY()
 
 public:
-	virtual void Tick(float DeltaSeconds) override;
-
 	// 공격권 데코레이터와 Keep Distance가 같은 판정을 쓰게 여기 하나로 모은다. 서버 전용.
 	bool CanStartStrike(const AActor* Target) const;
 	bool AcquireStrikeSlot(AActor* Target);
@@ -59,13 +57,6 @@ protected:
 
 private:
 	double NextAggroSwitchTime = 0.0;
-
-	// 타깃이 휘두르기 시작한 순간을 잡으려고 지난 틱의 상태를 기억한다.
-	bool bTargetWasAttacking = false;
-	int32 LastTargetComboIndex = INDEX_NONE;
-
-	// 등 뒤를 잡은 적에게 양보하기 시작한 시각. 음수면 아직 양보한 적이 없다. 판정 함수가 const라 mutable로 둔다.
-	mutable double FlankYieldStartTime = -1.0;
 
 	FTimerHandle HitStunTimer;
 	bool bWarnedMissingStunKey = false;
