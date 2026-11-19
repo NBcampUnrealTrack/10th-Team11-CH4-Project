@@ -235,6 +235,20 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 			UE_LOG(LogTemp, Warning, TEXT("패링 종료!"));
 		}
 	}
+
+	// 반격 가능 시간 관리
+	if (bCounterAttackReady)
+	{
+		CounterAttackRemainingTime -= DeltaTime;
+
+		// 제한 시간이 지나면 반격 기회 종료
+		if (CounterAttackRemainingTime <= 0.f)
+		{
+			CounterAttackRemainingTime = 0.f;
+			bCounterAttackReady = false;
+			bCounterAttackActive = false;
+		}
+	}
 	// 기본 공격 쿨타임 관리
 	//if (BasicAttackCooldownRemainingTime > 0.f)
 	//{
@@ -716,6 +730,10 @@ void ATGPlayerCharacter::OnParrySuccess()
 	// 성공 환급은 한 번만 처리
 	bParrySuccessHandled = true;
 
+	// 패링 성공 후 기본 공격으로 반격 가능
+	bCounterAttackReady = true;
+	CounterAttackRemainingTime = CounterAttackWindow;
+
 	// 패링 성공 시 플레이어에게 강한 경직 및 넉백 적용
 	ApplyHitStun(
 		HeavyHitStunDuration,
@@ -1065,7 +1083,7 @@ bool ATGPlayerCharacter::DamageFinalTarget(AActor* Target)
 		const float Previous = Enemy->GetHealth();
 		const float Damage = GetRandomizedDamage(
 			GetCurrentAttackPower() *
-			NormalDamageMultipliers[EnergyIndex] / 10.0f);
+			NormalDamageMultipliers[EnergyIndex] );
 		UGameplayStatics::ApplyDamage(Enemy, Damage, GetController(), this, nullptr);
 		PlayHitFeedback(Enemy);
 		return Enemy->GetHealth() < Previous;
@@ -1079,7 +1097,7 @@ bool ATGPlayerCharacter::DamageFinalTarget(AActor* Target)
 	const float Previous = BossHealth->GetCurrentHP();
 	const float Damage = GetRandomizedDamage(
 		BossHealth->GetMaxHP() *
-		BossDamageRates[EnergyIndex] / 10.0f);
+		BossDamageRates[EnergyIndex] );
 	UGameplayStatics::ApplyDamage(Target, Damage, GetController(), this, nullptr);
 	PlayHitFeedback(Target);
 	return BossHealth->GetCurrentHP() < Previous;
@@ -1530,6 +1548,30 @@ float ATGPlayerCharacter::TakeDamage(
 		return 0.f;
 	}
 
+	// 패링 중 적의 공격을 받으면 패링 성공
+	if (IsParrying())
+	{
+		AEnemyCharacter* AttackingEnemy = Cast<AEnemyCharacter>(DamageCauser);
+
+		if (!AttackingEnemy && IsValid(EventInstigator))
+		{
+			AttackingEnemy = Cast<AEnemyCharacter>(
+				EventInstigator->GetPawn()
+			);
+		}
+
+		if (IsValid(AttackingEnemy))
+		{
+			// 적에게 피해 없이 경직 적용
+			AttackingEnemy->ApplyParryStagger(GetController(), this);
+
+			// 플레이어 패링 성공 처리
+			OnParrySuccess();
+
+			return 0.f;
+		}
+	}
+
 	// 회피 무적 시간 중 공격을 받으면 저스트 회피 성공
 	if (DodgeInvincibleRemainingTime > 0.f &&
 		(IsValid(DamageCauser) && DamageCauser->IsA<AEnemyCharacter>() ||
@@ -1977,13 +2019,28 @@ void ATGPlayerCharacter::OnFinalAttackMontageEnded(UAnimMontage* Montage, bool b
 // 기본 공격 처리
 void ATGPlayerCharacter::TryBasicAttack()
 {
-	// 사망, 파이널 어택 또는 피격 경직 중에는 공격 불가
 	// 사망, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 공격 불가
-	if (bIsDead || bIsFinalAttacking || HitStunRemainingTime > 0.f ||
+	if (bIsDead || bIsFinalAttacking ||
+		(HitStunRemainingTime > 0.f && !bCounterAttackReady) ||
 		IsAwakeningMontagePlaying()) return;
 	UpdateComboMontage();
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || !BasicAttackMontage || BasicAttackMontages.Num() == 0) return;
+
+	// 패링 성공 후 반격 입력 처리
+	if (bCounterAttackReady)
+	{
+		StartBasicAttack(0);
+
+		if (bIsAttacking)
+		{
+			bCounterAttackReady = false;
+			CounterAttackRemainingTime = 0.f;
+			bCounterAttackActive = true;
+		}
+		return;
+	}
+
 	if (CanDodgeAttack())
 	{
 		LastBasicAttackInputTime = GetWorld()->GetTimeSeconds();
@@ -2255,6 +2312,66 @@ int32 ATGPlayerCharacter::ApplyBasicAttack(float DamageScale)
 	return DamagedActors.Num();
 }
 
+// 반격 전용 원형 공격 판정
+int32 ATGPlayerCharacter::ApplyCounterAttack(float DamageScale)
+{
+	const float CounterAttackRadius = 600.f;
+	const FVector AttackCenter = GetActorLocation();
+
+	TSet<AActor*> DamagedActors;
+
+	// 플레이어 주변 원형 범위의 적 탐색
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* HitActor = *It;
+
+		if (!HitActor || HitActor == this ||
+			FVector::DistSquared(AttackCenter, HitActor->GetActorLocation()) >
+			FMath::Square(CounterAttackRadius))
+		{
+			continue;
+		}
+
+		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(HitActor);
+		UCheonmaHealthComponent* BossHealth =
+			HitActor->FindComponentByClass<UCheonmaHealthComponent>();
+
+		if (Enemy && Enemy->IsDead())
+		{
+			continue;
+		}
+
+		if (!Enemy && (!BossHealth || BossHealth->IsDead() ||
+			BossHealth->IsTransitionPending()))
+		{
+			continue;
+		}
+
+		float Damage = GetCurrentAttackPower() * DamageScale;
+
+		if (bIsAwakened)
+		{
+			Damage *= 1.3f;
+		}
+
+		Damage = GetRandomizedDamage(Damage);
+
+		UGameplayStatics::ApplyDamage(
+			HitActor,
+			Damage,
+			GetController(),
+			this,
+			nullptr
+		);
+
+		DamagedActors.Add(HitActor);
+		PlayHitFeedback(HitActor);
+	}
+
+	AddQi(BasicAttackQiGain * DamagedActors.Num());
+
+	return DamagedActors.Num();
+}
 
 #pragma region MontageAndSFX
 void ATGPlayerCharacter::BuildBasicAttackSections()
@@ -2318,6 +2435,8 @@ FName ATGPlayerCharacter::GetBasicAttackSection() const
 // 기본 공격 몽타주 종료 처리
 void ATGPlayerCharacter::OnBasicAttackEnd(UAnimMontage* Montage, bool bInterrupted)
 {
+	// 반격 몽타주 종료 또는 취소 시 반격 상태 초기화
+	bCounterAttackActive = false;
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (AnimInstance && (AnimInstance->Montage_IsActive(BasicAttackMontage) || GetActiveSpecialAttackMontage())) return;
 
@@ -2404,8 +2523,19 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 			DamageScale = HitNotify->DamagePercent * 0.01f;
 		}
 	}
-	// 타격 사운드 하나 이상 타격 성공시 사운드 재생
-	const int32 bHitCount = ApplyBasicAttack(DamageScale);
+	int32 bHitCount = 0;
+
+	// 반격 공격은 원형 범위 판정 및 피해량 2배 적용
+	if (bCounterAttackActive)
+	{
+		DamageScale *= CounterAttackDamageMultiplier;
+		bHitCount = ApplyCounterAttack(DamageScale);
+		bCounterAttackActive = false;
+	}
+	else
+	{
+		bHitCount = ApplyBasicAttack(DamageScale);
+	}
 
 	if (bHitCount > 0 && BasicAttackEnemyHitShake)
 	{

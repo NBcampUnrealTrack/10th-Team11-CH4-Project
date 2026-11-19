@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -125,6 +125,9 @@ public:
 	virtual void ScaleStats(float HealthScale, float DamageScale);
 
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+	// 패링 성공 시 피해 없이 경직 적용
+	void ApplyParryStagger(AController* EventInstigator, AActor* DamageCauser);
 
 	// 아래는 BT 노드와 컨트롤러가 쓰는 서버 전용 함수다.
 	// 새 공격권을 잡아도 되는 상태인지. 공격·대시 중이거나 재진입 쿨 중이면 false.
