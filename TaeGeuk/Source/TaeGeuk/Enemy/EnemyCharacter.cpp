@@ -1,4 +1,4 @@
-#include "Enemy/EnemyCharacter.h"
+﻿#include "Enemy/EnemyCharacter.h"
 
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -506,6 +506,31 @@ void AEnemyCharacter::HandleDashEnd()
 void AEnemyCharacter::SetMovePace(EEnemyMovePace Pace)
 {
 	GetCharacterMovement()->MaxWalkSpeed = Pace == EEnemyMovePace::Strafe ? Spacing.StrafeSpeed : RunSpeed;
+}
+
+// 패링 성공 시 체력 피해 없이 강제 경직
+void AEnemyCharacter::ApplyParryStagger(
+	AController* EventInstigator,
+	AActor* DamageCauser)
+{
+	if (!HasAuthority() || bDead)
+	{
+		return;
+	}
+
+	// 기존 슈퍼아머와 경직 쿨타임을 이번 패링에 한해 무시
+	const bool bPreviousSuperArmor = bSuperArmorWhileAttacking;
+	const double PreviousStaggerTime = NextStaggerTime;
+
+	bSuperArmorWhileAttacking = false;
+	NextStaggerTime = 0.0;
+
+	// 포이즈를 한 번에 소진해 기존 경직 처리 실행
+	ApplyHitReaction(EventInstigator, DamageCauser, MaxPoise);
+
+	// 기존 설정 복구
+	bSuperArmorWhileAttacking = bPreviousSuperArmor;
+	NextStaggerTime = FMath::Max(NextStaggerTime, PreviousStaggerTime);
 }
 
 float AEnemyCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)

@@ -491,6 +491,21 @@ public:
 	bool bParrySuccessHandled = false;
 	bool bJustDodgeHandled = false;
 
+	// 패링 성공 후 반격 가능 시간
+	float CounterAttackRemainingTime = 0.f;
+
+	// 반격 가능 여부
+	bool bCounterAttackReady = false;
+
+	// 반격 공격 진행 여부
+	bool bCounterAttackActive = false;
+
+	// 반격 가능 지속 시간
+	float CounterAttackWindow = 1.5f;
+
+	// 반격 피해 배율
+	float CounterAttackDamageMultiplier = 2.f;
+
 	// 회피 및 패링 성공 누적 횟수
 	int32 DodgeParrySuccessCount = 0;
 
@@ -527,6 +542,9 @@ public:
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
 	int32 ApplyBasicAttack(float DamageScale = 1.f);
+
+	// 반격 전용 원형 공격 판정
+	int32 ApplyCounterAttack(float DamageScale = 1.f);
 
 	// 기 충전
 	void AddQi(float Amount);
