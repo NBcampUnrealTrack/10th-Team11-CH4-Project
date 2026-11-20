@@ -103,7 +103,7 @@ void UCheonmaSkill::ClearTimers()
 	TimerHandles.Reset();
 }
 
-TArray<AActor*> UCheonmaSkill::ApplyHitInCone(float Radius, float HalfAngleDeg, float Damage, TSubclassOf<UDamageType> DamageTypeClass)
+TArray<AActor*> UCheonmaSkill::ApplyHitInCone(float Radius, float HalfAngleDeg, float Damage, TSubclassOf<UDamageType> DamageTypeClass, float InnerRadius)
 {
 	// 플레이어는 피해를 받는 순간(TakeDamage 안)에 패링을 알려온다. 그 동안만 패링을 받는다.
 	TGuardValue<bool> ResolvingHitGuard(bResolvingHit, true);
@@ -135,6 +135,11 @@ TArray<AActor*> UCheonmaSkill::ApplyHitInCone(float Radius, float HalfAngleDeg, 
 			continue;
 		}
 
+		if (FVector::DistSquared2D(Victim->GetActorLocation(), Origin) < FMath::Square(InnerRadius))
+		{
+			continue;
+		}
+
 		if (HalfAngleDeg < 180.f)
 		{
 			const FVector ToVictim = (Victim->GetActorLocation() - Origin).GetSafeNormal2D();
@@ -154,6 +159,10 @@ TArray<AActor*> UCheonmaSkill::ApplyHitInCone(float Radius, float HalfAngleDeg, 
 		if (HalfAngleDeg >= 180.f)
 		{
 			DrawDebugCircle(World, Origin, Radius, 48, Color, false, 1.f, 0, 3.f, FVector::ForwardVector, FVector::RightVector, false);
+			if (InnerRadius > 0.f)
+			{
+				DrawDebugCircle(World, Origin, InnerRadius, 48, Color, false, 1.f, 0, 3.f, FVector::ForwardVector, FVector::RightVector, false);
+			}
 		}
 		else
 		{

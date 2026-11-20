@@ -46,7 +46,8 @@ protected:
 
 	// 보스 주변 Radius 안, 정면 기준 HalfAngleDeg 안의 플레이어에게 피해를 준다.
 	// HalfAngleDeg가 180 이상이면 전방위. 맞은 액터들을 돌려준다.
-	TArray<AActor*> ApplyHitInCone(float Radius, float HalfAngleDeg, float Damage, TSubclassOf<UDamageType> DamageTypeClass);
+	// InnerRadius보다 가까이 있는 플레이어는 맞지 않는다. 고리 모양 판정에 쓴다.
+	TArray<AActor*> ApplyHitInCone(float Radius, float HalfAngleDeg, float Damage, TSubclassOf<UDamageType> DamageTypeClass, float InnerRadius = 0.f);
 
 	// 판정 도중 패링당했으면 true. 판정 뒤 다음 타격을 예약하기 전에 확인한다.
 	bool IsDeflected() const { return bDeflected; }
