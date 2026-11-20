@@ -75,13 +75,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "Cheonma|Health",
 		meta = (ClampMin = "1.0"))
-	float MaxHP = 1000.0f;
+	float MaxHP = 1500.0f;
 
 	// 2페이즈 시작 HP
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "Cheonma|Health",
 		meta = (ClampMin = "1.0"))
-	float Phase2HP = 1000.0f;
+	float Phase2HP = 1500.0f;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Cheonma|State")
