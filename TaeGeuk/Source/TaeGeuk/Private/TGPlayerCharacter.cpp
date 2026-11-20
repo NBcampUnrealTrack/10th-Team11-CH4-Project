@@ -849,7 +849,7 @@ void ATGPlayerCharacter::Look(const FInputActionValue& Value)
 void ATGPlayerCharacter::DrawSword()
 {
 	// 사망, 공격 중, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+	if (bIsDead || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		return;
@@ -1196,8 +1196,8 @@ void ATGPlayerCharacter::ThrowKunai()
 {
 	UE_LOG(LogTemp, Warning, TEXT("[Kunai] ThrowKunai 진입"));
 
-	// 사망, 공격 중, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 행동 불가
-	if (bIsDead || bIsAttacking || bIsFinalAttacking ||
+	// 사망, 파이널 어택, 피격 경직 또는 각성 몽타주 중에는 행동 불가
+	if (bIsDead || bIsFinalAttacking ||
 		HitStunRemainingTime > 0.f || IsAwakeningMontagePlaying())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Kunai] 상태 제한 - Dead=%d, Attacking=%d, FinalAttack=%d, HitStun=%.2f"),
@@ -1533,6 +1533,12 @@ void ATGPlayerCharacter::OnHealMontageEnded(UAnimMontage* Montage, bool bInterru
 		// 진행 중인 회복 중단
 		bIsHealing = false;
 		HealElapsedTime = 0.f;
+	}
+
+	else
+	{
+		// 몽타주 정상 종료 후 회복 시작
+		BeginHealing();
 	}
 }
 // 플레이어 피해 처리
@@ -2509,13 +2515,6 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		&& AnimInstance->Montage_IsPlaying(FinalAttackMontage))
 	{
 		ApplyFinalAttackDamage();
-		return;
-	}
-
-	
-	if (NotifyName == HealNotify && BranchingPointPayload.SequenceAsset == HealMontage)
-	{
-		BeginHealing();
 		return;
 	}
 
