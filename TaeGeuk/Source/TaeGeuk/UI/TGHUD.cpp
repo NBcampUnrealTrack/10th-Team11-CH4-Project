@@ -601,7 +601,7 @@ void ATGHUD::ShowClearScreen()
 		return;
 	}
 
-	// 한 판의 기록 3칸 x 2줄
+	// 한 판의 기록: 클리어 시간 한 줄
 	const UTGSessionSubsystem* Session = GetSession();
 	const int32 TotalSeconds = Session ? FMath::FloorToInt(Session->GetPlayTimeSeconds()) : 0;
 	const int32 Hours = TotalSeconds / 3600;
@@ -610,25 +610,9 @@ void ATGHUD::ShowClearScreen()
 	const FString Time = Hours > 0
 		? FString::Printf(TEXT("%d:%02d:%02d"), Hours, Minutes, Seconds)
 		: FString::Printf(TEXT("%d:%02d"), Minutes, Seconds);
-	const UTGGameInstance* GameInstance = BoundGameInstance.Get();
 
-	const TArray<FText> Labels = {
-		LOCTEXT("ClearTime", "플레이 시간"),
-		LOCTEXT("ClearKills", "처치한 적"),
-		LOCTEXT("ClearAwake", "각성"),
-		LOCTEXT("ClearDeaths", "사망"),
-		LOCTEXT("ClearLevel", "레벨"),
-		LOCTEXT("ClearSet", "장착 세트")
-	};
-	const FText TimesFormat = LOCTEXT("ClearTimes", "{0}번");
-	const TArray<FText> Values = {
-		FText::FromString(Time),
-		FText::AsNumber(Session ? Session->GetKills() : 0),
-		FText::Format(TimesFormat, FText::AsNumber(Session ? Session->GetAwakenings() : 0)),
-		FText::Format(TimesFormat, FText::AsNumber(Session ? Session->GetDeaths() : 0)),
-		FText::Format(LOCTEXT("ClearLv", "Lv.{0}"), FText::AsNumber(GameInstance ? GameInstance->GetLevel() : 1)),
-		GetSetName()
-	};
+	const TArray<FText> Labels = { LOCTEXT("ClearTime", "클리어 시간") };
+	const TArray<FText> Values = { FText::FromString(Time) };
 	if (!VictoryWidget)
 	{
 		MenuWidget->ShowClear(Labels, Values);

@@ -16,9 +16,9 @@ namespace TGVolume
 	// 게임 사용자 설정 파일에 저장
 	const TCHAR* Section = TEXT("TaeGeuk.Audio");
 	const TCHAR* Keys[] = { TEXT("Master"), TEXT("Effects"), TEXT("Music"), TEXT("Ambience") };
-	const TCHAR* MixPath = TEXT("/Game/Taegeuk/Audio/Settings/SMix_Volume.SMix_Volume");
-	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Music.SC_Music");
-	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Ambience.SC_Ambience");
+	const TCHAR* MixPath = TEXT("/Game/Taegeuk/Audio/Settings/MIX_Volume.MIX_Volume");
+	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SCL_Music.SCL_Music");
+	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SCL_Ambience.SCL_Ambience");
 }
 
 namespace TGScreen
@@ -68,6 +68,11 @@ void UTGSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 float UTGSessionSubsystem::GetPlayTimeSeconds() const
 {
 	return static_cast<float>(FPlatformTime::Seconds() - StartSeconds);
+}
+
+void UTGSessionSubsystem::RestartPlayClock()
+{
+	StartSeconds = FPlatformTime::Seconds();
 }
 
 void UTGSessionSubsystem::AddKill()

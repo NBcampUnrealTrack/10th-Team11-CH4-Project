@@ -1,6 +1,13 @@
 ﻿#include "UI/TGSoundSubsystem.h"
 #include "CheonmaHealthComponent.h"
 #include "Enemy/EnemyCharacter.h"
+#include "Enemy/Caster/EnemyCasterCharacter.h"
+#include "Enemy/Charger/EnemyChargerCharacter.h"
+#include "Enemy/MidBoss/MidBossCharacter.h"
+#include "Enemy/Ranged/EnemyRangedCharacter.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Sound/SoundAttenuation.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
@@ -23,8 +30,8 @@ namespace TGSound
 {
 	// 사운드 주소
 	const TCHAR* AudioRoot = TEXT("/Game/Taegeuk/Audio");
-	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Music.SC_Music");
-	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SC_Ambience.SC_Ambience");
+	const TCHAR* MusicClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SCL_Music.SCL_Music");
+	const TCHAR* AmbienceClassPath = TEXT("/Game/Taegeuk/Audio/Settings/SCL_Ambience.SCL_Ambience");
 
 	// 서브시스템이 트는 소리 (Count 0 = 번호 없는 한 개, N = _01~_N 변형, DebounceSeconds 안에 다시 부르면 건너뜀)
 	struct FCueDef
@@ -60,7 +67,7 @@ namespace TGSound
 		{ TEXT("UI"), TEXT("SW_UI_Clear"), 0, 0.f },
 		{ TEXT("Enemy"), TEXT("SW_Enemy_Die"), 3, 0.f },
 		{ TEXT("Boss"), TEXT("SW_Boss_Die"), 0, 0.f },
-		{ TEXT("Boss"), TEXT("SW_Boss_Gyoju_Phase2"), 0, 0.f },
+		{ TEXT("Boss"), TEXT("SW_Boss_Cheonma_Phase2"), 0, 0.f },
 		{ TEXT("Player/Combat"), TEXT("SW_Sword_HitFlesh"), 4, 0.04f },
 		{ TEXT("Player/Combat"), TEXT("SW_Sword_HitHeavy"), 3, 0.06f },
 	};
@@ -76,11 +83,11 @@ namespace TGSound
 	};
 	const FRegionDef RegionDefs[] = {
 		{ nullptr, 0.f, nullptr, 0.f },
-		{ TEXT("SW_BGM_Village"), -6.237737f, TEXT("SW_AMB_Village"), -1.f },
-		{ TEXT("SW_BGM_Field"), -2.601732f, TEXT("SW_AMB_Field"), -1.f },
-		{ TEXT("SW_BGM_Boss_Hobeop"), -5.549108f, TEXT("SW_AMB_Field"), -2.f },
-		{ TEXT("SW_BGM_Boss_Gyoju1"), -4.046916f, TEXT("SW_AMB_BossRoom"), -2.f },
-		{ TEXT("SW_BGM_Boss_Gyoju2"), -6.044582f, TEXT("SW_AMB_BossRoom"), -2.f },
+		{ TEXT("SW_BGM_Village"), -6.237737f, TEXT("SW_Ambience_Village"), -1.f },
+		{ TEXT("SW_BGM_Field"), -2.601732f, TEXT("SW_Ambience_Field"), -1.f },
+		{ TEXT("SW_BGM_Boss_Hobeop"), -5.549108f, TEXT("SW_Ambience_Field"), -2.f },
+		{ TEXT("SW_BGM_Boss_Cheonma_Phase1"), -4.046916f, TEXT("SW_Ambience_Cheonma"), -2.f },
+		{ TEXT("SW_BGM_Boss_Cheonma_Phase2"), -6.044582f, TEXT("SW_Ambience_Cheonma"), -2.f },
 	};
 	static_assert(UE_ARRAY_COUNT(RegionDefs) == static_cast<int32>(ETGSoundRegion::Gyoju2) + 1, "RegionDefs와 ETGSoundRegion 순서를 맞출 것");
 
@@ -121,6 +128,43 @@ namespace TGSound
 	constexpr float BossCombatRange = 5000.f;
 	// 천마 사망 뒤 BGM 끄는 시간
 	constexpr float BossMusicFadeSeconds = 2.2f;
+	// 2페이즈 전환 효과음을 천마강기 폭발에 맞춤: 강기 몽타주 이름, 폭발 시각, 효과음 안의 타격 위치
+	// 폭발 시각은 BTT_CheonmaGanggi의 ExplosionTime과 같게 둠
+	const TCHAR* GanggiMontageKey = TEXT("Ganggi");
+	constexpr float GanggiExplosionSeconds = 8.9f;
+	constexpr float Phase2ImpactHitSeconds = 0.13f;
+
+	const TCHAR* VoiceAttenuationPath = TEXT("/Game/Taegeuk/Audio/Settings/ATT_Combat.ATT_Combat");
+	constexpr int32 VoiceMaxVariants = 9;
+	// 같은 보스의 스킬 보이스 사이 최소 간격, 졸개 쓰러짐 보이스는 이 시간 안에 이 수까지만
+	constexpr double BossVoiceGapSeconds = 1.5;
+	constexpr double DeathVoiceWindowSeconds = 0.5;
+	constexpr int32 DeathVoiceMax = 3;
+	// 쓰러짐 보이스 대신 쓰러짐 효과음(SW_Enemy_Die · SW_Boss_Die)을 낼지 여부
+	constexpr bool bLegacyDeathSounds = false;
+
+	// 보스 몽타주 이름에 이 글자가 있으면 그 스킬 보이스를 틂, 위에서부터 처음 맞는 것을 씀
+	struct FVoiceMontageKey
+	{
+		const TCHAR* Speaker;
+		const TCHAR* Key;
+		const TCHAR* Event;
+	};
+	const FVoiceMontageKey VoiceMontageKeys[] = {
+		{ TEXT("Cheonma"), TEXT("Gunrimbo"), TEXT("Gunrimbo") },
+		{ TEXT("Cheonma"), TEXT("Sincheon"), TEXT("Sincheon") },
+		{ TEXT("Cheonma"), TEXT("Heupgigong"), TEXT("Heupgigong") },
+		{ TEXT("Cheonma"), TEXT("Absorb"), TEXT("Heupgigong") },
+		{ TEXT("Cheonma"), TEXT("Ganggi"), TEXT("Ganggi") },
+		{ TEXT("Cheonma"), TEXT("DeathBeam"), TEXT("DeathBeam") },
+		{ TEXT("Cheonma"), TEXT("Singong"), TEXT("Singong") },
+		{ TEXT("Cheonma"), TEXT("Jang"), TEXT("Jang") },
+		{ TEXT("Cheonma"), TEXT("Geom"), TEXT("Geom") },
+		{ TEXT("Hobeop"), TEXT("SpinSlash"), TEXT("Sweep") },
+		{ TEXT("Hobeop"), TEXT("TripleSlash"), TEXT("Combo") },
+		{ TEXT("Hobeop"), TEXT("DashSlash"), TEXT("Lunge") },
+		{ TEXT("Hobeop"), TEXT("Summon"), TEXT("Summon") },
+	};
 
 	// 발소리: 흙 · 돌 · 나무는 걷기 · 달리기 공용, 눈은 따로 (음량은 에셋에서 정함)
 	struct FStepSetDef
@@ -139,8 +183,8 @@ namespace TGSound
 		StepSetCount
 	};
 	const FStepSetDef StepSetDefs[] = {
-		{ TEXT("SW_Body_Step"), 1, 4 },
-		{ TEXT("SW_Body_Step"), 5, 4 },
+		{ TEXT("SW_Body_Step_Dirt"), 1, 4 },
+		{ TEXT("SW_Body_Step_Stone"), 1, 4 },
 		{ TEXT("SW_Body_Step_Wood"), 1, 4 },
 		{ TEXT("SW_Body_Step_Snow_Walk"), 1, 5 },
 		{ TEXT("SW_Body_Step_Snow_Run"), 1, 5 },
@@ -925,17 +969,25 @@ void UTGSoundSubsystem::ScanWorld()
 			const int32* WasPhase = CheonmaPhase.Find(Cheonma);
 			if (WasDead && !*WasDead && bDead)
 			{
-				PlayCueAtLocation(ETGSoundCue::BossDie, Pawn->GetActorLocation());
+				if (TGSound::bLegacyDeathSounds)
+				{
+					PlayCueAtLocation(ETGSoundCue::BossDie, Pawn->GetActorLocation());
+				}
+				PlayVoice(TEXT("Cheonma"), TEXT("Death"), Pawn);
 				StopMusic(TGSound::BossMusicFadeSeconds);
 			}
 			else if (WasPhase && *WasPhase < 2 && Phase >= 2 && !bDead)
 			{
-				PlayCue(ETGSoundCue::BossPhase2);
-				RequestDuck(ETGDuckEvent::PhaseChange);
-				if (Region == ETGSoundRegion::Gyoju1)
+				// 강기 폭발 때 이미 냈으면 넘어가고, 강기 없이 2페이즈가 되면 여기서 냄
+				if (CheonmaGanggiImpact.Remove(Cheonma) == 0)
 				{
-					SetRegion(ETGSoundRegion::Gyoju2);
+					PlayPhase2Transition(TEXT("2페이즈가 됨"));
 				}
+			}
+			// 스킬 보이스: 살아 있는 동안 새로 시작한 몽타주를 살핌
+			if (!bDead)
+			{
+				CheckBossVoice(Pawn, TEXT("Cheonma"));
 			}
 			CheonmaDead.Add(Cheonma, bDead);
 			CheonmaPhase.Add(Cheonma, Phase);
@@ -950,12 +1002,23 @@ void UTGSoundSubsystem::ScanWorld()
 		if (AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(Pawn))
 		{
 			const bool bDead = Enemy->IsDead();
+			const FName Speaker = GetVoiceSpeaker(Enemy);
 			if (const bool* WasDead = EnemyDead.Find(Enemy))
 			{
 				if (!*WasDead && bDead)
 				{
-					PlayCueAtLocation(ETGSoundCue::EnemyDie, Enemy->GetActorLocation());
+					if (TGSound::bLegacyDeathSounds)
+					{
+						PlayCueAtLocation(ETGSoundCue::EnemyDie, Enemy->GetActorLocation());
+					}
+					// 쓰러짐 보이스: 호법 · 교도 · 투척병 · 돌격병 · 술사
+					PlayVoice(Speaker, TEXT("Death"), Enemy);
 				}
+			}
+			// 호법 스킬 보이스
+			if (!bDead && Speaker == TEXT("Hobeop"))
+			{
+				CheckBossVoice(Enemy, Speaker);
 			}
 			EnemyDead.Add(Enemy, bDead);
 			if (!bDead && DistanceSquared < FMath::Square(TGSound::FieldCombatRange))
@@ -987,6 +1050,20 @@ void UTGSoundSubsystem::ScanWorld()
 			It.RemoveCurrent();
 		}
 	}
+	for (auto It = BossMontageIds.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = CheonmaGanggiImpact.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 	// 전투 중 배경음 낮춤
 	const bool bAlive = PlayerPawn && !bPlayerDead;
@@ -994,6 +1071,202 @@ void UTGSoundSubsystem::ScanWorld()
 	SetDuckState(ETGDuckEvent::BossCombat, bAlive && bNearBoss);
 	SetDuckState(ETGDuckEvent::FieldCombat, bAlive && bNearEnemy && !bNearBoss && !bVillage);
 	SetDuckState(ETGDuckEvent::VillagePractice, bAlive && bNearEnemy && !bNearBoss && bVillage);
+}
+
+FName UTGSoundSubsystem::GetVoiceSpeaker(const APawn* Pawn)
+{
+	if (!Pawn)
+	{
+		return NAME_None;
+	}
+	if (Pawn->FindComponentByClass<UCheonmaHealthComponent>())
+	{
+		return TEXT("Cheonma");
+	}
+	if (Pawn->IsA<AMidBossCharacter>())
+	{
+		return TEXT("Hobeop");
+	}
+	if (Pawn->IsA<AEnemyChargerCharacter>())
+	{
+		return TEXT("Charger");
+	}
+	if (Pawn->IsA<AEnemyCasterCharacter>())
+	{
+		return TEXT("Caster");
+	}
+	if (Pawn->IsA<AEnemyRangedCharacter>())
+	{
+		return TEXT("Thrower");
+	}
+	if (Pawn->IsA<AEnemyCharacter>())
+	{
+		// 연습 마당 허수아비 · 시험용 적은 보이스 없음
+		const FString ClassName = Pawn->GetClass()->GetName();
+		if (ClassName.Contains(TEXT("Practice")) || ClassName.Contains(TEXT("Dummy")) || ClassName.Contains(TEXT("Test")))
+		{
+			return NAME_None;
+		}
+		return TEXT("Minion");
+	}
+	return NAME_None;
+}
+
+void UTGSoundSubsystem::PlayVoice(FName Speaker, FName Event, AActor* Source)
+{
+	if (!CanPlayAudio() || Speaker.IsNone() || Event.IsNone() || !Source)
+	{
+		return;
+	}
+	// 처음 쓰는 순간이면 이름 규칙으로 변형을 불러 둠
+	auto LoadSet = [this](const FString& SpeakerName, const FString& EventName) -> FTGCueVariants&
+	{
+		const FName Key(*FString::Printf(TEXT("%s_%s"), *SpeakerName, *EventName));
+		if (FTGCueVariants* Found = VoiceSets.Find(Key))
+		{
+			return *Found;
+		}
+		FTGCueVariants& Loaded = VoiceSets.Add(Key);
+		for (int32 Index = 1; Index <= TGSound::VoiceMaxVariants; ++Index)
+		{
+			const FString Name = FString::Printf(TEXT("SW_VO_%s_%s_%02d"), *SpeakerName, *EventName, Index);
+			const FString Path = FString::Printf(TEXT("/Game/Taegeuk/Audio/Voice/%s/%s.%s"), *SpeakerName, *Name, *Name);
+			if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				Loaded.Sounds.Add(Sound);
+			}
+		}
+		return Loaded;
+	};
+	const bool bBoss = Speaker == TEXT("Cheonma") || Speaker == TEXT("Hobeop");
+	const bool bDeath = Event == TEXT("Death");
+	const FString EventName = Event.ToString();
+	FTGCueVariants* Set = &LoadSet(Speaker.ToString(), EventName);
+	// 졸개 쓰러짐은 캐릭터별 파일이 없으면 공용(Mob) 쓰러짐 보이스를 씀
+	if (Set->Sounds.Num() == 0 && bDeath && !bBoss)
+	{
+		Set = &LoadSet(TEXT("Mob"), EventName);
+	}
+	if (Set->Sounds.Num() == 0)
+	{
+		return;
+	}
+
+	const double Time = Now();
+	if (Event == TEXT("Death"))
+	{
+		// 졸개가 한꺼번에 쓰러지면 몇 개만 내고 보스는 항상 냄
+		if (!bBoss)
+		{
+			RecentDeathVoices.RemoveAll([Time](double Played) { return Time - Played > TGSound::DeathVoiceWindowSeconds; });
+			if (RecentDeathVoices.Num() >= TGSound::DeathVoiceMax)
+			{
+				return;
+			}
+			RecentDeathVoices.Add(Time);
+		}
+	}
+	else if (const double* Last = LastVoiceTime.Find(Speaker); Last && Time - *Last < TGSound::BossVoiceGapSeconds)
+	{
+		// 스킬 보이스가 바로 앞 보이스와 겹치지 않게
+		return;
+	}
+
+	USoundBase* Sound = PickFrom(*Set);
+	if (!Sound)
+	{
+		return;
+	}
+	LastVoiceTime.Add(Speaker, Time);
+	Set->LastPlayTime = Time;
+	if (!VoiceAttenuation)
+	{
+		VoiceAttenuation = LoadObject<USoundAttenuation>(nullptr, TGSound::VoiceAttenuationPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	// 말하는 캐릭터에 붙여 틂
+	UGameplayStatics::SpawnSoundAttached(Sound, Source->GetRootComponent(), NAME_None, FVector::ZeroVector,
+		EAttachLocation::KeepRelativeOffset, false, 1.f, 1.f, 0.f, VoiceAttenuation);
+	UE_LOG(LogTGSound, Log, TEXT("보이스: %s (%s)"), *Sound->GetName(), *Source->GetName());
+}
+
+void UTGSoundSubsystem::CheckBossVoice(APawn* Pawn, FName Speaker)
+{
+	const ACharacter* Character = Cast<ACharacter>(Pawn);
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance)
+	{
+		return;
+	}
+	UAnimMontage* Montage = AnimInstance->GetCurrentActiveMontage();
+	const FAnimMontageInstance* Instance = Montage ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+	const int32 InstanceId = Instance ? Instance->GetInstanceID() : INDEX_NONE;
+	int32& LastId = BossMontageIds.FindOrAdd(Pawn, INDEX_NONE);
+	if (InstanceId == LastId)
+	{
+		return;
+	}
+	LastId = InstanceId;
+	if (!Montage)
+	{
+		return;
+	}
+	const FString MontageName = Montage->GetName();
+	if (Speaker == TEXT("Cheonma") && Instance && MontageName.Contains(TGSound::GanggiMontageKey))
+	{
+		ScheduleGanggiImpact(Pawn, *Instance);
+	}
+	for (const TGSound::FVoiceMontageKey& Entry : TGSound::VoiceMontageKeys)
+	{
+		if (Speaker == Entry.Speaker && MontageName.Contains(Entry.Key))
+		{
+			PlayVoice(Speaker, Entry.Event, Pawn);
+			return;
+		}
+	}
+}
+
+void UTGSoundSubsystem::ScheduleGanggiImpact(APawn* Pawn, const FAnimMontageInstance& Instance)
+{
+	UWorld* World = GetWorld();
+	UCheonmaHealthComponent* Cheonma = Pawn ? Pawn->FindComponentByClass<UCheonmaHealthComponent>() : nullptr;
+	if (!World || !Cheonma || Cheonma->GetCurrentPhase() >= 2)
+	{
+		return;
+	}
+	// 스캔 사이에 흐른 만큼 빼서 효과음의 타격이 강기 폭발과 같은 때 오게 함
+	const float PlayRate = FMath::Max(0.01f, FMath::Abs(Instance.GetPlayRate()));
+	const float Elapsed = Instance.GetPosition() / PlayRate;
+	const float Delay = FMath::Max(0.01f, TGSound::GanggiExplosionSeconds - TGSound::Phase2ImpactHitSeconds - Elapsed);
+	UAnimMontage* Montage = Instance.Montage;
+	TWeakObjectPtr<APawn> WeakPawn = Pawn;
+	TWeakObjectPtr<UCheonmaHealthComponent> WeakCheonma = Cheonma;
+	TWeakObjectPtr<UAnimMontage> WeakMontage = Montage;
+	World->GetTimerManager().SetTimer(GanggiImpactTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPawn, WeakCheonma, WeakMontage]()
+	{
+		// 강기가 도중에 끊겼으면 내지 않고 2페이즈가 될 때 냄
+		const ACharacter* Character = Cast<ACharacter>(WeakPawn.Get());
+		UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		UCheonmaHealthComponent* Health = WeakCheonma.Get();
+		if (!AnimInstance || !Health || Health->IsDead() || Health->GetCurrentPhase() >= 2
+			|| !WeakMontage.IsValid() || !AnimInstance->Montage_IsPlaying(WeakMontage.Get()))
+		{
+			return;
+		}
+		CheonmaGanggiImpact.Add(Health);
+		PlayPhase2Transition(TEXT("강기 폭발에 맞춤"));
+	}), Delay, false);
+	UE_LOG(LogTGSound, Log, TEXT("강기 시작: %.2f초 뒤 전환 효과음 (몽타주 %.2f초)"), Delay, Instance.GetPosition());
+}
+
+void UTGSoundSubsystem::PlayPhase2Transition(const TCHAR* Reason)
+{
+	UE_LOG(LogTGSound, Log, TEXT("2페이즈 전환 효과음: %s"), Reason);
+	PlayCue(ETGSoundCue::BossPhase2);
+	RequestDuck(ETGDuckEvent::PhaseChange);
+	if (Region == ETGSoundRegion::Gyoju1)
+	{
+		SetRegion(ETGSoundRegion::Gyoju2);
+	}
 }
 
 bool UTGSoundSubsystem::CanPlayAudio() const

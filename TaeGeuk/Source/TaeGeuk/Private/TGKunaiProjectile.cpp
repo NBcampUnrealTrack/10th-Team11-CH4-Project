@@ -91,9 +91,11 @@ void ATGKunaiProjectile::OnKunaiHit(
 
 	// 적 또는 보스에게 피해 적용
 	bool bHitTarget = ApplyKunaiDamage(OtherActor);
-	if (KunaiHitSound)
+	// 벽 · 바닥에 맞을 때도 적중과 같은 음량 · 피치로 틂
+	// 적에게 맞으면 ApplyKunaiDamage 안에서 이미 틀었으므로 다시 틀지 않음
+	if (!bHitTarget)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, KunaiHitSound, GetActorLocation());
+		PlayKunaiHitSound();
 	}
 	// 맵 오브젝트에 충돌하거나 일반 쿠나이가 적중하면 소멸
 	if (!bHitTarget || !bCanPierce)

@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI|Session")
 	float GetPlayTimeSeconds() const;
 
+	/** 플레이 시간을 지금부터 다시 셈. 클리어 시간에서 프롤로그를 뺄 때 씀 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Session")
+	void RestartPlayClock();
+
 	/** 적 처치 하나 더함 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Session")
 	void AddKill();

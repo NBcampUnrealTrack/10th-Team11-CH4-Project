@@ -36,7 +36,6 @@ struct FInkPigmentFlake
  * UTGCombatFXSubsystem이 플레이어에 붙이고, Q 쿨타임이 시작되면 재생함
  */
 UCLASS(ClassGroup = Effects, meta = (BlueprintSpawnableComponent))
-
 class TAEGEUK_API UTGQCombatFX : public UActorComponent
 {
 	GENERATED_BODY()

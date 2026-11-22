@@ -1,5 +1,6 @@
 #include "CombatFX/TGCombatFXSubsystem.h"
 
+#include "CombatFX/TGBasicAttackFX.h"
 #include "CombatFX/TGFinalAttackFX.h"
 #include "CombatFX/TGInkAwakeningFX.h"
 #include "CombatFX/TGQCombatFX.h"
@@ -52,5 +53,11 @@ void UTGCombatFXSubsystem::AttachTo(ATGPlayerCharacter* Player)
 	{
 		UTGFinalAttackFX* FinalFX = NewObject<UTGFinalAttackFX>(Player, TEXT("TG_FinalAttackFX"));
 		FinalFX->RegisterComponent();
+	}
+	// 평타 · 각성 평타: 칼 궤적 · 적중 먹 · 역경직 · 타수별 소리
+	if (!Player->FindComponentByClass<UTGBasicAttackFX>())
+	{
+		UTGBasicAttackFX* BasicFX = NewObject<UTGBasicAttackFX>(Player, TEXT("TG_BasicAttackFX"));
+		BasicFX->RegisterComponent();
 	}
 }

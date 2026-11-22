@@ -52,7 +52,7 @@ protected:
 
 	/** 게임 시작 때 프롤로그를 보여 줄지 여부 */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")
-	bool bPlayPrologue = false;
+	bool bPlayPrologue = true;
 
 	/** 띄울 프롤로그 (비우면 UTGPrologueWidget) */
 	UPROPERTY(EditDefaultsOnly, Category = "UI|MainMenu")

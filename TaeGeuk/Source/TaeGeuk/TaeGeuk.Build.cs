@@ -39,6 +39,7 @@ public class TaeGeuk : ModuleRules
 			"RenderCore",
 			// 전투 연출(CombatFX: Q 발도 · R 각성 · 각성 파이널)
 			"ProceduralMeshComponent",
+			"TGInkSlash",
 			"AnimGraphRuntime",
 			"RHI",
 		});

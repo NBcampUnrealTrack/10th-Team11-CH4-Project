@@ -62,7 +62,6 @@ struct FFinalGroundPass
  * 확정한 연출 설정은 멤버 기본값으로 둠
  */
 UCLASS(ClassGroup = Effects, meta = (BlueprintSpawnableComponent))
-
 class TAEGEUK_API UTGFinalAttackFX : public UActorComponent
 {
 	GENERATED_BODY()

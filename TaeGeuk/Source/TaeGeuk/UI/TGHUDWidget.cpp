@@ -28,12 +28,6 @@ namespace TGHUD
 	const TCHAR* InkHex = TEXT("15120F");
 	const TCHAR* Ink2Hex = TEXT("3B352D");
 
-	// 평소 글자의 밝은 테두리색
-	FLinearColor EdgeLight()
-	{
-		return Hex(TEXT("F1EADB"), 0.35f);
-	}
-
 	// 각성 중 글자의 어두운 테두리색
 	FLinearColor EdgeDark()
 	{
@@ -45,6 +39,26 @@ namespace TGHUD
 	{
 		return Hex(TEXT("000000"), 0.4f);
 	}
+
+	// 평소 글자색: 한지색 주 글자 · 보조 글자, 먹 테두리 · 그림자와 함께 씀
+	const TCHAR* PaperHex = TEXT("F1EADB");
+	const TCHAR* Paper2Hex = TEXT("D6CBB4");
+
+	// 평소 체력 · 스태미나 막대색: 옅은 먹
+	const TCHAR* LightInkHex = TEXT("8C867C");
+
+	FLinearColor EdgeInk()
+	{
+		return Hex(TEXT("0B0907"), 0.85f);
+	}
+
+	FLinearColor ShadowInk()
+	{
+		return Hex(TEXT("000000"), 0.55f);
+	}
+
+	// 글자 뒤 받침의 먹 번짐 진하기, 각성 중엔 숨음
+	constexpr float MistInkOpacity = 0.4f;
 
 	void Show(UWidget* Widget, bool bShow)
 	{
@@ -134,6 +148,8 @@ void UTGHUDWidget::NativeConstruct()
 	Log0->SetText(FText::GetEmpty());
 	Log1->SetText(FText::GetEmpty());
 	Log2->SetText(FText::GetEmpty());
+	// 기록이 없으면 받침도 숨김
+	TGHUD::Show(MistLogs, false);
 	SetSkillCooldown(0, 0.f, 1.f);
 	SetSkillCooldown(1, 0.f, 1.f);
 }
@@ -183,7 +199,7 @@ void UTGHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 		Time = FMath::Max(Time - InDeltaTime, 0.f);
 		const float Amount = FMath::Square(Time / Seconds);
-		const FLinearColor Base = bQuestAwakeTone ? FLinearColor::White : FLinearColor(FColor::FromHex(TGHUD::InkHex));
+		const FLinearColor Base = bQuestAwakeTone ? FLinearColor::White : TGHUD::Hex(TGHUD::PaperHex);
 		Text->SetColorAndOpacity(FSlateColor(FMath::Lerp(Base, FLinearColor(0.659f, 0.196f, 0.165f), Amount)));
 		Text->SetRenderTransformPivot(FVector2D(0.f, 0.5f));
 		Text->SetRenderScale(FVector2D(1.f + 0.14f * Amount));
@@ -226,6 +242,26 @@ void UTGHUDWidget::EnsureInit()
 	MidECool = ECool->GetDynamicMaterial();
 	MidMinimap = Minimap->GetDynamicMaterial();
 	MidBoss = BossFill->GetDynamicMaterial();
+
+	// 체력 · 스태미나 막대는 어두운 바닥에서도 깎인 부분이 보이게 평소엔 옅은 먹으로 칠하고, 각성 때는 머티리얼의 흰색을 씀
+	// 머티리얼이 sRGB 값으로 계산하므로 선형으로 바꾸지 않은 값을 넣음
+	for (UMaterialInstanceDynamic* Mid : { MidHP.Get(), MidST.Get() })
+	{
+		if (Mid)
+		{
+			Mid->SetVectorParameterValue(TEXT("ColorNormal"), FColor::FromHex(TGHUD::LightInkHex).ReinterpretAsLinear());
+		}
+	}
+
+	// 글자 뒤 받침을 옅은 먹 번짐으로 칠함. 공용 머티리얼 인스턴스는 그대로 두고 이 HUD에서만 바꿈
+	for (UImage* Mist : { MistTL.Get(), MistBC.Get(), MistLogs.Get(), MistR.Get(), MistBoss.Get() })
+	{
+		if (UMaterialInstanceDynamic* Mid = Mist ? Mist->GetDynamicMaterial() : nullptr)
+		{
+			Mid->SetVectorParameterValue(TEXT("FlatNormal"), TGHUD::Hex(TGHUD::InkHex));
+			Mid->SetScalarParameterValue(TEXT("Opacity"), TGHUD::MistInkOpacity);
+		}
+	}
 
 	// MinimapMarkers 안의 이미지를 레이더 점으로 사용
 	MarkerPool.Reset();
@@ -300,7 +336,7 @@ void UTGHUDWidget::ApplySkillLocks()
 	if (ELockText && bLocked)
 	{
 		ELockText->SetText(FText::Format(ESkillLockedText, FText::AsNumber(UnlockLevel)));
-		TGHUD::Tone(ELockText, TGHUD::Hex(TGHUD::Ink2Hex), TGHUD::EdgeLight(), 2);
+		TGHUD::Tone(ELockText, TGHUD::Hex(TGHUD::Paper2Hex), TGHUD::EdgeInk(), 1, TGHUD::ShadowInk());
 	}
 }
 
@@ -605,6 +641,7 @@ void UTGHUDWidget::PushLog(const FText& Line)
 	Log2->SetText(Log1->GetText());
 	Log1->SetText(Log0->GetText());
 	Log0->SetText(Line);
+	TGHUD::Show(MistLogs, !Line.IsEmpty() || !Log1->GetText().IsEmpty());
 }
 
 void UTGHUDWidget::ApplyQi()
@@ -647,6 +684,7 @@ void UTGHUDWidget::ApplyQi()
 
 	// 구슬 아래 문구
 	TGHUD::Show(OrbText, bAwake || bReady || !bUnlocked);
+	TGHUD::Show(MistR, bAwake || bReady || !bUnlocked);
 	if (bAwake)
 	{
 		OrbText->SetText(AwakeText);
@@ -655,12 +693,12 @@ void UTGHUDWidget::ApplyQi()
 	else if (bReady)
 	{
 		OrbText->SetText(ReadyText);
-		TGHUD::Tone(OrbText, TGHUD::Hex(TGHUD::InkHex), TGHUD::EdgeLight(), 2);
+		TGHUD::Tone(OrbText, TGHUD::Hex(TGHUD::PaperHex), TGHUD::EdgeInk(), 1, TGHUD::ShadowInk());
 	}
 	else
 	{
 		OrbText->SetText(LockedText);
-		TGHUD::Tone(OrbText, TGHUD::Hex(TGHUD::Ink2Hex), TGHUD::EdgeLight(), 2);
+		TGHUD::Tone(OrbText, TGHUD::Hex(TGHUD::Paper2Hex), TGHUD::EdgeInk(), 1, TGHUD::ShadowInk());
 	}
 }
 
@@ -676,18 +714,18 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 	};
 	// 글자별 평소색과 각성색
 	const FTextTone Tones[] = {
-		{ ZoneText.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ QuestTitle.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ BossName.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ LvLabel.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ LvValue.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ Log0.Get(), TGHUD::InkHex, TEXT("FFFFFF"), 1.f },
-		{ QuestProgress.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 1.f },
-		{ BossPhase.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 1.f },
-		{ Log1.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.75f },
-		{ Log2.Get(), TGHUD::Ink2Hex, TEXT("D4D4D4"), 0.55f },
+		{ ZoneText.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ QuestTitle.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ QuestProgress.Get(), TGHUD::PaperHex, TEXT("D4D4D4"), 1.f },
+		{ BossName.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ LvLabel.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ LvValue.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ Log0.Get(), TGHUD::PaperHex, TEXT("FFFFFF"), 1.f },
+		{ BossPhase.Get(), TGHUD::Paper2Hex, TEXT("D4D4D4"), 1.f },
+		{ Log1.Get(), TGHUD::Paper2Hex, TEXT("D4D4D4"), 0.75f },
+		{ Log2.Get(), TGHUD::Paper2Hex, TEXT("D4D4D4"), 0.55f },
 	};
-	// 평소엔 종이빛 테두리 2px, 각성 중엔 어두운 테두리 1px + 그림자
+	// 평소엔 먹 테두리 1px과 그림자, 각성 중엔 어두운 테두리 1px과 그림자
 	for (const FTextTone& Entry : Tones)
 	{
 		const FLinearColor Fill = TGHUD::Hex(bAwakeTone ? Entry.Awake : Entry.Normal, Entry.Alpha);
@@ -697,21 +735,12 @@ void UTGHUDWidget::ApplyTone(bool bAwakeTone)
 		}
 		else
 		{
-			TGHUD::Tone(Entry.Text, Fill, TGHUD::EdgeLight(), 2);
+			TGHUD::Tone(Entry.Text, Fill, TGHUD::EdgeInk(), 1, TGHUD::ShadowInk());
 		}
 	}
-
-	// 퀘스트 칸은 안개가 옅은 곳(어두운 땅·밝은 하늘)에서도 읽히게 진행 줄도 진한 먹으로, 종이빛 테두리는 진하게 함
 	bQuestAwakeTone = bAwakeTone;
-	if (!bAwakeTone)
-	{
-		for (UTextBlock* Text : { ZoneText.Get(), QuestTitle.Get(), QuestProgress.Get() })
-		{
-			TGHUD::Tone(Text, TGHUD::Hex(TGHUD::InkHex), TGHUD::Hex(TEXT("F1EADB"), 0.8f), 2);
-		}
-	}
 
-	// 체력 수치는 흰 체력바 위에 있어 다른 글자와 반대로 반전
+	// 체력 수치는 평소엔 밝은 글자와 먹 테두리, 막대가 흰색인 각성 중엔 반대로 칠함
 	TGHUD::Tone(HPValue, TGHUD::Hex(bAwakeTone ? TGHUD::InkHex : TEXT("FBF7EE")), TGHUD::Hex(bAwakeTone ? TEXT("FBF7EE") : TGHUD::InkHex), 2);
 	TGHUD::Tone(QCoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);
 	TGHUD::Tone(ECoolText, TGHUD::Hex(bAwakeTone ? TEXT("F2F2F2") : TEXT("EFE6D2")), TGHUD::Hex(TEXT("000000"), 0.45f), 1);

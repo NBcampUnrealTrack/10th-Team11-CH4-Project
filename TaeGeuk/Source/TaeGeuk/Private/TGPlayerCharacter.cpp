@@ -3,6 +3,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -281,18 +282,7 @@ void ATGPlayerCharacter::Tick(float DeltaTime)
 	{
 		DrawSwordElapsedTime += DeltaTime;
 
-		// 돌진 진행 비율 계산 (0.0 ~ 1.0)
-		float Progress = FMath::Clamp(
-			DrawSwordElapsedTime / DrawSwordDuration,
-			0.f,
-			1.f
-		);
-
-		// 시작 위치에서 목표 위치까지 이동
-		FVector TargetLocation =
-			DrawSwordStartLocation + DrawSwordDirection * DrawSwordDistance * Progress;
-
-		SetActorLocation(TargetLocation, true);
+		// 이동은 DrawSword()에서 건 루트 모션 힘이 처리함
 
 		// 돌진 종료
 		if (DrawSwordElapsedTime >= DrawSwordDuration)
@@ -890,6 +880,22 @@ void ATGPlayerCharacter::DrawSword()
 
 	// 발도 중 적과의 이동 충돌 무시
 	SetDrawSwordEnemyCollisionIgnored(true);
+
+	// 돌진은 루트 모션 힘으로 캐릭터 이동에 맡겨 바닥을 따라가며 낮은 턱을 넘음
+	// 같은 시간 · 거리로 가고, 끝나면 멈춤
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		TSharedPtr<FRootMotionSource_ConstantForce> Dash = MakeShared<FRootMotionSource_ConstantForce>();
+		Dash->InstanceName = TEXT("DrawSwordDash");
+		Dash->AccumulateMode = ERootMotionAccumulateMode::Override;
+		Dash->Priority = 500;
+		Dash->Force = DrawSwordDirection * (DrawSwordDistance / DrawSwordDuration);
+		Dash->Duration = DrawSwordDuration;
+		Dash->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+		Dash->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+		Dash->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+		Movement->ApplyRootMotionSource(Dash);
+	}
 
 	bIsDrawingSword = true;
 
@@ -1492,6 +1498,7 @@ void ATGPlayerCharacter::UseHealingPotion()
 
 	// 쿨타임 시작
 	HealCooldownRemainingTime = HealCooldown;
+	bHealConsumed = false;
 	// 기존 이동 속도 저장 후 50%로 감소
 	HealOriginalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
 	GetCharacterMovement()->MaxWalkSpeed = HealOriginalWalkSpeed * 0.5f;
@@ -1525,7 +1532,12 @@ void ATGPlayerCharacter::OnHealMontageEnded(UAnimMontage* Montage, bool bInterru
 		GourdMesh->SetVisibility(false);
 	}
 
-	if (bInterrupted)
+	// 회복은 HealStart 노티파이에서 시작함. 그 전에 끊기면 쿨타임을 돌려주고, 그 뒤면 회복을 끝까지 함
+	if (bHealConsumed)
+	{
+		// 이미 회복을 시작했으면 Tick에서 끝까지 회복함
+	}
+	else if (bInterrupted)
 	{
 		// 쿨타임 환급
 		HealCooldownRemainingTime = 0.f;
@@ -1534,12 +1546,12 @@ void ATGPlayerCharacter::OnHealMontageEnded(UAnimMontage* Montage, bool bInterru
 		bIsHealing = false;
 		HealElapsedTime = 0.f;
 	}
-
 	else
 	{
-		// 몽타주 정상 종료 후 회복 시작
+		// 노티파이 없이 몽타주가 끝나면 이때 회복을 시작함
 		BeginHealing();
 	}
+	bHealConsumed = false;
 }
 // 플레이어 피해 처리
 float ATGPlayerCharacter::TakeDamage(
@@ -2518,6 +2530,14 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 		return;
 	}
 
+	// 호리병 회복 시작. 이 뒤로는 끊겨도 쿨타임을 돌려주지 않음
+	if (NotifyName == HealNotify && BranchingPointPayload.SequenceAsset == HealMontage)
+	{
+		bHealConsumed = true;
+		BeginHealing();
+		return;
+	}
+
 	// 쿠나이 몽타주의 발사 노티파이 확인
 	if (NotifyName == FName("KunaiThrow")
 		&& AnimInstance
@@ -2539,64 +2559,80 @@ void ATGPlayerCharacter::OnMontageNotifyBegin(FName NotifyName, const FBranching
 	{
 		BasicAttackComboIndex = FMath::Max(0, GetBasicAttackIndex());
 	}
-	float DamageScale = 1.f;
-	if (BranchingPointPayload.NotifyEvent)
+	const auto* HitNotify = BranchingPointPayload.NotifyEvent
+		? Cast<UTGAnimNotify_AttackHit>(BranchingPointPayload.NotifyEvent->Notify) : nullptr;
+	const float DamageScale = HitNotify ? HitNotify->DamagePercent * 0.01f : 1.f;
+	const bool bFinalHit = !bIsDodgeAttackHit && IsFinalBasicAttackHit(BranchingPointPayload);
+	if (!bIsDodgeAttackHit && HitNotify && HitNotify->bResolveAfterPoseUpdate)
 	{
-		if (const UTGAnimNotify_AttackHit* HitNotify =
-			Cast<UTGAnimNotify_AttackHit>(BranchingPointPayload.NotifyEvent->Notify))
+		PendingBasicHits.Add({BranchingPointPayload.MontageInstanceID, DamageScale, bFinalHit});
+		if (!PostActorTickHandle.IsValid())
 		{
-			DamageScale = HitNotify->DamagePercent * 0.01f;
+			// 소켓에 붙은 칼은 메시 본이 확정된 뒤에 새 위치를 받으므로 그때 판정함
+			PostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &ThisClass::ResolvePendingBasicHits);
+		}
+		return;
+	}
+	const int32 HitCount = bIsCounterHit
+		? ApplyCounterAttack(DamageScale * CounterAttackDamageMultiplier)
+		: ApplyBasicAttack(DamageScale);
+	FinishMeleeHit(HitCount, bFinalHit);
+}
+
+void ATGPlayerCharacter::ResolvePendingBasicHits(UWorld* World, ELevelTick, float)
+{
+	if (World != GetWorld()) return;
+	FWorldDelegates::OnWorldPostActorTick.Remove(PostActorTickHandle);
+	PostActorTickHandle.Reset();
+	TArray<FPendingBasicHit> Hits = MoveTemp(PendingBasicHits);
+	for (const FPendingBasicHit& Hit : Hits)
+	{
+		UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+		const FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(BasicAttackMontage) : nullptr;
+		if (!bIsDead && bIsAttacking && Instance && Instance->GetInstanceID() == Hit.MontageInstanceID)
+		{
+			FinishMeleeHit(ApplyBasicAttack(Hit.DamageScale), Hit.bFinalHit);
 		}
 	}
-	int32 bHitCount = 0;
+}
 
-	// 반격 공격은 원형 범위 판정 및 피해량 2배 적용
-	//if (bCounterAttackActive)
-	//{
-	//	DamageScale *= CounterAttackDamageMultiplier;
-	//	bHitCount = ApplyCounterAttack(DamageScale);
-	//	bCounterAttackActive = false;
-	//}
-	//else
-	//{
-	//	bHitCount = ApplyBasicAttack(DamageScale);
-	//}
-	if (bIsCounterHit)
-	{
-		DamageScale *= CounterAttackDamageMultiplier;
-		bHitCount = ApplyCounterAttack(DamageScale);
-	}
-	else
-	{
-		bHitCount = ApplyBasicAttack(DamageScale);
-	}
-	if (bHitCount > 0 && BasicAttackEnemyHitShake)
+void ATGPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	FWorldDelegates::OnWorldPostActorTick.Remove(PostActorTickHandle);
+	PostActorTickHandle.Reset();
+	PendingBasicHits.Reset();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ATGPlayerCharacter::FinishMeleeHit(int32 HitCount, bool bFinalHit)
+{
+	if (HitCount > 0 && BasicAttackEnemyHitShake)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
 			PC->ClientStartCameraShake(BasicAttackEnemyHitShake, BasicAttackShakeScale);
 		}
 	}
-	else if (bHitCount > 0)
+	else if (HitCount > 0)
 	{
-		PlayBasicAttackHitShake(!bIsDodgeAttackHit && IsFinalBasicAttackHit(BranchingPointPayload));
+		PlayBasicAttackHitShake(bFinalHit);
 	}
 	// 각성 중 평타 적중 시 검기 충전
-	if (bHitCount > 0)
+	if (HitCount > 0)
 	{
 		AddSwordEnergy(0.25f);
 	}
 
 	// 공격음
-	if (bHitCount > 0 && BasicAttackHitSound)
+	if (HitCount > 0 && BasicAttackHitSound)
 	{
-		for (int i = 0; i < bHitCount; i++) {
+		for (int i = 0; i < HitCount; i++) {
 			UGameplayStatics::PlaySoundAtLocation(this, BasicAttackHitSound, GetActorLocation());
 		}
 	}
 
 	// 적 피격음
-	PlayEnemyHitSounds(bHitCount);
+	PlayEnemyHitSounds(HitCount);
 	
 }
 

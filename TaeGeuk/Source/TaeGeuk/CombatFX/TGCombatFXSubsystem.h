@@ -11,7 +11,6 @@ class ATGPlayerCharacter;
  * 플레이어 BeginPlay 뒤에 붙이려고 틱에서 확인함
  */
 UCLASS()
-
 class TAEGEUK_API UTGCombatFXSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()

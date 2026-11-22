@@ -56,6 +56,7 @@ public:
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// 플레이어 이동 입력 액션
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
@@ -272,6 +273,8 @@ protected:
 	float HealCooldownRemainingTime = 0.f;
 	float HealTotalAmount = 0.f;
 	float HealOriginalWalkSpeed = 0.f;
+	// 이번 호리병 회복을 이미 시작했는지 여부
+	bool bHealConsumed = false;
 
 	// 호리병 사용 함수
 	void UseHealingPotion();
@@ -544,6 +547,16 @@ public:
 	// 기본 공격 처리 / 시도랑 판정 체크랑 나누었음
 	void TryBasicAttack();
 	int32 ApplyBasicAttack(float DamageScale = 1.f);
+	struct FPendingBasicHit
+	{
+		int32 MontageInstanceID;
+		float DamageScale;
+		bool bFinalHit;
+	};
+	TArray<FPendingBasicHit> PendingBasicHits;
+	FDelegateHandle PostActorTickHandle;
+	void ResolvePendingBasicHits(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	void FinishMeleeHit(int32 HitCount, bool bFinalHit);
 
 	// 반격 전용 원형 공격 판정
 	int32 ApplyCounterAttack(float DamageScale = 1.f);
