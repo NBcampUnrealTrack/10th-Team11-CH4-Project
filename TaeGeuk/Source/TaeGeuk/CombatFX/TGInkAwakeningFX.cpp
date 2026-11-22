@@ -474,7 +474,7 @@ void UTGInkAwakeningFX::OnAwakening(bool bEnabled)
 	Petal->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 	Petal->SetSeekDelta(1.f / 60);
 	Petal->Activate(true);
-	if (auto* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/QPlay/Audio/S_R_Awakening_V13.S_R_Awakening_V13")))
+	if (auto* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Taegeuk/Audio/Player/Cine/SW_Cine_Awakening.SW_Cine_Awakening")))
 	{
 		RVoice = UGameplayStatics::SpawnSound2D(this, Sound);
 		UE_LOG(LogTemp, Display, TEXT("InkR audio V13: cue loaded, playing=%d"), IsValid(RVoice) ? 1 : 0);

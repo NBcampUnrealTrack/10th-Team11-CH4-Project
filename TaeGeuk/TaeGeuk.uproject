@@ -50,6 +50,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "TGInkSlash",
+			"Enabled": true
+		},
+		{
 			"Name": "TGQDrawFX",
 			"Enabled": true
 		}

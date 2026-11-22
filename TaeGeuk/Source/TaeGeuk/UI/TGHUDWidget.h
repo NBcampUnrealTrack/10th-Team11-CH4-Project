@@ -199,6 +199,14 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> MistTL;
 
+	// 체력 · 획득 기록 · 구슬 문구 뒤 받침
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MistBC;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MistLogs;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MistR;
+
 	// 보스 체력바 (뒤 안개, 바탕, 채움, 테두리, 단계 눈금)
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> MistBoss;

@@ -120,7 +120,7 @@ void UTGFinalAttackFX::BeginPlay()
 		Object(Player, TEXT("FinalAttackMontage"), Montage);
 		Float(Player, TEXT("FinalAttackDuration"), 5.8f);
 		Object(Player, TEXT("FinalAttackSound"),
-			LoadObject<USoundBase>(nullptr, TEXT("/Game/FinalReview/WaveV14/S_Final_HiyukiIntro.S_Final_HiyukiIntro")));
+			LoadObject<USoundBase>(nullptr, TEXT("/Game/Taegeuk/Audio/Player/Cine/SW_Cine_Final.SW_Cine_Final")));
 	}
 	TArray<UStaticMeshComponent*> Parts;
 	Player->GetComponents(Parts);

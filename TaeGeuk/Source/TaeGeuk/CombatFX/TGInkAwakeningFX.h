@@ -24,7 +24,6 @@ class USceneCaptureComponent2D;
  * 확정한 연출의 실행 옵션은 InkFlag()에 고정해 둠
  */
 UCLASS(ClassGroup = Effects, meta = (BlueprintSpawnableComponent))
-
 class TAEGEUK_API UTGInkAwakeningFX : public UActorComponent
 {
 	GENERATED_BODY()

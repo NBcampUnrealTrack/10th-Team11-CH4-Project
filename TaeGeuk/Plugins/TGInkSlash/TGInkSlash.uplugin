@@ -1,0 +1,22 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "TaeGeuk Ink Slash",
+  "Description": "A character-independent ink stroke in world space.",
+  "Category": "Visual Effects",
+  "CanContainContent": true,
+  "Modules": [
+    {
+      "Name": "TGInkSlash",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Name": "ProceduralMeshComponent",
+      "Enabled": true
+    }
+  ]
+}

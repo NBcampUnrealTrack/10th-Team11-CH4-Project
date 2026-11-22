@@ -7,11 +7,13 @@
 #include "TGSoundSubsystem.generated.h"
 
 class UAudioComponent;
+class USoundAttenuation;
 class USoundBase;
 class USoundClass;
 class USkeletalMeshComponent;
 class AEnemyCharacter;
 class UCheonmaHealthComponent;
+struct FAnimMontageInstance;
 
 /** BGM · 환경음을 고르는 지역 */
 UENUM(BlueprintType)
@@ -219,6 +221,22 @@ private:
 	/** 적 · 천마 상태를 살펴 사망 · 단계 소리를 내고 전투 중 배경음 낮춤을 켜고 끔 */
 	void ScanWorld();
 
+	/** 몬스터의 순간(스킬 이름 · Death) 보이스를 틂 */
+	void PlayVoice(FName Speaker, FName Event, AActor* Source);
+
+	/** 보스의 몽타주가 새로 시작됐으면 몽타주 이름으로 스킬을 알아내 그 보이스를 틂 */
+	void CheckBossVoice(APawn* Pawn, FName Speaker);
+
+	/**
+	 * 천마강기가 시작되면 폭발 순간에 타격이 오도록 2페이즈 전환 효과음을 맞춰 둠
+	 * 그때 배경음 낮춤 · 2페이즈 곡 전환도 같이 하고, 2페이즈가 됐을 때는 다시 틀지 않음
+	 */
+	void ScheduleGanggiImpact(APawn* Pawn, const FAnimMontageInstance& Instance);
+	void PlayPhase2Transition(const TCHAR* Reason);
+
+	/** 보이스 캐릭터 이름 (보이스가 없는 적이면 None) */
+	static FName GetVoiceSpeaker(const APawn* Pawn);
+
 	USoundBase* PickVariant(ETGSoundCue Cue);
 	USoundBase* PickFrom(FTGCueVariants& Variants);
 	UAudioComponent* PlayCueInternal(ETGSoundCue Cue, const FVector* Location);
@@ -274,10 +292,26 @@ private:
 	};
 	TArray<FTGDuckRequest> Ducks;
 
+	/** 캐릭터_순간별 보이스 변형, 처음 쓸 때 불러 둠 */
+	UPROPERTY()
+	TMap<FName, FTGCueVariants> VoiceSets;
+
+	/** 보이스 거리별 음량 설정 */
+	UPROPERTY()
+	TObjectPtr<USoundAttenuation> VoiceAttenuation;
+
+	/** 보스마다 지난번 본 몽타주 인스턴스 */
+	TMap<TWeakObjectPtr<APawn>, int32> BossMontageIds;
+
+	/** 캐릭터마다 지난 스킬 보이스 시각과 졸개 쓰러짐 보이스를 낸 시각들 */
+	TMap<FName, double> LastVoiceTime;
+	TArray<double> RecentDeathVoices;
+
 	/** 살펴보는 적·천마의 지난 상태 */
 	TMap<TWeakObjectPtr<AEnemyCharacter>, bool> EnemyDead;
 	TMap<TWeakObjectPtr<UCheonmaHealthComponent>, int32> CheonmaPhase;
 	TMap<TWeakObjectPtr<UCheonmaHealthComponent>, bool> CheonmaDead;
+	TSet<TWeakObjectPtr<UCheonmaHealthComponent>> CheonmaGanggiImpact;
 
 	/** 퀘스트 기록 (필드 ↔ 호법 BGM) */
 	TWeakObjectPtr<UTGSpawnHistory> BoundHistory;
@@ -286,4 +320,5 @@ private:
 	double LevelUpTime = -1000.0;
 	bool bPlayerDead = false;
 	FTimerHandle UnlockTimer;
+	FTimerHandle GanggiImpactTimer;
 };
