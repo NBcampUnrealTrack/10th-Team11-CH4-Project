@@ -4,6 +4,8 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
@@ -44,26 +46,28 @@ namespace TGCredits
 		const TCHAR* Text;
 		const TCHAR* Sub = nullptr;
 		float Size = 0.f;
+		// 이름 옆에 작게 붙는 직책 (팀장 · 부팀장 …)
+		const TCHAR* Tag = nullptr;
 	};
 
-	// 크레딧 내용 (일반 게임 크레딧 순서): 제목 · 팀 → 파트별 제작진(기획서 「2. 파트 분배」의 파트 · 맡은 일) → 쓴 애셋 · 글꼴 · 소리 → 엔진 → 특별 감사 → 마지막 인사
+	// 크레딧 내용 (일반 게임 크레딧 순서): 제목 · 팀 → 파트별 제작진(팀 역할표의 파트 · 맡은 일) →쓴 애셋 · 글꼴 · 소리 → 엔진 → 특별 감사 → 마지막 인사
 	const FEntry Entries[] = {
 		{ EKind::Title, TEXT("태극 : 수묵화") },
 		{ EKind::Subtitle, TEXT("내일배움캠프 Unreal 10기 · 11조") },
 		{ EKind::Gap, nullptr, nullptr, 150.f },
 		{ EKind::Heading, TEXT("캐릭터 · 스킬") },
-		{ EKind::Person, TEXT("박준우"), TEXT("이동 · 카메라 · 능력치 · 성장 · 장비 세트") },
-		{ EKind::Person, TEXT("정이수"), TEXT("발도 · 쿠나이 · 각성 · 회피 · 패링 · 이펙트") },
+		{ EKind::Person, TEXT("박준우"), TEXT("이동 · 카메라 · 회피 · 패링 · 스킬 · 각성기"), 0.f, TEXT("팀장") },
+		{ EKind::Person, TEXT("정이수"), TEXT("캐릭터 이펙트 · 성장 · 장비 세트 · 몽타주 제작") },
 		{ EKind::Gap, nullptr, nullptr, 70.f },
-		{ EKind::Heading, TEXT("보스 · AI · 일반몹") },
-		{ EKind::Person, TEXT("천우진"), TEXT("공통 AI · 마교 호법 · 마교 교주") },
-		{ EKind::Person, TEXT("김상현"), TEXT("몬스터 4종 · 회복 환약 드롭 · 밸런스") },
+		{ EKind::Heading, TEXT("몬스터") },
+		{ EKind::Person, TEXT("김상현"), TEXT("보스 통합 AI · 피격 & 넉백 판정 · 보스 패턴"), 0.f, TEXT("부팀장") },
+		{ EKind::Person, TEXT("천우진"), TEXT("보스 및 중간 보스 패턴 & 스킬 구현 · 일반 몬스터 4종 구현 · 필드 사이즈 조정") },
 		{ EKind::Gap, nullptr, nullptr, 70.f },
-		{ EKind::Heading, TEXT("레벨 · 퀘스트 · 튜토리얼 · NPC") },
-		{ EKind::Person, TEXT("이원창"), TEXT("마을 · 몬스터 필드 · 보스방 · 퀘스트 · 연습 마당 · 촌장") },
+		{ EKind::Heading, TEXT("레벨 · 퀘스트 · NPC") },
+		{ EKind::Person, TEXT("이원창"), TEXT("마을 · 몬스터 필드 · NPC & 퀘스트 · 튜토리얼") },
 		{ EKind::Gap, nullptr, nullptr, 70.f },
 		{ EKind::Heading, TEXT("UI · 사운드 · 아이템") },
-		{ EKind::Person, TEXT("남윤민"), TEXT("HUD · 창 · 화면 연출 · 효과음 · 배경음 · 아이템") },
+		{ EKind::Person, TEXT("남윤민"), TEXT("HUD · 화면 연출 · 효과음 · 배경음 · 컷신 · 아이템"), 0.f, TEXT("기획자") },
 		{ EKind::Gap, nullptr, nullptr, 150.f },
 		{ EKind::Heading, TEXT("사용한 애셋") },
 		{ EKind::Line, TEXT("캐릭터  —  Free Stylized Assassin · Guard") },
@@ -200,9 +204,25 @@ void UTGCreditsWidget::BuildTree()
 			Add(Spaced(TGUI::Text(WidgetTree, 30, HeadingColor, Text, true, ETextJustify::Center), 300), HeadingGap);
 			break;
 		case EKind::Person:
+		{
 			Add(TGUI::Text(WidgetTree, 19, TGUI::PaperDim, FText::FromString(Entry.Sub), false, ETextJustify::Center), 6.f);
-			Add(Spaced(TGUI::Text(WidgetTree, 36, TGUI::Paper, Text, true, ETextJustify::Center), 160), PersonGap);
+			UTextBlock* Name = Spaced(TGUI::Text(WidgetTree, 36, TGUI::Paper, Text, true, ETextJustify::Center), 160);
+			if (!Entry.Tag)
+			{
+				Add(Name, PersonGap);
+				break;
+			}
+			// 직책은 이름 오른쪽 아래에 작게
+			UHorizontalBox* NameRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+			NameRow->AddChildToHorizontalBox(Name);
+			if (UHorizontalBoxSlot* TagSlot = NameRow->AddChildToHorizontalBox(TGUI::Text(WidgetTree, 19, TGUI::PaperDim, FText::FromString(Entry.Tag), false, ETextJustify::Left)))
+			{
+				TagSlot->SetVerticalAlignment(VAlign_Bottom);
+				TagSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 7.f));
+			}
+			Add(NameRow, PersonGap);
 			break;
+		}
 		case EKind::Line:
 		{
 			UTextBlock* Block = TGUI::Text(WidgetTree, 22, TGUI::PaperDim, Text, false, ETextJustify::Center);
