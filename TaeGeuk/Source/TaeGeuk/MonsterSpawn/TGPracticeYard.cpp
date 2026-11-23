@@ -361,37 +361,68 @@ void ATGPracticeYard::TrainDefense(ATGPlayerCharacter& Player, FName Id, float D
 	if (After >= 1.f) { ResetDefenseAttack(); }
 }
 
+bool FTGPracticeComboProgress::RecordHit(int32 Index, int32 Instance, double Now, double ExpiresAt)
+{
+	if (Index < 0 || Index > 2 || Instance == INDEX_NONE) { return false; }
+	// 한 타의 다중 피해 이벤트는 한 번만 센다. 몽타주 교체는 연격을 끊지 않는다.
+	if (LastInstance == Instance && LastIndex == Index) { return false; }
+	if (Now > Expiration || Index == 0) { NextHit = 0; }
+	LastInstance = Instance;
+	LastIndex = Index;
+	Expiration = ExpiresAt;
+	if (Index != NextHit)
+	{
+		NextHit = 0;
+		return false;
+	}
+	return ++NextHit == 3;
+}
+
 float ATGPracticeYard::TakeDamage(float Damage, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer)
 {
 	ATGPlayerCharacter* Player = Cast<ATGPlayerCharacter>(Causer);
-	if (!Player || Player->GetController() != InstigatorController || Damage <= 0.f)
+	if (!HasAuthority() || !Player || Player->GetController() != InstigatorController || Damage <= 0.f)
 	{
 		return 0.f;
 	}
-	if (IsActive(Practice::Parry) || IsActive(Practice::Dodge)) { return 0.f; }
+	// 몬스터의 체력/사망 처리는 건너뛰고 기존 HUD와 타격 효과의 피해 이벤트를 재사용한다.
+	const float ActualDamage = AActor::TakeDamage(Damage, Event, InstigatorController, Causer);
+	if (ActualDamage <= 0.f) { return 0.f; }
+	if (IsActive(Practice::Parry) || IsActive(Practice::Dodge)) { return ActualDamage; }
 	OnTrainingHit();
-	if (!IsActive(Practice::Combo) || !Player->bIsAttacking) { return Damage; }
+	if (!IsActive(Practice::Combo) || !Player->bIsAttacking) { return ActualDamage; }
 	UAnimInstance* Anim = Player->GetMesh()->GetAnimInstance();
-	FAnimMontageInstance* Attack = Anim ? Anim->GetActiveInstanceForMontage(Player->BasicAttackMontage) : nullptr;
+	UAnimMontage* Montage = Player->GetActiveSpecialAttackMontage();
+	int32 Index = Player->GetBasicAttackIndex();
+	if (Montage == Player->ForwardAttackMontage && Montage)
+	{
+		Index = 0;
+	}
+	else if (Montage == Player->DodgeAttackMontage && Montage)
+	{
+		Index = Player->BasicAttackComboIndex;
+	}
+	else if (Montage)
+	{
+		// 반격과 스킬은 기본 3연격의 적중으로 세지 않는다.
+		return ActualDamage;
+	}
+	else
+	{
+		Montage = Player->BasicAttackMontage;
+	}
+	FAnimMontageInstance* Attack = Anim && Montage ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
 	if (!Attack)
 	{
-		return 0.f;
+		return ActualDamage;
 	}
-	const int32 Index = Player->GetBasicAttackIndex();
-	if (ComboInstance != Attack->GetInstanceID() || Index == 0)
+	const double Now = GetWorld()->GetTimeSeconds();
+	const double Remaining = FMath::Max(0.f, Montage->GetPlayLength() - Attack->GetPosition()) / FMath::Max(0.1f, FMath::Abs(Attack->GetPlayRate()));
+	if (ComboProgress.RecordHit(Index, Attack->GetInstanceID(), Now, Now + Remaining + FMath::Max(0.1f, Player->ComboResetTime)))
 	{
-		ComboInstance = Attack->GetInstanceID();
-		NextHit = 0;
+		History->RecordPracticeAction(Practice::Combo);
 	}
-	if (Index == NextHit)
-	{
-		++NextHit;
-		if (NextHit == 3)
-		{
-			History->RecordPracticeAction(Practice::Combo);
-		}
-	}
-	return Damage;
+	return ActualDamage;
 }
 
 void ATGPracticeYard::EndPlay(const EEndPlayReason::Type Reason)

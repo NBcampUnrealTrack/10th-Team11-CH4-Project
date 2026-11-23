@@ -12,6 +12,16 @@ class USceneComponent;
 class UAnimMontage;
 class UAnimSequence;
 
+struct TAEGEUK_API FTGPracticeComboProgress
+{
+	bool RecordHit(int32 Index, int32 Instance, double Now, double ExpiresAt);
+
+	int32 NextHit = 0;
+	int32 LastIndex = INDEX_NONE;
+	int32 LastInstance = INDEX_NONE;
+	double Expiration = 0.0;
+};
+
 
 UCLASS()
 class TAEGEUK_API ATGPracticeYard : public AEnemyCharacter
@@ -89,6 +99,5 @@ private:
 	bool bSwinging = false;
 	bool bContactResolved = false;
 	bool bTalking = false;
-	int32 ComboInstance = INDEX_NONE;
-	int32 NextHit = 0;
+	FTGPracticeComboProgress ComboProgress;
 };
